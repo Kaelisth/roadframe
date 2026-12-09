@@ -234,7 +234,7 @@ test('replacing a tile under a stationary car preserves its supported bridge lay
   car.index.dispose()
 })
 
-test('reordered live segments preserve the occupied layer across an unload interval', () => {
+test('switching sources while driving keeps a still-supported bridge layer', () => {
   const f = fixture()
   const bridge = f.road([[-40, 0], [40, 0]], { layer: 1, brunnel: 'bridge' })
   f.load([bridge], 'live')
@@ -245,7 +245,7 @@ test('reordered live segments preserve the occupied layer across an unload inter
   run(0, 0, 1)
   const ground = f.road([[0, -40], [0, 40]])
   // A new ordinal now describes the ground-level road directly beneath the car.
-  f.load([ground, { ...bridge }], 'live')
+  f.load([ground, { ...bridge }], 'mock')
   run(0, 0, 1)
   assert.equal(walls.currentLayer, 1)
   index.dispose()
