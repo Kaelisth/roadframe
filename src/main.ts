@@ -4,6 +4,8 @@ import { DESTINATIONS, type Destination } from './core/cities'
 import { DrivingScene, type CameraMode } from './core/scene'
 import { TileStream } from './map/stream'
 import { RoadIndex } from './map/roadIndex'
+import { Google3dTiles, type Google3dState } from './map/google3dTiles'
+import { Landmarks } from './visuals/landmarks'
 import { RoadConstraint } from './vehicle/roadConstraint'
 import { RoadDebug } from './ui/roadDebug'
 import { CAR_HALF_WIDTH, TestCar, type DriveAction } from './vehicle/testCar'
@@ -23,6 +25,7 @@ function start() {
   const car = new TestCar()
   view.scene.add(car.mesh)
   const stream = new TileStream(view.scene, frame, view.renderer.capabilities.getMaxAnisotropy())
+  const landmarks = new Landmarks(view.scene, frame)
   const index = new RoadIndex(stream, frame)
   const constraint = new RoadConstraint(index, CAR_HALF_WIDTH)
   const debug = new RoadDebug(view.scene, index, CAR_HALF_WIDTH)
@@ -37,6 +40,8 @@ function start() {
   const tailLeft = new Vector3(), tailRight = new Vector3()
   let preset: LightingPreset = 'night'
   let quality: Quality = 'high'
+  let cinematic = true
+  let googleState: Google3dState = { status: 'off', attribution: '' }
   let city = DESTINATIONS[0]
   let cameraMode: CameraMode = 'chase'
   let weather: WeatherKind = 'clear'
@@ -63,8 +68,20 @@ function start() {
   let lastTime = 0
   let animation = 0
 
+  const google = new Google3dTiles(view.scene, view.camera, view.renderer, frame, stream, state => {
+    if (disposed) return
+    googleState = state
+    landmarks.setEnabled(state.status !== 'ready')
+  })
   const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
     onTeleport: teleport,
+    onCinematic(enabled) {
+      cinematic = enabled
+      view.setCinematic(enabled)
+      drawHud()
+    },
+    onGoogleApply(key) { void google.enable(key); drawHud() },
+    onGoogleDisable() { google.disable(); drawHud() },
     onCamera(next) {
       cameraMode = next
       view.setCameraMode(next)
@@ -146,8 +163,11 @@ function start() {
     liveWeather.cancel()
     city = destination
     frame.reset(city.lon, city.lat)
+    landmarks.rebase()
+    google.teleport()
     stream.reset()
     car.reset()
+    landmarks.update(car.position.x, car.position.z)
     constraint.reset()
     debug.invalidate()
     debug.update(0, 0)
@@ -189,6 +209,7 @@ function start() {
     const light = atmospheres[next]
     view.setPreset(next)
     stream.setNightFactor(light.nightFactor, light.ground)
+    landmarks.setNightFactor(light.nightFactor)
     car.setNightFactor(light.nightFactor)
     traffic.setNightFactor(light.nightFactor)
   }
@@ -208,7 +229,7 @@ function start() {
     hud.update({
       ...stats, source: stats.source === 'live' ? 'OSM Live' : 'Mock Fallback',
       road, sliding: constraint.sliding, boundaries: debug.enabled, preset, wet, quality,
-      cameraMode, weather, weatherSync, muted, radio: radioState, city,
+      cameraMode, weather, weatherSync, muted, radio: radioState, city, cinematic, google: googleState,
       fps, triangles: info.render.triangles, drawCalls: info.render.calls, geometries: info.memory.geometries,
       latitude: lat, longitude: lon, speedKmh: Math.abs(car.speed) * 3.6,
       headingDeg: (car.heading * 180 / Math.PI + 360) % 360, paused,
@@ -228,6 +249,8 @@ function start() {
       view.shift(delta.x, delta.z)
       traffic.shift(delta.x, delta.z)
       stream.rebase()
+      landmarks.rebase()
+      google.rebase()
       debug.invalidate()
     }
     updateStream()
@@ -235,6 +258,8 @@ function start() {
     debug.update(car.position.x, car.position.z)
     view.follow(car.position, car.heading, dt, false, car.speed, city.driveSide)
     const movingDt = paused ? 0 : dt
+    landmarks.update(car.position.x, car.position.z)
+    google.update(car.position)
     view.updateWeather(movingDt)
     cockpit.update(movingDt, car.steering, car.speed, weather === 'rain', city.driveSide)
     audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden)
@@ -290,6 +315,8 @@ function start() {
     cockpit.dispose()
     document.removeEventListener('focusin', onFocus)
     document.removeEventListener('visibilitychange', onVisibility)
+    google.dispose()
+    landmarks.dispose()
     traffic.dispose()
     debug.dispose()
     index.dispose()

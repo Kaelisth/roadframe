@@ -1,18 +1,17 @@
 import earcut from 'earcut'
+import { PavingClearance, mask, type PavingMask } from './paving'
 import type { Point } from './clipping'
+import { facet as face, type FacetVertex as Vertex, type FacetBatch } from './facets'
 
 type Section = {
   a: Point; b: Point; miterA: Point; miterB: Point
-  width: number; lanes: number; deck: number; layer: number; owner: number
-  distance: number; length: number; curb: boolean; rail: boolean
+  width: number; lanes: number; deck: number; layer: number; owner: number; ordinal: number
+  distance: number; length: number; curb: boolean; rail: boolean; sidewalk: boolean
 }
-interface Vertex extends Point { y: number; u: number; v: number }
 type Profile = readonly [offset: number, height: number]
 type Interval = [number, number]
-interface RoadBatch {
-  indices: number[]
+interface RoadBatch extends FacetBatch {
   setFinish(width: number, lanes: number, kind: number): void
-  vertex(p: Point, y: number, tint: number, ao: number, nx: number, ny: number, nz: number, u: number, v: number): number
 }
 
 const CELL = 48
@@ -26,56 +25,6 @@ const curbEnd = earcut(curb.flat())
 const beamEnd = earcut(beam.flat())
 
 function mix(a: number, b: number, t: number) { return a + (b - a) * t }
-function interp(a: Vertex, b: Vertex, t: number): Vertex {
-  return { x: mix(a.x,b.x,t), z: mix(a.z,b.z,t), y: mix(a.y,b.y,t), u: mix(a.u,b.u,t), v: mix(a.v,b.v,t) }
-}
-
-/** Unlike clipping a road-top polygon in XZ, vertical kerb faces have zero
- * projected area. Keep height and both metric UVs when a tile boundary cuts them. */
-function clipProfile(vertices: Vertex[], span: number) {
-  if (vertices.every(v => v.x >= 0 && v.x <= span && v.z >= 0 && v.z <= span)) return vertices
-  for (const axis of ['x', 'z'] as const) {
-    for (const limit of [0, span]) {
-      const input = vertices
-      if (!input.length) return input
-      vertices = []
-      let prev = input[input.length-1]
-      for (const next of input) {
-        const wasInside = limit === 0 ? prev[axis] >= limit : prev[axis] <= limit
-        const inside = limit === 0 ? next[axis] >= limit : next[axis] <= limit
-        if (wasInside !== inside) {
-          const cut = interp(prev, next, (limit - prev[axis]) / (next[axis] - prev[axis]))
-          cut[axis] = limit
-          vertices.push(cut)
-        }
-        if (inside) vertices.push(next)
-        prev = next
-      }
-    }
-  }
-  return vertices
-}
-
-function face(batch: RoadBatch, vertices: Vertex[], tint: number, span: number) {
-  const [a,b,c] = vertices
-  const ux = b.x-a.x, uy = b.y-a.y, uz = b.z-a.z
-  const vx = c.x-a.x, vy = c.y-a.y, vz = c.z-a.z
-  const nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx
-  const n = Math.hypot(nx,ny,nz)
-  if (n < 1e-9) return
-  vertices = clipProfile(vertices, span)
-  if (vertices.length < 3) return
-  // Give vertical faces coincident with a seam a single owner. Other faces
-  // clip to the exact seam and share only an edge with their neighbour.
-  if (vertices.every(v => v.x === span) || vertices.every(v => v.z === span)) return
-  const start = batch.vertex(vertices[0], vertices[0].y, tint, 1, nx/n, ny/n, nz/n, vertices[0].u, vertices[0].v)
-  for (let i = 1; i < vertices.length; i++) {
-    const p = vertices[i]
-    batch.vertex(p, p.y, tint, 1, nx/n, ny/n, nz/n, p.u, p.v)
-    if (i >= 2) batch.indices.push(start, start+i-1, start+i)
-  }
-}
-
 function vertex(s: Section, side: number, t: number, [offset, height]: Profile): Vertex {
   const lateral = side * (s.width / 2 + offset)
   return {
@@ -143,7 +92,13 @@ export class RoadEdges {
   private readonly grid = new Map<number, Section[]>()
   private readonly edges: Section[] = []
   private readonly stride: number
-  constructor(private readonly span: number) { this.stride = Math.ceil(span/CELL)+2 }
+  private readonly paving: PavingClearance
+  constructor(private readonly span: number) {
+    this.stride = Math.ceil(span/CELL)+2
+    this.paving = new PavingClearance(span)
+  }
+
+  footprint(rings: Point[][]) { this.paving.footprint(rings) }
 
   private cells(a: Point, b: Point, pad: number, visit: (key: number) => void) {
     const minX = Math.max(-1, Math.floor((Math.min(a.x,b.x)-pad)/CELL))
@@ -156,10 +111,10 @@ export class RoadEdges {
   }
 
   add(s: Section) {
-    const pad = 2.5*(s.width/2+1)
+    const pad = 2.5*(s.width/2+2.51)
     if (Math.min(s.a.x,s.b.x)>this.span+pad || Math.max(s.a.x,s.b.x)<-pad ||
         Math.min(s.a.z,s.b.z)>this.span+pad || Math.max(s.a.z,s.b.z)<-pad) return
-    this.cells(s.a,s.b,s.width/2+.4,key => {
+    this.cells(s.a,s.b,pad,key => {
       const bucket = this.grid.get(key)
       if (bucket) bucket.push(s)
       else this.grid.set(key,[s])
@@ -193,6 +148,30 @@ export class RoadEdges {
     return runs
   }
 
+  private walk(batch:RoadBatch, s:Section, side:number, lo:number, hi:number) {
+    const inner:Profile = [.31,.15], outer:Profile = [2.51,.15]
+    const a=vertex(s,side,lo,inner), b=vertex(s,side,hi,inner)
+    const c=vertex(s,side,hi,outer), d=vertex(s,side,lo,outer)
+    const neighbours=new Set<Section>()
+    this.cells(a,b,6,key=>{
+      for (const other of this.grid.get(key) ?? []) {
+        if ((other.owner !== s.owner || Math.abs(other.ordinal-s.ordinal)>1) && s.layer <= other.layer) neighbours.add(other)
+      }
+    })
+    const cuts:PavingMask[]=[]
+    for (const other of neighbours) {
+      // Shared corners belong to one way. Both streets always yield to the
+      // carriageway; the order only affects coincident paving outside the curb.
+      const first=other.owner<s.owner || (other.owner===s.owner && other.ordinal<s.ordinal)
+      const offset=other.sidewalk && first ? 2.51 : other.curb ? .31 : 0
+      const edge:Profile=[offset,0]
+      const p=vertex(other,1,0,edge), q=vertex(other,-1,0,edge)
+      const r=vertex(other,-1,1,edge), t=vertex(other,1,1,edge)
+      cuts.push(mask([p,q,t]),mask([q,r,t]))
+    }
+    this.paving.emit(batch,side>0 ? [a,d,c,b] : [a,b,c,d],cuts)
+  }
+
   emit(batch: RoadBatch) {
     for (const s of this.edges) {
       for (const side of [-1,1]) {
@@ -204,6 +183,7 @@ export class RoadEdges {
             capCut(batch,s,side,lo,curb,curbEnd,0xb9bbb6,this.span,true)
             capCut(batch,s,side,hi,curb,curbEnd,0xb9bbb6,this.span,false)
           }
+          if (s.sidewalk) this.walk(batch,s,side,lo,hi)
           if (s.rail) {
             batch.setFinish(s.width,s.lanes,3)
             sweep(batch,s,side,lo,hi,beam,0xb0c0c6,this.span)
@@ -219,5 +199,6 @@ export class RoadEdges {
     }
     this.edges.length = 0
     this.grid.clear()
+    this.paving.clear()
   }
 }

@@ -1,5 +1,5 @@
 import type { TileFurniture } from '../map/types'
-import type { Point } from './clipping'
+import { signedArea, type Point } from './clipping'
 
 const CELL = 32
 type ClearanceTest = (p: Point, radius: number) => boolean
@@ -7,6 +7,12 @@ type Placement = { x: number; z: number; yaw: number; value: number; priority: n
 const MAX_CROWN = 2.6
 const TREE_CAP = 168
 const SHRUB_CAP = 240
+const SIGN_CAP = 96
+const MAX_SIGN_SETBACK = 18
+interface FacadeMount extends Point {
+  nx: number; nz: number; bottom: number; height: number; hue: number; priority: number
+}
+interface ShopRoad { a: Point; tx: number; tz: number; length: number; half: number }
 
 /** The same source feature can be decoded by several child tiles. Seed its
  * planting pattern in source-edge/grid coordinates, before tile clipping. */
@@ -45,19 +51,22 @@ export class FurnitureSampler {
   private readonly lamps: Placement[] = []
   private readonly trees: Placement[] = []
   private readonly shrubs: Placement[] = []
+  private readonly mounts: FacadeMount[] = []
+  private readonly roofLights = new Map<string, {x: number; z: number; y: number}>()
+  private readonly shopRoads = new Map<number, ShopRoad[]>()
   private readonly blockers = new Map<number, ClearanceTest[]>()
   private readonly columns: number
 
   constructor(private readonly span: number) { this.columns = Math.ceil(span / CELL) }
 
-  private register(minX: number, minZ: number, maxX: number, maxZ: number, test: ClearanceTest) {
+  private register<T>(grid: Map<number, T[]>, minX: number, minZ: number, maxX: number, maxZ: number, value: T) {
     const last = this.columns - 1
     for (let z = Math.max(0, Math.floor(minZ / CELL)); z <= Math.min(last, Math.floor(maxZ / CELL)); z++) {
       for (let x = Math.max(0, Math.floor(minX / CELL)); x <= Math.min(last, Math.floor(maxX / CELL)); x++) {
         const key = z * this.columns + x
-        const items = this.blockers.get(key)
-        if (items) items.push(test)
-        else this.blockers.set(key, [test])
+        const items = grid.get(key)
+        if (items) items.push(value)
+        else grid.set(key, [value])
       }
     }
   }
@@ -70,7 +79,7 @@ export class FurnitureSampler {
       maxX = Math.max(maxX, p.x); maxZ = Math.max(maxZ, p.z)
     }
     const holes = rings.slice(1)
-    this.register(minX - MAX_CROWN, minZ - MAX_CROWN, maxX + MAX_CROWN, maxZ + MAX_CROWN, (p, radius) => {
+    this.register(this.blockers, minX - MAX_CROWN, minZ - MAX_CROWN, maxX + MAX_CROWN, maxZ + MAX_CROWN, (p, radius) => {
       if (p.x < minX - radius || p.z < minZ - radius || p.x > maxX + radius || p.z > maxZ + radius) return false
       if (inRing(p, outer) && !holes.some(hole => inRing(p, hole))) return true
       return rings.some(ring => ring.some((a, i) => nearSegment(p, a, ring[(i + 1) % ring.length], radius)))
@@ -79,12 +88,80 @@ export class FurnitureSampler {
 
   roadway(a: Point, b: Point, half: number) {
     const pad = half + MAX_CROWN
-    this.register(Math.min(a.x, b.x) - pad, Math.min(a.z, b.z) - pad,
+    this.register(this.blockers, Math.min(a.x, b.x) - pad, Math.min(a.z, b.z) - pad,
       Math.max(a.x, b.x) + pad, Math.max(a.z, b.z) + pad, (p, radius) => nearSegment(p, a, b, half + radius))
   }
 
   private owns(x: number, z: number) {
     return x >= 0 && x < this.span && z >= 0 && z < this.span
+  }
+
+  /** A blade bracket is mounted on an original exterior wall, never a tile cut.
+   * Terrace volumes without street-level walls cannot host a shop sign. */
+  frontage(outer: Point[], base: number, height: number, facadePhase: number) {
+    if (base > 2.5 || height < 5.8) return
+    const sign = Math.sign(signedArea(outer))
+    const seed = Math.round(facadePhase * 10)
+    for (let i = 0; i < outer.length; i++) {
+      const a = outer[i], b = outer[(i + 1) % outer.length]
+      const dx = b.x - a.x, dz = b.z - a.z
+      const length = Math.hypot(dx, dz)
+      if (length < 4.5) continue
+      const nx = sign * dz / length, nz = -sign * dx / length
+      const divisions = Math.max(1, Math.floor(length / 28))
+      for (let j = 0; j < divisions; j++) {
+        const f = (j + .27 + .46 * noise(i, j, seed)) / divisions
+        const x = a.x + f * dx, z = a.z + f * dz
+        if (!this.owns(x, z)) continue
+        const bottom = Math.max(base + .1, 2.9 + 1.3 * noise(i, j, seed + 7))
+        const boardHeight = Math.min(height - bottom - .2, 2.4 + 1.2 * noise(i, j, seed + 8))
+        if (boardHeight < 1.8) continue
+        this.mounts.push({ x, z, nx, nz, bottom, height: boardHeight,
+          hue: Math.floor(noise(i, j, seed + 11) * 6), priority: noise(i, j, seed + 13) })
+      }
+    }
+  }
+
+  beacon(point: Point, topY: number) {
+    if (!this.owns(point.x, point.z)) return
+    // Overlapping building parts often represent the same tower.
+    const key = Math.floor(point.x / 4) + '/' + Math.floor(point.z / 4)
+    const y = topY + .15
+    if (y > (this.roofLights.get(key)?.y ?? -Infinity)) this.roofLights.set(key, { ...point, y })
+  }
+
+  /** Cast a short ray from the bracket towards its nearest facing carriageway.
+   * This rejects shared party walls, small enclosed yards and other buildings
+   * in front of an apparent frontage. Occupancy includes all source features. */
+  private packSigns() {
+    const values: number[] = []
+    const accepted = new Map<number, Point[]>()
+    const cellAt = (x: number, z: number) => Math.floor(z / CELL) * this.columns + Math.floor(x / CELL)
+    for (const p of this.mounts.sort((a, b) => a.priority - b.priority || a.x - b.x || a.z - b.z)) {
+      const key = cellAt(p.x, p.z)
+      const roads = this.shopRoads.get(key)
+      if (!roads) continue
+      let nearest = Infinity, ux = 0, uz = 0
+      for (const road of roads) {
+        const along = Math.max(0, Math.min(road.length, (p.x - road.a.x) * road.tx + (p.z - road.a.z) * road.tz))
+        const dx = road.a.x + road.tx * along - p.x, dz = road.a.z + road.tz * along - p.z
+        const distance = Math.hypot(dx, dz), gap = distance - road.half
+        if (gap < 1.4 || gap > MAX_SIGN_SETBACK || gap >= nearest || dx * p.nx + dz * p.nz < .78 * distance) continue
+        nearest = gap; ux = dx / distance; uz = dz / distance
+      }
+      if (!Number.isFinite(nearest)) continue
+      let blocked = false
+      for (let d = .42; d < nearest - .25; d += 1.1) {
+        const q = { x: p.x + d * ux, z: p.z + d * uz }
+        if (!this.owns(q.x, q.z)) continue
+        if (this.blockers.get(cellAt(q.x, q.z))?.some(test => test(q, .20))) { blocked = true; break }
+      }
+      if (blocked || accepted.get(key)?.some(q => Math.hypot(p.x-q.x, p.z-q.z) < 15)) continue
+      values.push(p.x, p.z, p.bottom, Math.atan2(p.nx, p.nz), p.height, p.hue)
+      this.register(accepted, p.x - 15, p.z - 15, p.x + 15, p.z + 15, p)
+      if (values.length === SIGN_CAP * 6) break
+    }
+    return Float32Array.from(values)
   }
 
   private candidate(list: Placement[], x: number, z: number, yaw: number, value: number, priority = 0) {
@@ -107,7 +184,14 @@ export class FurnitureSampler {
   }
 
   street(a: Point, nx: number, nz: number, length: number, distance: number,
-    half: number, deck: number, seed: number, plant: boolean) {
+    half: number, deck: number, seed: number, plant: boolean, shops = plant) {
+    if (shops) {
+      const tx = nz, tz = -nx
+      const bx = a.x + tx * length, bz = a.z + tz * length
+      const pad = half + MAX_SIGN_SETBACK
+      this.register(this.shopRoads, Math.min(a.x, bx) - pad, Math.min(a.z, bz) - pad,
+        Math.max(a.x, bx) + pad, Math.max(a.z, bz) + pad, { a, tx, tz, length, half })
+    }
     const spacing = 38 + (seed % 5)
     const phase = 13 + (seed % 14)
     for (let i = Math.ceil((distance - phase) / spacing); ; i++) {
@@ -226,6 +310,9 @@ export class FurnitureSampler {
       lamps: pack(this.lamps, .32, 2, 192),
       trees: pack(this.trees, 2, 1.8, TREE_CAP),
       shrubs: pack(this.shrubs, .85, .60, SHRUB_CAP),
+      signs: this.packSigns(),
+      beacons: Float32Array.from([...this.roofLights.values()].sort((a,b) => b.y-a.y || a.x-b.x || a.z-b.z)
+        .slice(0, 64).flatMap(p => [p.x, p.z, p.y])),
     }
   }
 }

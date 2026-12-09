@@ -1,0 +1,105 @@
+import { UnsignedByteType, type Texture, type WebGLRenderTarget } from 'three'
+import type { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import type { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
+
+const filmShader = {
+  name: 'Roadframe cinematic',
+  uniforms: { tDiffuse: { value: null }, uMotion: { value: 0 } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uMotion;
+    varying vec2 vUv;
+    void main() {
+      vec2 radial = vUv - vec2(.5, .49);
+      float radius = length(radial);
+      vec4 color = texture2D(tDiffuse, vUv);
+      if (uMotion > 0.0 && radius > .25) {
+        vec2 span = radial * (.014 * uMotion * smoothstep(.25, .66, radius));
+        color.rgb = .50 * color.rgb
+                  + .30 * texture2D(tDiffuse, vUv - .5 * span).rgb
+                  + .20 * texture2D(tDiffuse, vUv - span).rgb;
+      }
+      float light = dot(color.rgb, vec3(.2126, .7152, .0722));
+      float contrast = 1.0 + .042 * (light - .18) / (light + .18);
+      float vignette = 1.0 - .075 * smoothstep(.31, .71, radius);
+      gl_FragColor = vec4(color.rgb * contrast * vignette, color.a);
+    }`,
+}
+
+/** Three r180's SMAA edge and blend weights are normalized masks. Using RGBA8
+ * here halves their memory and also keeps High usable on LDR-only WebGL 2. */
+class CitySMAAPass extends SMAAPass {
+  // r180 stores these handles under underscored names; its .d.ts still lists the former names.
+  declare private readonly _edgesRT: WebGLRenderTarget
+  declare private readonly _weightsRT: WebGLRenderTarget
+  declare private readonly _areaTexture: Texture
+  declare private readonly _searchTexture: Texture
+
+  constructor() {
+    super()
+    this._edgesRT.texture.type = UnsignedByteType
+    this._weightsRT.texture.type = UnsignedByteType
+  }
+
+  override setSize(width: number, height: number) {
+    super.setSize(Math.max(1, Math.floor(width)), Math.max(1, Math.floor(height)))
+  }
+
+  override dispose() {
+    // A fast toggle can retire this pass before its two embedded LUT images decode.
+    this._areaTexture.image.onload = null
+    this._searchTexture.image.onload = null
+    super.dispose()
+  }
+}
+
+/** Optional passes run in linear light, before the composer's final ACES/sRGB output. */
+export class CinematicPost {
+  private active?: { smaa: CitySMAAPass; grade: ShaderPass }
+
+  constructor(private readonly composer: EffectComposer, private readonly output: OutputPass) {
+    // Output writes straight to the canvas. Keeping read/write stable lets us
+    // free the unused ping-pong attachment when the two optional passes leave.
+    output.needsSwap = false
+  }
+
+  setActive(enabled: boolean) {
+    if (enabled === !!this.active) return
+    if (!enabled) {
+      this.dispose()
+      this.composer.writeBuffer.dispose()
+      return
+    }
+    const smaa = new CitySMAAPass()
+    const grade = new ShaderPass(filmShader)
+    grade.material.depthTest = grade.material.depthWrite = false
+    const at = this.composer.passes.indexOf(this.output)
+    this.composer.insertPass(smaa, at)
+    this.composer.insertPass(grade, at + 1)
+    this.active = { smaa, grade }
+  }
+
+  setSpeed(metresPerSecond: number) {
+    if (!this.active) return
+    const t = Math.max(0, Math.min(1, (Math.abs(metresPerSecond) * 3.6 - 45) / 75))
+    this.active.grade.uniforms.uMotion.value = t * t * (3 - 2 * t)
+  }
+
+  dispose() {
+    if (!this.active) return
+    const { smaa, grade } = this.active
+    this.composer.removePass(smaa)
+    this.composer.removePass(grade)
+    smaa.dispose()
+    grade.dispose()
+    this.active = undefined
+  }
+}

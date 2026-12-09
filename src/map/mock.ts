@@ -3,6 +3,7 @@ import { BUILDING_COLORS } from '../core/palette'
 import type { TileBuilder } from '../workers/geometry'
 import type { Point } from '../workers/clipping'
 import type { RoadClass } from './types'
+import { landmarkFootprints, overlapsLandmark } from './landmarkFootprints'
 
 const radius = WORLD_SIZE / (2 * Math.PI)
 const shibuyaLat = SPAWN.lat * Math.PI / 180
@@ -103,6 +104,20 @@ export function generateMock(builder: TileBuilder, x: number, y: number, z: numb
   const columnStep = tileCount / columns * span
   const toX = (column: number) => (column - originColumn) * columnStep
 
+  // A geographic monument can straddle two otherwise unrelated synthetic
+  // streets. Reserve its block on the deterministic grid, including the
+  // neighbour's copy of a section crossing a tile seam.
+  const monuments = landmarkFootprints({ x, y, z }, span, 180)
+  const addStreet = (a: Point, b: Point, spec: Street, id: string) => {
+    if (monuments.length) {
+      const pad = spec.width / 2 + 2.7
+      const rect = { west: Math.min(a.x,b.x)-pad, east: Math.max(a.x,b.x)+pad,
+        north: Math.min(a.z,b.z)-pad, south: Math.max(a.z,b.z)+pad }
+      if (monuments.some(site => overlapsLandmark(site, [outline(rect)]))) return
+    }
+    builder.road([a,b], { ...spec, id })
+  }
+
   // Include clipped portions of streets whose center lies just outside the tile.
   const pad = townAvenue.width * 0.5
   const firstRow = Math.floor(rowAtV((y - pad / span) / tileCount))
@@ -123,10 +138,8 @@ export function generateMock(builder: TileBuilder, x: number, y: number, z: numb
       const westStreet = street(column / stride, true)
       const eastStreet = street((column + stride) / stride, true)
 
-      builder.road([{ x: west, z: north }, { x: west, z: south }],
-        { ...westStreet, id: `mock/ns/${row}/${column}` })
-      builder.road([{ x: west, z: north }, { x: east, z: north }],
-        { ...northStreet, id: `mock/ew/${row}/${column}` })
+      addStreet({ x: west, z: north }, { x: west, z: south }, westStreet, `mock/ns/${row}/${column}`)
+      addStreet({ x: west, z: north }, { x: east, z: north }, northStreet, `mock/ew/${row}/${column}`)
       developBlock(builder, column, row, {
         west: west + westStreet.width / 2 + 2, east: east - eastStreet.width / 2 - 2,
         north: north + northStreet.width / 2 + 2, south: south - southStreet.width / 2 - 2,

@@ -1,3 +1,5 @@
+import earcut from 'earcut'
+
 /** Tile-local metres, with east along X and south along Z. */
 export interface Point {
   x: number
@@ -72,4 +74,12 @@ export function clipFace(points: Point[], span: number): Point[] {
 export function overlapsTile(ring: readonly Point[], span: number, pad = 0): boolean {
   return ring.length >= 2 && !(['x', 'z'] as const).some(axis =>
     ring.every(p => p[axis] < -pad) || ring.every(p => p[axis] > span + pad))
+}
+
+export function triangulate(rings: Point[][]) {
+  const points = rings.flat()
+  let first = rings[0].length
+  const holes = rings.slice(1).map(r => { const start = first; first += r.length; return start })
+  const indices = earcut(points.flatMap(p => [p.x,p.z]), holes, 2)
+  return { points, indices }
 }

@@ -38,6 +38,10 @@ export interface TileFurniture {
   trees: Float32Array
   /** Low shrub clusters, in the same x/z/yaw/scale layout as trees. */
   shrubs: Float32Array
+  /** Flush facade mounts: x, z, bottom Y, outward yaw, sign height, palette index. */
+  signs?: Float32Array
+  /** Roof obstruction light centres: x, z, elevation in metres. */
+  beacons?: Float32Array
 }
 export interface TileData {
   id: TileId

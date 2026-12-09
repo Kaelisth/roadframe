@@ -1,10 +1,11 @@
-import earcut from 'earcut'
+import { roofDetails, setback } from './roof'
+import { landmarkFootprints, overlapsLandmark } from '../map/landmarkFootprints'
 import { GROUND_COLOR } from '../core/palette'
 import { roadRank, roadSurfaceY } from '../map/roadSurface'
 import { type GroupName, type MeshData, type RoadClass, type RoadLine, type Source, type TileData, type TileId } from '../map/types'
 import { RoadEdges } from './roadEdges'
 import { FurnitureSampler, streetSeed } from './furniture'
-import { clipFace, clipLine, overlapsTile, samePoint, signedArea, type Point } from './clipping'
+import { clipFace, clipLine, overlapsTile, samePoint, signedArea, triangulate, type Point } from './clipping'
 
 export type { Point } from './clipping'
 export interface RoadOptions {
@@ -127,23 +128,20 @@ export class TileBuilder {
   private readonly edges: RoadEdges
   private waySequence = 0
 
-  constructor(readonly span: number) {
+  private readonly landmarks: ReturnType<typeof landmarkFootprints>
+
+  constructor(readonly span: number, id?: TileId) {
+    this.landmarks = id ? landmarkFootprints(id,span) : []
     this.furniture = new FurnitureSampler(span)
     this.edges = new RoadEdges(span)
+    for (const site of this.landmarks) {
+      this.furniture.footprint([site.ring])
+      this.edges.footprint([site.ring])
+    }
   }
 
   private surface(batch: Batch, rings: Point[][], y: number, tint: number) {
-    const points: Point[] = []
-    const xy: number[] = []
-    const holes: number[] = []
-    for (const ring of rings) {
-      if (points.length) holes.push(points.length)
-      for (const p of ring) {
-        points.push(p)
-        xy.push(p.x, p.z)
-      }
-    }
-    const tris = earcut(xy, holes, 2)
+    const { points, indices: tris } = triangulate(rings)
     const isInside = points.every(p => p.x >= 0 && p.x <= this.span && p.z >= 0 && p.z <= this.span)
     if (isInside) {
       const start = batch.positions.length / 3
@@ -159,10 +157,33 @@ export class TileBuilder {
     const shadowLength = base === 0 ? Math.max(0.75, Math.min(3.4, height * 0.10)) : 0
     if (!(height > base) || !input.length || !overlapsTile(input[0], this.span, shadowLength)) return
     const rings = input.map(cleanRing).filter(r => r.length >= 3 && Math.abs(signedArea(r)) > 1e-6)
-    if (!rings.length) return
-    if (base < 6) this.furniture.footprint(rings)
+    if (!rings.length || this.landmarks.some(site => overlapsLandmark(site, rings))) return
+    if (base < 6) {
+      this.furniture.footprint(rings)
+      this.edges.footprint(rings)
+    }
+    this.furniture.frontage(rings[0], base, height, facadePhase)
     const batch = this.batches.buildings
-    this.surface(batch, rings, height, tint)
+    const phase = ((Math.round(facadePhase / 2.8) * 131) >>> 0) % 257 / 256
+    const upper = height >= 32 ? setback(rings,phase) : undefined
+    const shoulder = upper ? height - (height-base) * (.20 + .08*phase) : height
+    this.walls(rings,base,shoulder,height,base,tint,facadePhase,shadowLength)
+    if (upper) {
+      // The lower slab continues beneath the upper volume; its only exposed
+      // part is the horizontal terrace. Both tiers respect courtyard holes.
+      this.surface(batch,rings,shoulder,tint)
+      this.walls(upper,shoulder,height,height,base,tint,facadePhase,0)
+    }
+    const roof = upper ?? rings
+    this.surface(batch,roof,height,tint)
+    const mast = roofDetails(batch,roof,height,phase,this.span)
+    if (mast) this.furniture.beacon(mast.p,mast.top)
+  }
+
+  private walls(rings: Point[][], bottom: number, top: number, height: number, base: number,
+    tint: number, facadePhase: number, shadowLength: number) {
+    const batch = this.batches.buildings
+    const ao = (y: number) => .64 + .31 * (y-base) / (height-base)
     rings.forEach((ring, ringIndex) => {
       // Orient walls outward for the exterior, inward for a courtyard.
       const reverse = (signedArea(ring) < 0) !== (ringIndex > 0)
@@ -192,10 +213,10 @@ export class TileBuilder {
         // Measure from the original wall, not from the first visible vertex.
         const uA = edgeStart + Math.hypot(a.x - first.x, a.z - first.z)
         const uB = edgeStart + Math.hypot(b.x - first.x, b.z - first.z)
-        const start = batch.vertex(a, base, tint, 0.64, nx, 0, nz, uA, base)
-        batch.vertex(a, height, tint, 0.95, nx, 0, nz, uA, height)
-        batch.vertex(b, height, tint, 0.95, nx, 0, nz, uB, height)
-        batch.vertex(b, base, tint, 0.64, nx, 0, nz, uB, base)
+        const start = batch.vertex(a, bottom, tint, ao(bottom), nx, 0, nz, uA, bottom)
+        batch.vertex(a, top, tint, ao(top), nx, 0, nz, uA, top)
+        batch.vertex(b, top, tint, ao(top), nx, 0, nz, uB, top)
+        batch.vertex(b, bottom, tint, ao(bottom), nx, 0, nz, uB, bottom)
         batch.indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
       }
     })
@@ -213,10 +234,10 @@ export class TileBuilder {
 
   road(input: Point[], options: RoadOptions) {
     const half = options.width * 0.5
-    if (!(half > 0) || !overlapsTile(input, this.span, Math.max(half * 2.5, half + 4))) return
+    const rank = roadRank[options.class]
+    if (!(half > 0) || !overlapsTile(input, this.span, Math.max((half + 2.6) * 2.5, half + (rank >= 2 ? 20 : 4)))) return
     const points = input.filter((p, i) => i === 0 || !samePoint(p, input[i - 1]))
     if (points.length < 2) return
-    const rank = roadRank[options.class]
     const y = roadSurfaceY(options.class, options.layer ?? 0)
     const tint = rank === 0 ? 0x8b9194 : rank === 1 ? 0x797f85 : 0x626d74
     const segments = points.slice(1).map((p, i) => {
@@ -246,8 +267,9 @@ export class TileBuilder {
       const seg = segments[i]
       this.edges.add({
         a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
-        width: options.width, lanes, deck: y, layer: options.layer ?? 0, owner,
-        distance: length, length: seg.len, curb: rank >= 1, rail: !!options.bridge || options.class === 'motorway',
+        width: options.width, lanes, deck: y, layer: options.layer ?? 0, owner, ordinal: i,
+        distance: length, length: seg.len, curb: rank >= 1,
+        sidewalk: rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !!options.bridge || options.class === 'motorway',
       })
       batch.setFinish(options.width, lanes, 0)
       batch.roadTriangle(a[0], a[1], b[0], options.width, 0, length, length + seg.len, y, tint, this.span)
@@ -255,7 +277,8 @@ export class TileBuilder {
       if (!options.tunnel) {
         this.furniture.roadway(points[i], points[i + 1], half)
         if (rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
-          y, seed, !options.bridge && !(options.layer ?? 0))
+          y, seed, !options.bridge && !(options.layer ?? 0),
+          !options.bridge && !(options.layer ?? 0) && options.class !== 'motorway' && options.class !== 'trunk')
       }
       if (rank >= 2 && (options.lanes ?? 2) >= 2) {
         batch.setFinish(options.width, lanes, 1)

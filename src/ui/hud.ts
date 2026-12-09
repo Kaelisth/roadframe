@@ -161,6 +161,9 @@ export function createHud(root: HTMLElement, actions: HudActions) {
         <div class="rf-speed-range"><span>0</span><span>120</span></div>
       </section>
     </div>
+    <aside class="rf-google-credit" aria-label="Photorealistic imagery attribution" hidden>
+      <img alt="Google Maps"><span data-field="imageryCredit"></span>
+    </aside>
     <div class="rf-credits"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a><span>·</span><a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a><span>·</span><a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a></div>
     <div class="rf-toast" role="status" hidden></div>
     <dialog class="rf-dialog" aria-labelledby="rf-help-title">
@@ -183,6 +186,9 @@ export function createHud(root: HTMLElement, actions: HudActions) {
   const query = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!
   const actionButton = (name: string) => query<HTMLButtonElement>(`[data-action="${name}"]`)
   const settings = bindDriveSettings(root, actions, signal)
+  const imageryCredit = query<HTMLElement>('.rf-google-credit')
+  const googleLogo = imageryCredit.querySelector<HTMLImageElement>('img')!
+  const imagerySources = imageryCredit.querySelector<HTMLElement>('[data-field="imageryCredit"]')!
   const lighting = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-preset]'))
   const qualities = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-quality]'))
   const modes = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-mode]'))
@@ -334,6 +340,14 @@ export function createHud(root: HTMLElement, actions: HudActions) {
           !actionButton('settings').matches('[aria-expanded="true"]')) notify('Radio unavailable')
       previousRadio = state.radio.status
       settings.update(state)
+      const showCredit = state.google.status === 'ready'
+      imageryCredit.hidden = !showCredit
+      root.classList.toggle('rf-hybrid', showCredit)
+      if (showCredit) {
+        if (!googleLogo.hasAttribute('src')) googleLogo.src = import.meta.env.BASE_URL + 'google-maps-white.png'
+        const credit = ['3D imagery', state.google.attribution].filter(Boolean).join(' · ')
+        if (imagerySources.textContent !== credit) imagerySources.textContent = credit
+      }
       setText('district', state.city.district)
       setText('cityline', [state.city.city, state.city.country].filter(Boolean).join(', '))
       activePreset = state.preset

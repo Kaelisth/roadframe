@@ -14,6 +14,7 @@ const clamp01 = (n: number) => Math.max(0, Math.min(1, n))
 const CHART_PERIOD = 8192
 const CHART_SCALE = CHART_PERIOD / (WORLD_SIZE / 4096)
 const roadVaryings = `
+  varying float vRoadDistance;
   varying vec4 vRoad; // lateral metres, road width, lanes, surface kind
   #ifdef USE_NORMALMAP
     varying vec3 vRoadWorld;
@@ -103,7 +104,10 @@ export class TileMaterials {
         .replace('#include <color_fragment>', `#include <color_fragment>
           float pane = 0.0;
           vec3 interior = vec3(0.0);
-          if (abs(vFacadeSurface.x) < 0.5) {
+          if (vFacadeUV.y < 0.) {
+            // Folded copings, plant enclosures and antenna panels have a solid finish.
+            diffuseColor.rgb *= vec3(.72,.77,.81);
+          } else if (abs(vFacadeSurface.x) < 0.5) {
             vec2 grid = vFacadeUV / vec2(2.8, 3.4);
             vec2 room = floor(grid), coord = fract(grid);
             vec2 aa = clamp(fwidth(grid)*0.72, vec2(.008), vec2(.22));
@@ -163,6 +167,7 @@ export class TileMaterials {
           ${roadVaryings}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vRoad = vec4(uv.x, roadInfo);
+          vRoadDistance = uv.y;
           #ifdef USE_NORMALMAP
             vRoadWorld = (modelMatrix * vec4(position, 1.0)).xyz;
           #endif`)
@@ -181,6 +186,20 @@ export class TileMaterials {
           float wheelWear = 0.0;
           float edgeAO = 0.0;
           float water = 0.0;
+          float outside = max(-vRoad.x, vRoad.x-vRoad.y);
+          if (vRoad.w > 1.5 && vRoad.w < 2.5 && outside > .31) {
+            // Running bond pavers. Metric UVs keep the stagger continuous
+            // around bends and through a child tile clip on both quality paths.
+            vec2 paving = vec2((outside-.31)/.44, vRoadDistance/.72);
+            paving.y += .5*mod(floor(paving.x),2.);
+            vec2 aa = clamp(fwidth(paving), .009, 1.);
+            vec2 edge = .5-abs(fract(paving)-.5);
+            vec2 seam = smoothstep(vec2(.012)-aa*.5,vec2(.022)+aa*.5,edge);
+            float fade = 1.-smoothstep(.12,.75,max(aa.x,aa.y));
+            vec2 slab = mod(floor(paving),256.);
+            float variant = fract(dot(slab,vec2(.217,.139))+dot(slab,slab)*.0137);
+            diffuseColor.rgb *= mix(.91,(.89+.11*variant)*mix(.55,1.,seam.x*seam.y),fade);
+          }
           if (asphalt) {
             vec3 aggregate = texture2D(map, vMapUv).rgb;
             diffuseColor.rgb *= aggregate;

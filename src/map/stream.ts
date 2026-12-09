@@ -184,6 +184,7 @@ export class TileStream {
   private windowKey = ''
   private mode: SourceMode = 'auto'
   private quality: Quality = 'high'
+  private buildingsVisible = true
   private revision = 0
   private source?: TileSource
   private metadata?: AbortController
@@ -353,6 +354,7 @@ export class TileStream {
       root.add(mesh)
     }
     this.furniture.attach(root, data.furniture, this.quality)
+    if (!this.buildingsVisible) this.showBuildingObjects(root, false)
     cell.root = root
     this.position(cell)
     this.scene.add(root)
@@ -381,6 +383,23 @@ export class TileStream {
   setNightFactor(value: number, ground?: THREE.ColorRepresentation): void {
     this.materials.setNightFactor(value, ground)
     this.furniture.setNightFactor(value)
+  }
+
+  /** Signs and obstruction lights belong to the procedural facades and rooftops. */
+  private showBuildingObjects(root: THREE.Group, visible: boolean) {
+    for (const child of root.children) {
+      if (child.name === 'buildings' || child.name === 'Storefront signs' || child.name === 'Rooftop beacons') {
+        child.visible = visible
+      }
+    }
+  }
+
+  setBuildingsVisible(visible: boolean): void {
+    if (this.disposed || visible === this.buildingsVisible) return
+    this.buildingsVisible = visible
+    for (const cell of this.cells.values()) {
+      if (cell.root) this.showBuildingObjects(cell.root, visible)
+    }
   }
 
   setWetness(value: number): void { this.materials.setWetness(value) }

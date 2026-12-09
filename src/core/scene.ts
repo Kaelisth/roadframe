@@ -9,6 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { atmospheres, composeAtmosphere, makeReflectionMap, type LightingPreset, type WeatherKind } from '../visuals/atmosphere'
 import { RainField } from '../visuals/weather'
+import { CinematicPost } from '../visuals/cinematicPass'
 import type { Quality } from '../visuals/quality'
 import { CameraRig, type CameraMode } from './cameraRig'
 export type { CameraMode } from './cameraRig'
@@ -19,6 +20,8 @@ export class DrivingScene {
   readonly renderer: WebGLRenderer
   readonly camera = new PerspectiveCamera(56,1,.35,2600)
   readonly composer: EffectComposer
+  private readonly cinematic: CinematicPost
+  private cinematicEnabled = true
   private readonly bloom = new UnrealBloomPass(new Vector2(1, 1), atmospheres.night.bloomStrength, 0.38, 1.0)
   private readonly sky = new HemisphereLight()
   private readonly sun = new DirectionalLight()
@@ -60,7 +63,10 @@ export class DrivingScene {
       target.depthBuffer = false
     }
     this.composer.addPass(this.bloom)
-    this.composer.addPass(new OutputPass())
+    const output = new OutputPass()
+    this.composer.addPass(output)
+    this.cinematic = new CinematicPost(this.composer, output)
+    this.cinematic.setActive(true)
     this.setPreset('night')
     this.resizeObserver = new ResizeObserver(this.resize)
     this.resizeObserver.observe(canvas)
@@ -106,9 +112,15 @@ export class DrivingScene {
     this.bloom.strength = p.bloomStrength
   }
 
+  setCinematic(enabled: boolean) {
+    this.cinematicEnabled = enabled
+    this.cinematic.setActive(enabled && this.quality === 'high')
+  }
+
   setQuality(quality: Quality) {
     if (quality === this.quality) return
     this.quality = quality
+    this.cinematic.setActive(quality === 'high' && this.cinematicEnabled)
     this.rain.setQuality(quality)
     this.bloom.enabled = this.hdr && quality === 'high'
     if (!this.bloom.enabled) {
@@ -135,6 +147,7 @@ export class DrivingScene {
 
   follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1) {
     this.rig.follow(car, heading, dt, snap, speed, driveSide)
+    this.cinematic.setSpeed(speed)
     this.ground.position.x = car.x
     this.ground.position.z = car.z
   }
@@ -151,6 +164,7 @@ export class DrivingScene {
   }
   dispose(releaseContext = true) {
     this.resizeObserver.disconnect()
+    this.cinematic.dispose()
     this.rain.dispose()
     this.scene.environment = null
     for (const reflection of this.reflections.values()) reflection.dispose()

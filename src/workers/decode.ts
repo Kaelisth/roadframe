@@ -54,7 +54,7 @@ export function buildLive(job: TileJob): TileData {
   if (factor < 1) throw new Error('Source tile must contain its display tile')
   const childX = ((job.id.x % factor) + factor) % factor
   const childY = job.id.y % factor
-  const builder = new TileBuilder(job.size)
+  const builder = new TileBuilder(job.size, job.id)
   for (const name of ['building', 'transportation', 'landcover', 'park', 'water'] as const) {
     const layer = tile.layers[name]
     if (!layer) continue
@@ -102,7 +102,7 @@ export function buildLive(job: TileJob): TileData {
 }
 
 export function buildMock(job: TileJob): TileData {
-  const builder = new TileBuilder(job.size)
+  const builder = new TileBuilder(job.size, job.id)
   generateMock(builder, job.id.x, job.id.y, job.id.z, job.size)
   return builder.finish(job.id, 'mock')
 }

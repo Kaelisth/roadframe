@@ -14,7 +14,9 @@ port.onmessage = ({ data: job }) => {
       if (mesh.uvs) buffers.push(mesh.uvs.buffer)
       buffers.push(mesh.positions.buffer, mesh.normals.buffer, mesh.colors.buffer, mesh.indices.buffer)
     }
-    if (data.furniture) buffers.push(data.furniture.lamps.buffer, data.furniture.trees.buffer, data.furniture.shrubs.buffer)
+    if (data.furniture) {
+      for (const placements of Object.values(data.furniture)) buffers.push(placements.buffer)
+    }
     for (const road of data.centerlines) buffers.push(road.points.buffer)
     port.postMessage({ requestId: job.requestId, data }, buffers)
   } catch (error) {

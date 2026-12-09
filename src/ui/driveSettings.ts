@@ -2,6 +2,8 @@ import { customDestination, DESTINATIONS, type Destination } from '../core/citie
 import type { CameraMode } from '../core/scene'
 import type { WeatherKind } from '../visuals/atmosphere'
 import type { RadioState } from '../audio/localRadio'
+import type { Google3dState } from '../map/google3dTiles'
+import type { Quality } from '../visuals/quality'
 import { icon } from './icons'
 
 export interface DriveSettingsState {
@@ -11,6 +13,9 @@ export interface DriveSettingsState {
   muted: boolean
   radio: RadioState
   city: Destination
+  cinematic: boolean
+  quality: Quality
+  google: Google3dState
 }
 
 export interface DriveSettingsActions {
@@ -21,6 +26,9 @@ export interface DriveSettingsActions {
   onToggleRadio(): void
   onNextStation(): void
   onTeleport(destination: Destination): void
+  onCinematic(enabled: boolean): void
+  onGoogleApply(key: string): void
+  onGoogleDisable(): void
 }
 
 const cameraModes = ['chase', 'cockpit', 'tiltshift'] as const
@@ -64,6 +72,18 @@ export function driveSettingsMarkup() {
         <button type="button" data-action="station-next" title="Next station" aria-label="Next station" disabled>${icon('next',12)}</button></div>
       </div>
     </div>
+    <section class="rf-panel-section rf-visuals" aria-labelledby="rf-visuals-heading">
+      <div class="rf-panel-heading"><h3 id="rf-visuals-heading">Visuals &amp; 3D Tiles</h3></div>
+      <div class="rf-setting-row"><span id="rf-cinematic-label">Cinematic Post</span><button type="button" data-action="cinematic" aria-labelledby="rf-cinematic-label" aria-pressed="true" class="rf-setting-switch">On</button></div>
+      <div class="rf-setting-row"><span id="rf-real-label">Real 3D Buildings</span><button type="button" data-action="real-buildings" aria-labelledby="rf-real-label" aria-controls="rf-3d-key" aria-expanded="false" aria-pressed="false" class="rf-setting-switch">Off</button></div>
+      <form id="rf-3d-key" class="rf-custom rf-google-key" autocomplete="off" hidden>
+        <label for="rf-google-key">Google Maps API key</label>
+        <div class="rf-key-controls"><input id="rf-google-key" name="googleKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <button type="submit" class="rf-go" data-action="google-apply">Apply</button>
+          <button type="button" class="rf-live" data-action="google-clear">Clear</button></div>
+        <span data-field="googleStatus" data-state="off" role="status">Uses your Google Maps quota. Key stays in this tab.</span>
+      </form>
+    </section>
     <footer class="rf-settings-credits" aria-label="Data providers"><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather by Open-Meteo</a><span>·</span><a href="https://www.radio-browser.info/" target="_blank" rel="noopener noreferrer">Radio Browser</a></footer>
   </section>`
 }
@@ -81,6 +101,10 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
   const lon = form.querySelector<HTMLInputElement>('[name="longitude"]')!
   const side = form.querySelector<HTMLSelectElement>('[name="driveSide"]')!
   const radio = button('radio'), nextStation = button('station-next'), sound = button('mute'), sync = button('weather-sync')
+  const cinematic = button('cinematic'), realBuildings = button('real-buildings')
+  const keyForm = panel.querySelector<HTMLFormElement>('#rf-3d-key')!
+  const keyInput = keyForm.querySelector<HTMLInputElement>('input')!
+  const googleStatus = keyForm.querySelector<HTMLElement>('[data-field=googleStatus]')!
   const syncText = sync.querySelector('span')!
   const station = panel.querySelector<HTMLElement>('[data-field="radioStatus"]')!
   const muteIcon = sound.querySelector<HTMLElement>('[data-mute-icon]')!
@@ -137,6 +161,29 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
   radio.addEventListener('click', actions.onToggleRadio, { signal })
   nextStation.addEventListener('click', actions.onNextStation, { signal })
 
+  cinematic.addEventListener('click', () => actions.onCinematic(cinematic.getAttribute('aria-pressed') !== 'true'), { signal })
+  function setKeyEditor(open: boolean) {
+    keyForm.hidden = !open
+    realBuildings.setAttribute('aria-expanded', String(open))
+    if (!open) {
+      keyInput.value = ''
+      actions.onGoogleDisable()
+    } else {
+      keyInput.focus({ preventScroll: true })
+    }
+  }
+  realBuildings.addEventListener('click', () => setKeyEditor(keyForm.hidden), { signal })
+  button('google-clear').addEventListener('click', () => {
+    setKeyEditor(false)
+    realBuildings.focus({ preventScroll: true })
+  }, { signal })
+  keyForm.addEventListener('submit', event => {
+    event.preventDefault()
+    const key = keyInput.value.trim()
+    keyInput.value = ''
+    actions.onGoogleApply(key)
+  }, { signal })
+
   return {
     close,
     cycleCamera() {
@@ -151,6 +198,24 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
         lon.value = String(city.lon)
         side.value = String(city.id === 'custom' ? city.driveSide : -1)
         showCustom()
+      }
+      cinematic.disabled = state.quality === 'fast'
+      cinematic.setAttribute('aria-pressed', String(state.cinematic && !cinematic.disabled))
+      const filmLabel = cinematic.disabled ? 'High only' : state.cinematic ? 'On' : 'Off'
+      if (cinematic.textContent !== filmLabel) cinematic.textContent = filmLabel
+      const tileStatus = state.google.status
+      const enabled = tileStatus === 'loading' || tileStatus === 'ready'
+      realBuildings.setAttribute('aria-pressed', String(enabled))
+      const tilesLabel = tileStatus === 'loading' ? 'Loading' : tileStatus === 'ready' ? 'On' : 'Off'
+      if (realBuildings.textContent !== tilesLabel) realBuildings.textContent = tilesLabel
+      if (googleStatus.dataset.state !== tileStatus) {
+        googleStatus.dataset.state = tileStatus
+        googleStatus.textContent = ({
+          off: 'Uses your Google Maps quota. Key stays in this tab.',
+          loading: 'Loading local 3D imagery…',
+          ready: 'Google imagery active · OSM roads',
+          unavailable: '3D Tiles unavailable — using procedural city',
+        })[tileStatus]
       }
       camera = state.cameraMode
       cameras.forEach(el => el.setAttribute('aria-pressed', String(el.dataset.camera === camera)))

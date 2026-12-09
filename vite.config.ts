@@ -1,8 +1,21 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   base: './',
+  // Node's regression tests use SSR middleware only and close each server
+  // after the test file. They have no browser session to pre-bundle for.
+  optimizeDeps: process.env.NODE_TEST_CONTEXT ? { noDiscovery: true, include: [] } : undefined,
+  // Rollup can keep materials and loaders used only by photogrammetry in
+  // the optional chunk when it sees Three's individual source modules.
+  resolve: { alias: command === 'build' ? [
+    { find: /^three$/, replacement: fileURLToPath(import.meta.resolve('three/src/Three.js')) },
+  ] : [] },
   build: {
-    rollupOptions: { output: { manualChunks: { three: ['three'] } } }
-  }
-})
+    rollupOptions: { output: {
+      manualChunks(id) {
+        if (id.endsWith('/src/renderers/WebGLRenderer.js')) return 'three'
+      },
+    } },
+  },
+}))

@@ -43,6 +43,7 @@ test('teleport unloads all roads and GPU buffers, cancels stale live replies, th
       const job = this.job
       this.job = undefined
       const b = new TileBuilder(job.size)
+      b.building([[{x:8,z:8}, {x:24,z:8}, {x:24,z:20}, {x:8,z:20}]], 14)
       b.road([{x: 0,z: job.size/2}, {x: job.size,z: job.size/2}], {class: 'service', width: 6})
       this.onmessage({ data: { requestId: job.requestId, data: b.finish(job.id, job.source) } })
     }
@@ -80,7 +81,21 @@ test('teleport unloads all roads and GPU buffers, cancels stale live replies, th
     }
     await tick()
   }
-  await finishMocks()
+  await t.test('building visibility applies to pending and resident tiles without touching roads or their index', async () => {
+    stream.setBuildingsVisible(false)
+    await finishMocks()
+    const lines = [...roads.segments()]
+    assert.ok(lines.length > 0)
+    const buildings = scene.children.map(root => root.getObjectByName('buildings'))
+    assert.equal(buildings.length, 9)
+    assert.ok(buildings.every(mesh => !mesh.visible))
+    for (const visible of [true, false, true]) {
+      stream.setBuildingsVisible(visible)
+      assert.ok(buildings.every(mesh => mesh.visible === visible))
+      assert.ok(scene.children.every(root => root.getObjectByName('roads').visible))
+      assert.equal([...roads.segments()].length, lines.length)
+    }
+  })
   assert.equal(scene.children.length, 9)
   const staleIds = scene.children.map(o => o.name)
   let released = 0

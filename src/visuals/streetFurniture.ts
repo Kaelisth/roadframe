@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { TileData } from '../map/types'
 import { leafCards, leafTexture, plantTint } from './foliage'
 import type { Quality } from './quality'
+import { ShopSigns, shopColors } from './shopSigns'
 
 function colored(shape: BufferGeometry, color: Color) {
   const geometry = shape.index ? shape.toNonIndexed() : shape
@@ -56,6 +57,9 @@ export class StreetFurniture {
   private readonly highTrees: BufferGeometry
   private readonly shrubs = leafCards(true)
   private readonly leafMap = leafTexture()
+  private readonly signs = new ShopSigns()
+  private readonly beacon = new IcosahedronGeometry(.23, 0)
+  private readonly warningLight = new MeshBasicMaterial()
   private readonly foliage = new MeshLambertMaterial({
     map: this.leafMap, vertexColors: true, side: DoubleSide, alphaTest: .34,
   })
@@ -109,11 +113,15 @@ export class StreetFurniture {
       shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>',
         ShaderChunk.fog_fragment.replace('mix( gl_FragColor.rgb, fogColor, fogFactor )', 'gl_FragColor.rgb * (1.0 - fogFactor)'))
     }
+    this.warningLight.name = 'Rooftop obstruction lenses'
     this.setNightFactor(1)
   }
 
   setNightFactor(value: number) {
-    this.light.color.setScalar(.012 + .988 * Math.max(0, Math.min(1, value)))
+    const night = Math.max(0, Math.min(1, value))
+    this.light.color.setScalar(.012 + .988 * night)
+    this.signs.night.value = night
+    this.warningLight.color.setRGB(.35 + 7.5 * night, .018 + .16 * night, .025 + .10 * night)
   }
 
   attach(root: Group, data: TileData['furniture'], quality: Quality = 'high') {
@@ -142,6 +150,31 @@ export class StreetFurniture {
       heads.computeBoundingSphere()
     }
     const tint = new Color()
+    if (data.signs?.length) {
+      const values = data.signs
+      const mesh = add('Storefront signs', this.signs.geometry, this.signs.material, values.length / 6)
+      for (let j = 0; j < values.length; j += 6) {
+        pose.position.set(values[j], values[j+2], values[j+1])
+        pose.rotation.y = values[j+3]
+        pose.scale.set(1, values[j+4], 1)
+        pose.updateMatrix()
+        mesh.setMatrixAt(j / 6, pose.matrix)
+        mesh.setColorAt(j / 6, tint.setHex(shopColors[values[j+5]]))
+      }
+      mesh.computeBoundingSphere()
+    }
+    if (data.beacons?.length) {
+      const values = data.beacons
+      const mesh = add('Rooftop beacons', this.beacon, this.warningLight, values.length / 3)
+      pose.scale.setScalar(1)
+      pose.rotation.y = 0
+      for (let j = 0; j < values.length; j += 3) {
+        pose.position.set(values[j], values[j+2], values[j+1])
+        pose.updateMatrix()
+        mesh.setMatrixAt(j / 3, pose.matrix)
+      }
+      mesh.computeBoundingSphere()
+    }
     function plant(name: string, values: Float32Array, geometry: BufferGeometry, material: Material, shrub: boolean) {
       const mesh = add(name, geometry, material, values.length / 4)
       for (let j = 0; j < values.length; j += 4) {
@@ -179,6 +212,9 @@ export class StreetFurniture {
   }
 
   dispose() {
+    this.signs.dispose()
+    this.beacon.dispose()
+    this.warningLight.dispose()
     this.posts.dispose()
     this.lamps.dispose()
     this.fastTrees.dispose()
