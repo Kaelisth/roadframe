@@ -11,6 +11,8 @@ export interface MeshData {
   indices: Uint32Array
   /** Physical texture coordinates in metres, interleaved U/V. */
   uvs?: Float32Array
+  /** Road batch only: width in metres, lanes, finish (0 asphalt, 1 paint, 2 kerb, 3 guardrail). */
+  roadInfo?: Float32Array
 }
 export const roadClasses = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'] as const
 export type RoadClass = (typeof roadClasses)[number]
@@ -34,6 +36,8 @@ export interface TileFurniture {
   lamps: Float32Array
   /** Interleaved tile-local x, z, rotation around Y, uniform scale. */
   trees: Float32Array
+  /** Low shrub clusters, in the same x/z/yaw/scale layout as trees. */
+  shrubs: Float32Array
 }
 export interface TileData {
   id: TileId

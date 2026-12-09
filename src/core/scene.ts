@@ -8,6 +8,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { atmospheres, makeReflectionMap, type LightingPreset } from '../visuals/atmosphere'
+import type { Quality } from '../visuals/quality'
 
 /** HDR city rendering and a damped chase camera in the current local metre frame. */
 export class DrivingScene {
@@ -20,7 +21,9 @@ export class DrivingScene {
   private readonly sun = new DirectionalLight()
   private readonly background = new Color()
   private readonly fog = new FogExp2(atmospheres.night.background, atmospheres.night.fogDensity)
-  private readonly reflection: WebGLRenderTarget | null
+  private readonly hdr: boolean
+  private readonly reflections = new Map<LightingPreset, WebGLRenderTarget>()
+  private quality: Quality = 'high'
   private readonly ground = new Mesh(
     new PlaneGeometry(7000,7000).rotateX(-Math.PI/2),
     new MeshLambertMaterial(),
@@ -34,22 +37,19 @@ export class DrivingScene {
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, powerPreference: 'high-performance' })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.renderer.info.autoReset = false
-    const hdr = this.renderer.extensions.has('EXT_color_buffer_float') ||
+    this.hdr = this.renderer.extensions.has('EXT_color_buffer_float') ||
       this.renderer.extensions.has('EXT_color_buffer_half_float')
-    this.reflection = hdr ? makeReflectionMap(this.renderer) : null
-    this.scene.environment = this.reflection?.texture ?? null
     this.scene.background = this.background
     this.scene.fog = this.fog
     this.ground.position.y = -.065
     this.scene.add(this.ground, this.sky, this.sun)
 
     // Older WebGL2 devices can still display the city through an LDR color target.
-    const target = new WebGLRenderTarget(1, 1, { type: hdr ? HalfFloatType : UnsignedByteType })
+    const target = new WebGLRenderTarget(1, 1, { type: this.hdr ? HalfFloatType : UnsignedByteType })
     this.composer = new EffectComposer(this.renderer, target)
-    this.bloom.enabled = hdr
+    this.bloom.enabled = this.hdr
     this.composer.addPass(new RenderPass(this.scene, this.camera))
     // UnrealBloomPass extracts highlights at half resolution and blurs smaller mips.
     // These fullscreen passes never depth-test scene geometry.
@@ -66,6 +66,14 @@ export class DrivingScene {
   }
   setPreset(preset: LightingPreset) {
     const p = atmospheres[preset]
+    if (this.hdr) {
+      let reflection = this.reflections.get(preset)
+      if (!reflection) {
+        reflection = makeReflectionMap(this.renderer, preset)
+        this.reflections.set(preset, reflection)
+      }
+      this.scene.environment = reflection.texture
+    }
     this.background.setHex(p.background)
     this.fog.color.copy(this.background)
     this.fog.density = p.fogDensity
@@ -81,10 +89,25 @@ export class DrivingScene {
     this.bloom.strength = p.bloomStrength
   }
 
+  setQuality(quality: Quality) {
+    if (quality === this.quality) return
+    this.quality = quality
+    this.bloom.enabled = this.hdr && quality === 'high'
+    if (!this.bloom.enabled) {
+      // Release the previous full-size blur pyramid even at DPR 1, where the
+      // quality change would otherwise keep its attachments allocated.
+      this.bloom.renderTargetBright.dispose()
+      for (const target of [...this.bloom.renderTargetsHorizontal, ...this.bloom.renderTargetsVertical]) target.dispose()
+    }
+    this.resize()
+  }
+
   private readonly resize = () => {
     const width = Math.max(1,this.canvas.clientWidth)
     const height = Math.max(1,this.canvas.clientHeight)
-    this.renderer.setSize(width,height,false)
+    const ratio = Math.min(window.devicePixelRatio || 1, this.quality === 'high' ? 1.5 : 1.25)
+    if (this.renderer.getPixelRatio() !== ratio) this.composer.setPixelRatio(ratio)
+    this.renderer.setDrawingBufferSize(width, height, ratio)
     this.composer.setSize(width, height)
     this.camera.aspect = width/height
     this.camera.updateProjectionMatrix()
@@ -134,7 +157,8 @@ export class DrivingScene {
   dispose(releaseContext = true) {
     this.resizeObserver.disconnect()
     this.scene.environment = null
-    this.reflection?.dispose()
+    for (const reflection of this.reflections.values()) reflection.dispose()
+    this.reflections.clear()
     // r180 disposes the blur/composite materials in UnrealBloomPass.dispose(),
     // but leaves the extraction shader to its owner.
     this.bloom.materialHighPassFilter.dispose()

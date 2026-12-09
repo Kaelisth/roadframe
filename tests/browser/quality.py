@@ -1,0 +1,68 @@
+"""Smoke-test the built app in Chromium with its deterministic Mock tiles.
+
+Start a local server with `npm run build && npm run preview`, then run
+`python tests/browser/quality.py http://localhost:3000` in an environment with
+Playwright for Python and its Chromium browser installed. A system Chromium can
+be selected with CHROMIUM_PATH. No browser dependencies are required by npm test.
+"""
+import os
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+
+def test_quality(url):
+    errors = []
+    with sync_playwright() as automation:
+        browser = automation.chromium.launch(
+            executable_path=os.environ.get("CHROMIUM_PATH"),
+            args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+        )
+        try:
+            page = browser.new_page(viewport={"width": 640, "height": 400}, device_scale_factor=2)
+            page.set_default_timeout(60000)
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+            page.add_init_script(path=Path(__file__).with_name("webgl-resources.js"))
+            page.route("https://tiles.openfreemap.org/**", lambda route: route.fulfill(json={"tiles": []}))
+            page.goto(url, wait_until="domcontentloaded")
+            page.locator("[data-mode=mock]").click()
+            page.wait_for_function("document.querySelector('[data-field=loadedTiles]')?.textContent === '9'")
+            page.locator("[data-action=pause]").click()
+            assert page.locator("[data-quality=high]").get_attribute("aria-pressed") == "true"
+            page.wait_for_function("window.graphicsProbe.frame > 0")
+
+            for preset in ["night", "dusk", "day"]:
+                page.locator(f"[data-preset={preset}]").click()
+                for quality, ratio in [("fast", 1.25), ("high", 1.5)]:
+                    button = page.locator(f"[data-quality={quality}]")
+                    button.click()
+                    frame = page.evaluate("window.graphicsProbe.frame")
+                    page.wait_for_function("n => window.graphicsProbe.frame >= n + 2", arg=frame)
+                    assert button.get_attribute("aria-pressed") == "true"
+                    scale = page.evaluate("document.querySelector('#world').width / document.querySelector('#world').clientWidth")
+                    assert abs(ratio - scale) < 0.01, (quality, ratio, scale)
+
+            # Compare pixels drawn to the canvas. HUD changes are outside the framebuffer.
+            page.evaluate("window.graphicsProbe.capture('wet')")
+            page.wait_for_function("!!window.graphicsProbe.images.wet")
+            page.locator("[data-action=wet]").click()
+            page.evaluate("window.graphicsProbe.capture('dry')")
+            page.wait_for_function("!!window.graphicsProbe.images.dry")
+            assert page.evaluate("window.graphicsProbe.difference('wet', 'dry')") > 0.02
+            assert not errors, errors
+
+            page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }))")
+            resources = page.evaluate("window.graphicsProbe.resources()")
+            assert resources["contextLost"], resources
+            assert all(value == 0 for value in resources["alive"].values()), resources
+            for kind in ["Buffer", "VertexArray", "Renderbuffer", "Program"]:
+                assert resources["unreleased"][kind] == 0, resources
+            print("High/Fast, three lighting presets, wet/dry framebuffer and WebGL disposal passed.")
+        finally:
+            browser.close()
+
+
+if __name__ == "__main__":
+    test_quality(sys.argv[1] if len(sys.argv) > 1 else "http://localhost:3000")

@@ -6,6 +6,7 @@ import {
 
 type Point = [number, number, number]
 const WHITE = '#ffffff'
+const tailStrip = { width: 1.51, y: .708, z: 2.15 } as const
 export const WHEEL_RADIUS = 0.38
 const AXLES = [-1.34, 1.33] as const
 
@@ -140,7 +141,7 @@ function lamps(front: Panels, rear: Panels) {
     front.bar([side*.69,.495,-2.166],[side*.90,.568,-1.966],.056,.034,WHITE)
     rear.bar([side*.74,.707,2.151],[side*.88,.735,2.059],.05,.038,WHITE)
   }
-  rear.box(0,.708,2.15,1.51,.056,.027,WHITE)
+  rear.box(0,tailStrip.y,tailStrip.z,tailStrip.width,.056,.027,WHITE)
 }
 
 function wheelGeometry() {
@@ -234,6 +235,13 @@ export class Coupe {
     if (this.braking === value) return
     this.braking = value
     this.updateTail()
+  }
+
+  /** The wet road uses the same light bar and sprung transform as the visible lens. */
+  getTailLightSpan(left: Vector3, right: Vector3) {
+    this.body.updateWorldMatrix(true, false)
+    left.set(-tailStrip.width / 2, tailStrip.y, tailStrip.z).applyMatrix4(this.body.matrixWorld)
+    right.set(tailStrip.width / 2, tailStrip.y, tailStrip.z).applyMatrix4(this.body.matrixWorld)
   }
 
   private updateTail() {

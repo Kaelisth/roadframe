@@ -101,6 +101,8 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 #ui .rf-road-controls button[aria-pressed="true"] { border-color: #a26f55; background: #362b27; color: #ffb687; }
 #ui .rf-road-controls button:hover { border-color: #8390a0; }
 .rf-source { padding: 12px 15px 14px; border-top: 1px solid var(--rf-rule); }
+.rf-quality { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 15px; border-bottom: 1px solid var(--rf-rule); }
+.rf-quality .rf-switch { width: 102px; margin: 0; }
 .rf-source-heading { display: flex; align-items: center; justify-content: space-between; gap: 3px; }
 .rf-source-state { display: inline-flex; gap: 5px; align-items: center; color: #efa879; font: 9.5px/1.2 var(--rf-mono); }
 .rf-source-state i { width: 6px; height: 6px; border-radius: 50%; background: #dc8749; }

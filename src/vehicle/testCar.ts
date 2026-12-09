@@ -76,6 +76,8 @@ export class TestCar {
 
   setNightFactor(value: number) { this.coupe.setNightFactor(value) }
 
+  getTailLightSpan(left: Vector3, right: Vector3) { this.coupe.getTailLightSpan(left, right) }
+
   setInput(action: DriveAction, pressed: boolean) {
     if (pressed) this.touch.add(action)
     else this.touch.delete(action)

@@ -1,49 +1,52 @@
 import {
-  CanvasTexture, Color, type ColorRepresentation, MeshLambertMaterial, MeshStandardMaterial,
-  RepeatWrapping, SRGBColorSpace,
+  Color, type ColorRepresentation, MeshLambertMaterial, MeshStandardMaterial, Vector3,
 } from 'three'
+import { WORLD_SIZE, type LocalFrame } from '../core/geo'
+import { asphaltMaps } from './asphalt'
+import type { Quality } from './quality'
 import { GROUND_COLOR } from '../core/palette'
 import type { GroupName } from '../map/types'
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n))
 
-/** Periodic, deterministic aggregate and fine grains, in one mipmapped 4 m patch. */
-function asphaltTexture(maxAnisotropy: number) {
-  const side = 256
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = side
-  const ctx = canvas.getContext('2d')!
-  const pixels = ctx.createImageData(side, side)
-  let seed = 9013
-  function random() {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
-    return seed / 4294967296
-  }
-  const grid = Float32Array.from({ length: 16 * 16 }, random)
-  const cell = (x: number, y: number) => grid[(y % 16) * 16 + x % 16]
-  const lerp = (a: number, b: number, t: number) => a + (b - a) * t
-  for (let y = 0; y < side; y++) {
-    for (let x = 0; x < side; x++) {
-      const i = x >> 4, j = y >> 4
-      const u = (x % 16) / 16, v = (y % 16) / 16
-      const coarse = lerp(lerp(cell(i,j), cell(i+1,j), u), lerp(cell(i,j+1), cell(i+1,j+1), u), v)
-      const grain = 171 + 32 * coarse + 47 * random() + (random() > 0.985 ? 18 : 0)
-      const offset = (y * side + x) * 4
-      pixels.data[offset] = grain
-      pixels.data[offset + 1] = grain + 2
-      pixels.data[offset + 2] = grain + 4
-      pixels.data[offset + 3] = 255
-    }
-  }
-  ctx.putImageData(pixels, 0, 0)
-  const texture = new CanvasTexture(canvas)
-  texture.name = 'Asphalt · four metre repeat'
-  texture.colorSpace = SRGBColorSpace
-  texture.wrapS = texture.wrapT = RepeatWrapping
-  texture.repeat.setScalar(0.25)
-  texture.anisotropy = Math.max(1, Math.min(8, maxAnisotropy))
-  return texture
+// Eight z15 tiles per repeat: wrap in double precision before sending positions
+// to the GPU. The 8192-unit chart is close to physical metres in Tokyo.
+const CHART_PERIOD = 8192
+const CHART_SCALE = CHART_PERIOD / (WORLD_SIZE / 4096)
+const roadVaryings = `
+  varying vec4 vRoad; // lateral metres, road width, lanes, surface kind
+  #ifdef USE_NORMALMAP
+    varying vec3 vRoadWorld;
+  #endif
+`
+const basinNoise = `
+#ifdef USE_NORMALMAP
+float rfPavingHash(vec2 p) {
+  vec3 s = fract(vec3(p.xyx) * vec3(.1231, .11369, .13787));
+  s += dot(s, s.yzx + 19.19);
+  return fract((s.x + s.y) * s.z);
 }
+float rfPavingNoise(vec2 p, float period) {
+  vec2 cell = floor(p);
+  vec2 u = fract(p);
+  u = u*u*(3.0-2.0*u);
+  vec2 a = mod(cell, period), b = mod(cell+1.0, period);
+  return mix(mix(rfPavingHash(a), rfPavingHash(vec2(b.x,a.y)), u.x),
+             mix(rfPavingHash(vec2(a.x,b.y)), rfPavingHash(b), u.x), u.y);
+}
+float rfDepression(vec2 p) {
+  // Domain-warp the broad depressions; smaller rotated octaves break up
+  // their banks without a straight boundary along either tile axis.
+  float warp = rfPavingNoise(p/32.0, 256.0);
+  p += vec2(7.1,-5.3) * (warp-.5);
+  float low = rfPavingNoise(p/8.0, 1024.0);
+  vec2 diagonal = vec2(p.x+p.y, p.x-p.y);
+  float middle = rfPavingNoise(diagonal/4.0+17.7, 2048.0);
+  float shore = rfPavingNoise(p+3.6, 8192.0);
+  return low*.65 + middle*.26 + shore*.09;
+}
+#endif
+`
 
 const facadeVarying = 'varying vec2 vFacadeUV; varying vec2 vFacadeSurface;'
 const facadeFunctions = `
@@ -66,11 +69,15 @@ export class TileMaterials {
   private readonly wetness = { value: 0 }
   private readonly ground = { value: new Color(0x425675) }
   private readonly sourceGround = { value: new Color(GROUND_COLOR) }
-  private readonly texture: CanvasTexture
+  private readonly maps: ReturnType<typeof asphaltMaps>
+  private readonly roadChart = { value: new Vector3(0, 0, 1) }
+  private readonly tailLeft = { value: new Vector3() }
+  private readonly tailRight = { value: new Vector3() }
+  private readonly tailStrength = { value: 0 }
 
   constructor(maxAnisotropy: number) {
-    this.texture = asphaltTexture(maxAnisotropy)
-    this.roads = new MeshStandardMaterial({ vertexColors: true, map: this.texture })
+    this.maps = asphaltMaps(maxAnisotropy)
+    this.roads = new MeshStandardMaterial({ vertexColors: true, map: this.maps.color, normalMap: this.maps.normal })
     this.buildings.name = 'City facades'
     this.roads.name = 'Asphalt'
     this.surfaces.name = 'Parks and water'
@@ -145,18 +152,133 @@ export class TileMaterials {
 
     this.roads.onBeforeCompile = shader => {
       shader.uniforms.uWetness = this.wetness
+      shader.uniforms.uRoadChart = this.roadChart
       shader.uniforms.uNightFactor = this.night
+      shader.uniforms.uTailLeft = this.tailLeft
+      shader.uniforms.uTailRight = this.tailRight
+      shader.uniforms.uTailStrength = this.tailStrength
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+          attribute vec3 roadInfo;
+          ${roadVaryings}`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vRoad = vec4(uv.x, roadInfo);
+          #ifdef USE_NORMALMAP
+            vRoadWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+          #endif`)
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uWetness; uniform float uNightFactor;')
+        .replace('#include <common>', `#include <common>
+          uniform float uWetness;
+          #ifdef USE_NORMALMAP
+            uniform vec3 uRoadChart, uTailLeft, uTailRight;
+            uniform float uTailStrength, uNightFactor;
+          #endif
+          ${roadVaryings}
+          ${basinNoise}`)
+        .replace('#include <map_fragment>', `
+          bool asphalt = vRoad.w < .5;
+          float grain = 0.5;
+          float wheelWear = 0.0;
+          float edgeAO = 0.0;
+          float water = 0.0;
+          if (asphalt) {
+            vec3 aggregate = texture2D(map, vMapUv).rgb;
+            diffuseColor.rgb *= aggregate;
+            grain = clamp((aggregate.g - .20) * 3.0, 0.0, 1.0);
+            float width = max(vRoad.y, 1.0);
+            float lane = width / max(vRoad.z, 1.0);
+            float fromCentre = abs(fract(vRoad.x/lane)-.5)*lane;
+            float fromTrack = abs(fromCentre - min(.80, lane*.24));
+            float aa = fwidth(vRoad.x);
+            wheelWear = (1.0-smoothstep(.12,.48+aa,fromTrack)) * (1.0-smoothstep(.4,1.5,aa));
+            float fromEdge = min(vRoad.x, width-vRoad.x);
+            edgeAO = 1.0-smoothstep(.06,.58+aa,fromEdge);
+            #ifdef USE_NORMALMAP
+              if (uWetness > 0.0) {
+                float depth = rfDepression(vRoadWorld.xz * uRoadChart.z + uRoadChart.xy) + .04*wheelWear + .045*edgeAO;
+                float level = 1.04 - .58*uWetness;
+                float bank = .032 + min(.10, fwidth(depth));
+                water = smoothstep(level-bank,level+bank,depth) * smoothstep(.04,.45,uWetness);
+              }
+            #endif
+            diffuseColor.rgb *= (1.0-.115*wheelWear) * (1.0-.30*edgeAO);
+            // Wet binder darkens under a continuous film, polished tracks and
+            // pooled water retain less diffuse response than the exposed chips.
+            diffuseColor.rgb *= mix(1.0, .73, uWetness) * mix(1.0,.51,water);
+          }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          // Aggregate protrudes through the water film in the rougher areas.
-          roughnessFactor = clamp(roughnessFactor + uWetness * (.56 - sampledDiffuseColor.g) * .26, .12, 1.0);`)
+          if (asphalt) {
+            float film = smoothstep(0.0,.76,uWetness);
+            float exposed = roughnessFactor + (grain-.5)*mix(.09,.082,film);
+            roughnessFactor = mix(exposed - .037*wheelWear, .06, water);
+          } else if (vRoad.w > 2.5) roughnessFactor = .31 - .08*uWetness;
+          else if (vRoad.w > 1.5) roughnessFactor = .79 - .11*uWetness;
+          else roughnessFactor = .73 - .31*uWetness;`)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+          metalnessFactor = vRoad.w > 2.5 ? .76 : .018;`)
+        .replace('#include <normal_fragment_maps>', `
+          #ifdef USE_NORMALMAP_TANGENTSPACE
+            if (asphalt) {
+              vec3 detail = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
+              detail.xy *= normalScale * (1.0-.23*uWetness) * (1.0-.23*wheelWear) * (1.0-.988*water);
+              normal = normalize(tbn * detail);
+            }
+          #endif`)
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+          #ifdef USE_NORMALMAP
+            // A delta sun or headlamp aligned with a 0.06-roughness pool can
+            // send a single extreme HDR sample through every bloom mip. Model
+            // a finite highlight peak while keeping its colour and PMREM intact.
+            float directPeak = max3(reflectedLight.directSpecular);
+            if (asphalt && uWetness > 0.0 && directPeak > 2.0) {
+              float shoulder = 2.0 + 2.5 * (1.0-exp(-(directPeak-2.0)/2.5));
+              reflectedLight.directSpecular *= shoulder/directPeak;
+            }
+          #endif`)
         .replace('#include <opaque_fragment>', `
-          float grazing = pow(1.0-max(0.0,dot(normal,normalize(vViewPosition))),2.0);
-          outgoingLight += vec3(.008,.021,.039) * uWetness*uNightFactor * (.35 + 1.65*grazing)
-            * (.55+sampledDiffuseColor.g);
+          #ifdef USE_NORMALMAP
+            vec3 centre = .5 * (uTailLeft + uTailRight);
+            vec3 offset = centre-vRoadWorld;
+            if (asphalt && uWetness > .01 && uTailStrength > .0 &&
+                offset.y > .03 && offset.y < 1.7 && dot(offset.xz,offset.xz) < 60.0) {
+              // Intersection of the mirrored eye ray with the height of the
+              // actual lamp. The finite strip follows the sprung car body.
+              vec3 ray = reflect(normalize(vRoadWorld-cameraPosition),vec3(0.,1.,0.));
+              float t = offset.y / max(.035,ray.y);
+              vec2 sampleXZ = vRoadWorld.xz + t*ray.xz;
+              vec2 bar = uTailRight.xz-uTailLeft.xz;
+              float along = clamp(dot(sampleXZ-uTailLeft.xz,bar)/max(.01,dot(bar,bar)),0.,1.);
+              vec2 gap = sampleXZ-mix(uTailLeft.xz,uTailRight.xz,along);
+              float blur = .055 + t * mix(.23,.052,water);
+              float reflection = exp2(-dot(gap,gap)/(blur*blur)) * (1.-smoothstep(3.,8.,t));
+              float energy = mix(.12,.95,water) * uWetness * uTailStrength * mix(.30,1.,uNightFactor);
+              outgoingLight += vec3(3.6,.060,.017) * reflection * energy;
+            }
+          #endif
           #include <opaque_fragment>`)
     }
+  }
+
+  setCarReflection(left: Vector3, right: Vector3, strength: number) {
+    this.tailLeft.value.copy(left)
+    this.tailRight.value.copy(right)
+    this.tailStrength.value = clamp01(strength)
+  }
+
+  setRoadFrame(frame: LocalFrame) {
+    const origin = frame.toMercator(0, 0)
+    const mod = (v: number) => ((v * CHART_SCALE) % CHART_PERIOD + CHART_PERIOD) % CHART_PERIOD
+    const projectedPerLocal = WORLD_SIZE / frame.tileSize(0)
+    this.roadChart.value.set(mod(origin.x), mod(origin.z), CHART_SCALE * projectedPerLocal)
+  }
+
+  setQuality(quality: Quality) {
+    const normal = quality === 'high' ? this.maps.normal : null
+    if (this.roads.normalMap === normal) return
+    // Three caches these two program variants. Fast removes the whole noise
+    // block, tangent frame and normal fetch at compile time.
+    this.roads.normalMap = normal
+    this.roads.needsUpdate = true
   }
 
   forGroup(group: GroupName) {
@@ -173,13 +295,13 @@ export class TileMaterials {
   setWetness(value: number) {
     const wet = clamp01(value)
     this.wetness.value = wet
-    this.roads.roughness = 0.88 - 0.69 * wet
-    this.roads.metalness = 0.035 + 0.29 * wet
-    this.roads.color.setRGB(0.81 - 0.32*wet, 0.86 - 0.29*wet, 0.92 - 0.23*wet)
+    const film = Math.min(1, wet / .76)
+    this.roads.roughness = .895 - .394 * film * film * (3 - 2 * film)
   }
 
   dispose() {
-    this.texture.dispose()
+    this.maps.color.dispose()
+    this.maps.normal.dispose()
     this.buildings.dispose()
     this.roads.dispose()
     this.surfaces.dispose()

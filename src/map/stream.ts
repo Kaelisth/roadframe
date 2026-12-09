@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { TileMaterials } from '../visuals/materials'
 import { StreetFurniture } from '../visuals/streetFurniture'
+import type { Quality } from '../visuals/quality'
 import { WorkerPool } from '../workers/client'
 import { ZOOM, type LocalFrame } from '../core/geo'
 import { groups, type RoadLine, type Source, type SourceMode, type TileData, type TileId } from './types'
@@ -172,6 +173,7 @@ export class TileStream {
   private current: TileId
   private windowKey = ''
   private mode: SourceMode = 'auto'
+  private quality: Quality = 'high'
   private revision = 0
   private source?: TileSource
   private metadata?: AbortController
@@ -182,6 +184,7 @@ export class TileStream {
 
   constructor(private scene: THREE.Scene, private frame: LocalFrame, maxAnisotropy = 1) {
     this.materials = new TileMaterials(maxAnisotropy)
+    this.materials.setRoadFrame(frame)
     this.current = frame.tileAt(0, 0)
     this.update(0, 0, 0, 0)
   }
@@ -314,12 +317,13 @@ export class TileStream {
       geometry.setAttribute('normal', new THREE.BufferAttribute(batch.normals, 3))
       geometry.setAttribute('color', new THREE.BufferAttribute(batch.colors, 3))
       if (batch.uvs) geometry.setAttribute('uv', new THREE.BufferAttribute(batch.uvs, 2))
+      if (batch.roadInfo) geometry.setAttribute('roadInfo', new THREE.BufferAttribute(batch.roadInfo, 3))
       geometry.setIndex(new THREE.BufferAttribute(batch.indices, 1))
       const mesh = new THREE.Mesh(geometry, this.materials.forGroup(name))
       mesh.name = name
       root.add(mesh)
     }
-    this.furniture.attach(root, data.furniture)
+    this.furniture.attach(root, data.furniture, this.quality)
     cell.root = root
     this.position(cell)
     this.scene.add(root)
@@ -352,7 +356,21 @@ export class TileStream {
 
   setWetness(value: number): void { this.materials.setWetness(value) }
 
+  setCarReflection(left: THREE.Vector3, right: THREE.Vector3, strength: number) {
+    this.materials.setCarReflection(left, right, strength)
+  }
+
+  setQuality(quality: Quality): void {
+    if (this.disposed || this.quality === quality) return
+    this.quality = quality
+    this.materials.setQuality(quality)
+    for (const cell of this.cells.values()) {
+      if (cell.root) this.furniture.setQuality(cell.root, quality)
+    }
+  }
+
   rebase(): void {
+    this.materials.setRoadFrame(this.frame)
     for (const cell of this.cells.values()) this.position(cell)
   }
 

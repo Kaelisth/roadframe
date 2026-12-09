@@ -1,10 +1,12 @@
 import {
   AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute,
-  Group, IcosahedronGeometry, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, Object3D,
+  DoubleSide, Group, IcosahedronGeometry, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, Object3D,
   ShaderChunk, type Material,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { TileData } from '../map/types'
+import { leafCards, leafTexture, plantTint } from './foliage'
+import type { Quality } from './quality'
 
 function colored(shape: BufferGeometry, color: Color) {
   const geometry = shape.index ? shape.toNonIndexed() : shape
@@ -50,7 +52,13 @@ export class StreetFurniture {
   })
   private readonly posts: BufferGeometry
   private readonly lamps: BufferGeometry
-  private readonly trees: BufferGeometry
+  private readonly fastTrees: BufferGeometry
+  private readonly highTrees: BufferGeometry
+  private readonly shrubs = leafCards(true)
+  private readonly leafMap = leafTexture()
+  private readonly foliage = new MeshLambertMaterial({
+    map: this.leafMap, vertexColors: true, side: DoubleSide, alphaTest: .34,
+  })
 
   constructor() {
     this.solid.name = 'Street furniture'
@@ -65,11 +73,37 @@ export class StreetFurniture {
       colored(new BoxGeometry(.38,.14,.75).translate(0,6.55,1.53), new Color().setRGB(5.5,3.55,1.85)),
       lightPool(),
     ])
-    this.trees = merge([
-      colored(new CylinderGeometry(.17,.25,3.4,5).translate(0,1.7,0), new Color(0x725948)),
-      colored(new IcosahedronGeometry(1,0).rotateY(.34).scale(1.92,2.5,1.63).translate(.18,4.0,0), new Color(0x467664)),
-      colored(new IcosahedronGeometry(1,0).rotateY(1.0).scale(1.26,1.48,1.36).translate(-.87,3.67,.26), new Color(0x658169)),
+    const timber = colored(new CylinderGeometry(.17,.25,3.4,5).translate(0,1.7,0), new Color(0x725948))
+    const fork = colored(new CylinderGeometry(.055,.135,1.64,4,1,true), new Color(0x816b57))
+    const branches = [
+      timber.clone(), fork.clone().rotateZ(.62).translate(-.43,2.79,.05),
+      fork.rotateZ(-.76).rotateY(.83).translate(.31,2.72,-.35),
+    ]
+    for (const branch of branches) {
+      const woodUV = new Float32Array(branch.getAttribute('position').count * 2).fill(-1)
+      branch.setAttribute('uv', new Float32BufferAttribute(woodUV, 2))
+    }
+    this.highTrees = merge([...branches, leafCards(false)])
+    this.fastTrees = merge([
+      timber,
+      colored(new IcosahedronGeometry(1,0).rotateY(.34).scale(1.92,2.5,1.63).translate(.18,4.0,0), new Color(0xbacbc3)),
+      colored(new IcosahedronGeometry(1,0).rotateY(1.0).scale(1.26,1.48,1.36).translate(-.87,3.67,.26), new Color(0xd4d6b6)),
     ])
+    this.foliage.name = 'Broadleaf canopy and shrubs'
+    this.foliage.onBeforeCompile = shader => {
+      // Negative UVs mark solid bark and keep it opaque even in the last mip.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
+        'if (vMapUv.x >= 0.0) diffuseColor *= texture2D(map, vMapUv);')
+        .replace('#include <normal_fragment_begin>', ShaderChunk.normal_fragment_begin
+          .replace('normal *= faceDirection;', 'if (vMapUv.x < 0.0) normal *= faceDirection;'))
+      shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', ShaderChunk.color_vertex
+        .replace('vColor.xyz *= instanceColor.xyz;', 'if (uv.x >= 0.0) vColor.xyz *= instanceColor.xyz;'))
+    }
+    // Keep the fast prototype's trunk brown, retaining the stage 3 solid crowns.
+    this.solid.onBeforeCompile = shader => {
+      shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', ShaderChunk.color_vertex
+        .replace('vColor.xyz *= instanceColor.xyz;', 'if (color.g >= color.r) vColor.xyz *= instanceColor.xyz;'))
+    }
     // Additive surfaces fade to black in fog; adding the sky color would reveal the pool's edge.
     this.light.onBeforeCompile = shader => {
       shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>',
@@ -82,7 +116,7 @@ export class StreetFurniture {
     this.light.color.setScalar(.012 + .988 * Math.max(0, Math.min(1, value)))
   }
 
-  attach(root: Group, data: TileData['furniture']) {
+  attach(root: Group, data: TileData['furniture'], quality: Quality = 'high') {
     if (!data) return
     const pose = new Object3D()
     const add = (name: string, geometry: BufferGeometry, material: Material, count: number) => {
@@ -107,23 +141,51 @@ export class StreetFurniture {
       posts.computeBoundingSphere()
       heads.computeBoundingSphere()
     }
-    if (trees.length) {
-      const mesh = add('Street trees', this.trees, this.solid, trees.length / 4)
-      for (let j = 0; j < trees.length; j += 4) {
-        pose.position.set(trees[j], .035, trees[j+1])
-        pose.rotation.y = trees[j+2]
-        pose.scale.setScalar(trees[j+3])
+    const tint = new Color()
+    function plant(name: string, values: Float32Array, geometry: BufferGeometry, material: Material, shrub: boolean) {
+      const mesh = add(name, geometry, material, values.length / 4)
+      for (let j = 0; j < values.length; j += 4) {
+        pose.position.set(values[j], .035, values[j+1])
+        pose.rotation.y = values[j+2]
+        const scale = values[j+3], shape = Math.sin(values[j+2] * 1.73)
+        pose.scale.set(scale * (1 + .09*shape), scale * (1 - .09*shape), scale)
         pose.updateMatrix()
         mesh.setMatrixAt(j / 4, pose.matrix)
+        mesh.setColorAt(j / 4, plantTint(values[j], values[j+1], shrub, tint))
       }
       mesh.computeBoundingSphere()
+      return mesh
     }
+    const high = quality === 'high'
+    if (trees.length) {
+      plant('Street trees', trees, high ? this.highTrees : this.fastTrees, high ? this.foliage : this.solid, false)
+    }
+    if (data.shrubs?.length) {
+      const mesh = plant('Street shrubs', data.shrubs, this.shrubs, this.foliage, true)
+      mesh.visible = high
+    }
+  }
+
+  setQuality(root: Group, quality: Quality) {
+    const high = quality === 'high'
+    const trees = root.getObjectByName('Street trees')
+    if (trees instanceof InstancedMesh) {
+      trees.geometry = high ? this.highTrees : this.fastTrees
+      trees.material = high ? this.foliage : this.solid
+      trees.computeBoundingSphere()
+    }
+    const shrubs = root.getObjectByName('Street shrubs')
+    if (shrubs) shrubs.visible = high
   }
 
   dispose() {
     this.posts.dispose()
     this.lamps.dispose()
-    this.trees.dispose()
+    this.fastTrees.dispose()
+    this.highTrees.dispose()
+    this.shrubs.dispose()
+    this.leafMap.dispose()
+    this.foliage.dispose()
     this.solid.dispose()
     this.light.dispose()
   }

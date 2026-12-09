@@ -8,6 +8,7 @@ import { RoadDebug } from './ui/roadDebug'
 import { CAR_HALF_WIDTH, TestCar, type DriveAction } from './vehicle/testCar'
 import { Traffic } from './vehicle/traffic'
 import { atmospheres, type LightingPreset } from './visuals/atmosphere'
+import type { Quality } from './visuals/quality'
 import { createHud } from './ui/hud'
 
 function start() {
@@ -25,7 +26,9 @@ function start() {
     KeyW: 'forward', KeyS: 'backward', KeyA: 'left', KeyD: 'right', ShiftLeft: 'boost', Space: 'handbrake',
   }
   const vehicleAnchor = new Vector3()
+  const tailLeft = new Vector3(), tailRight = new Vector3()
   let preset: LightingPreset = 'night'
+  let quality: Quality = 'high'
   let wet = true
   let paused = false
   let fps = 0
@@ -37,6 +40,13 @@ function start() {
   const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
     onLighting(next) {
       applyLighting(next)
+      drawHud()
+    },
+    onQuality(next) {
+      if (next === quality) return
+      quality = next
+      stream.setQuality(quality)
+      view.setQuality(quality)
       drawHud()
     },
     onWetness() {
@@ -94,7 +104,7 @@ function start() {
     } : null
     hud.update({
       ...stats, source: stats.source === 'live' ? 'OSM Live' : 'Mock Fallback',
-      road, sliding: constraint.sliding, boundaries: debug.enabled, preset, wet,
+      road, sliding: constraint.sliding, boundaries: debug.enabled, preset, wet, quality,
       fps, triangles: info.render.triangles, drawCalls: info.render.calls, geometries: info.memory.geometries,
       latitude: lat, longitude: lon, speedKmh: Math.abs(car.speed) * 3.6,
       headingDeg: (car.heading * 180 / Math.PI + 360) % 360, paused,
@@ -120,6 +130,10 @@ function start() {
     traffic.update(paused ? 0 : dt, car.position.x, car.position.z)
     debug.update(car.position.x, car.position.z)
     view.follow(car.position, car.heading, dt, false, car.speed)
+    if (quality === 'high' && wet) {
+      car.getTailLightSpan(tailLeft, tailRight)
+      stream.setCarReflection(tailLeft, tailRight, car.braking ? 1 : .4)
+    }
     view.render()
     vehicleAnchor.copy(car.position)
     vehicleAnchor.y += 1.8

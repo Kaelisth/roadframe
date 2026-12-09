@@ -1,5 +1,6 @@
 import type { RoadLine } from '../map/types'
 import type { LightingPreset } from '../visuals/atmosphere'
+import type { Quality } from '../visuals/quality'
 import './hud.css'
 
 export interface HudState {
@@ -20,6 +21,7 @@ export interface HudState {
   sliding: boolean
   boundaries: boolean
   preset: LightingPreset
+  quality: Quality
   wet: boolean
   /** Active tile slots in row-major order, starting in the northwest. */
   cells?: readonly boolean[]
@@ -27,6 +29,7 @@ export interface HudState {
 
 interface HudActions {
   onLighting(preset: LightingPreset): void
+  onQuality(quality: Quality): void
   onWetness(): void
   onSource(mode: HudState['mode']): void
   onPause(): void
@@ -126,6 +129,13 @@ export function createHud(root: HTMLElement, actions: HudActions) {
       </div>
       <div id="rf-dock-body">
         <dl class="rf-metrics">${metrics.map(([key, label]) => `<div><dt>${label}</dt><dd data-field="${key}">—</dd></div>`).join('')}</dl>
+        <section class="rf-quality">
+          <h3 id="rf-quality-title">Quality</h3>
+          <div class="rf-switch" role="group" aria-labelledby="rf-quality-title">
+            <button type="button" data-quality="high" aria-pressed="true" title="Detailed asphalt, foliage and bloom">High</button>
+            <button type="button" data-quality="fast" aria-pressed="false" title="Simplified materials and lower render resolution">Fast</button>
+          </div>
+        </section>
         <section class="rf-stream">
           <div class="rf-grid" aria-hidden="true">${Array.from({length: 9}, () => '<i></i>').join('')}</div>
           <div><h3>Tile stream</h3><span class="rf-tile" data-field="tile">— / — / —</span></div>
@@ -198,6 +208,7 @@ export function createHud(root: HTMLElement, actions: HudActions) {
   const query = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!
   const actionButton = (name: string) => query<HTMLButtonElement>(`[data-action="${name}"]`)
   const lighting = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-preset]'))
+  const qualities = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-quality]'))
   const modes = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-mode]'))
   const cells = Array.from(root.querySelectorAll<HTMLElement>('.rf-grid i'))
   const ticks = Array.from(root.querySelectorAll<HTMLElement>('.rf-speed-ticks i'))
@@ -250,6 +261,9 @@ export function createHud(root: HTMLElement, actions: HudActions) {
   }
   for (const button of lighting) {
     button.addEventListener('click', () => actions.onLighting(button.dataset.preset as LightingPreset), { signal })
+  }
+  for (const button of qualities) {
+    button.addEventListener('click', () => actions.onQuality(button.dataset.quality as Quality), { signal })
   }
   onClick('wet', actions.onWetness)
   onClick('pause', actions.onPause)
@@ -335,6 +349,7 @@ export function createHud(root: HTMLElement, actions: HudActions) {
     locateVehicle: placeLocator,
     update(state: HudState) {
       activePreset = state.preset
+      qualities.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.quality === state.quality)))
       lighting.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.preset === activePreset)))
       actionButton('wet').setAttribute('aria-pressed', String(state.wet))
       for (const [key] of metrics) setText(key, number.format(Math.round(state[key])))

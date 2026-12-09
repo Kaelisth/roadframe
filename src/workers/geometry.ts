@@ -2,6 +2,7 @@ import earcut from 'earcut'
 import { GROUND_COLOR } from '../core/palette'
 import { roadRank, roadSurfaceY } from '../map/roadSurface'
 import { type GroupName, type MeshData, type RoadClass, type RoadLine, type Source, type TileData, type TileId } from '../map/types'
+import { RoadEdges } from './roadEdges'
 import { FurnitureSampler, streetSeed } from './furniture'
 import { clipFace, clipLine, overlapsTile, samePoint, signedArea, type Point } from './clipping'
 
@@ -46,7 +47,21 @@ class Batch {
   readonly indices: number[] = []
 
   private readonly uvs?: number[]
-  constructor(textured = false) { if (textured) this.uvs = [] }
+  private readonly roadInfo?: number[]
+  private roadWidth = 0
+  private laneCount = 0
+  private finishKind = 0
+
+  constructor(textured = false, road = false) {
+    if (textured) this.uvs = []
+    if (road) this.roadInfo = []
+  }
+
+  setFinish(width: number, lanes: number, kind: number) {
+    this.roadWidth = width
+    this.laneCount = lanes
+    this.finishKind = kind
+  }
 
   vertex(p: Point, y: number, tint: number, ao = 1, nx = 0, ny = 1, nz = 0, u = 0, v = 0): number {
     const index = this.positions.length / 3
@@ -54,6 +69,7 @@ class Batch {
     this.colors.push(ao * srgb[(tint >> 16) & 255], ao * srgb[(tint >> 8) & 255], ao * srgb[tint & 255])
     this.normals.push(nx, ny, nz)
     this.uvs?.push(u, v)
+    this.roadInfo?.push(this.roadWidth, this.laneCount, this.finishKind)
     return index
   }
 
@@ -93,6 +109,7 @@ class Batch {
       positions: Float32Array.from(this.positions), normals: Float32Array.from(this.normals),
       colors: Float32Array.from(this.colors), indices: Uint32Array.from(this.indices),
       ...(this.uvs && { uvs: Float32Array.from(this.uvs) }),
+      ...(this.roadInfo && { roadInfo: Float32Array.from(this.roadInfo) }),
     }
   }
 }
@@ -104,10 +121,16 @@ function cleanRing(ring: Point[]) {
 }
 
 export class TileBuilder {
-  private readonly batches = { buildings: new Batch(true), roads: new Batch(true), surfaces: new Batch() }
+  private readonly batches = { buildings: new Batch(true), roads: new Batch(true, true), surfaces: new Batch() }
   private readonly lines: RoadLine[] = []
   private readonly furniture: FurnitureSampler
-  constructor(readonly span: number) { this.furniture = new FurnitureSampler(span) }
+  private readonly edges: RoadEdges
+  private waySequence = 0
+
+  constructor(readonly span: number) {
+    this.furniture = new FurnitureSampler(span)
+    this.edges = new RoadEdges(span)
+  }
 
   private surface(batch: Batch, rings: Point[][], y: number, tint: number) {
     const points: Point[] = []
@@ -202,14 +225,18 @@ export class TileBuilder {
       const len = Math.hypot(dx, dz)
       return { nx: -dz / len, nz: dx / len, len }
     })
-    const pairs = points.map((p, i) => {
+    const miters = points.map((_, i) => {
       const prev = segments[Math.max(0, i - 1)]
       const next = segments[Math.min(i, segments.length - 1)]
       const d = Math.max(0.4, 1 + prev.nx * next.nx + prev.nz * next.nz)
-      const x = (prev.nx + next.nx) * half / d
-      const z = (prev.nz + next.nz) * half / d
+      return { x: (prev.nx + next.nx) / d, z: (prev.nz + next.nz) / d }
+    })
+    const pairs = points.map((p, i) => {
+      const x = miters[i].x * half, z = miters[i].z * half
       return [{ x: p.x + x, z: p.z + z }, { x: p.x - x, z: p.z - z }]
     })
+    const lanes = Math.max(1, Math.min(16, Math.round(options.lanes || options.width / 3.4)))
+    const owner = this.waySequence++
     const seed = streetSeed(options.id ?? '')
     let length = 0
     for (let i = 0; i < segments.length; i++) {
@@ -217,6 +244,12 @@ export class TileBuilder {
       const batch = this.batches.roads
       // Use triangles before clipping. Very sharp bends can produce a concave quad.
       const seg = segments[i]
+      this.edges.add({
+        a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
+        width: options.width, lanes, deck: y, layer: options.layer ?? 0, owner,
+        distance: length, length: seg.len, curb: rank >= 1, rail: !!options.bridge || options.class === 'motorway',
+      })
+      batch.setFinish(options.width, lanes, 0)
       batch.roadTriangle(a[0], a[1], b[0], options.width, 0, length, length + seg.len, y, tint, this.span)
       batch.roadTriangle(b[1], b[0], a[1], 0, options.width, length + seg.len, length, y, tint, this.span)
       if (!options.tunnel) {
@@ -225,6 +258,7 @@ export class TileBuilder {
           y, seed, !options.bridge && !(options.layer ?? 0))
       }
       if (rank >= 2 && (options.lanes ?? 2) >= 2) {
+        batch.setFinish(options.width, lanes, 1)
         const p = points[i]
         const nx = seg.nx * 0.13, nz = seg.nz * 0.13
         // Accumulate path length across vertices so a dash does not restart at each bend.
@@ -277,6 +311,7 @@ export class TileBuilder {
   }
 
   finish(id: TileId, source: Source): TileData {
+    this.edges.emit(this.batches.roads)
     const meshes: Partial<Record<GroupName, MeshData>> = {}
     for (const key of batchNames) if (this.batches[key].indices.length) meshes[key] = this.batches[key].pack()
     return { id, source, meshes, centerlines: this.lines, furniture: this.furniture.finish() }
