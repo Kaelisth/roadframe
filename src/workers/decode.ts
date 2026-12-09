@@ -11,7 +11,6 @@ const classes: ReadonlySet<string> = new Set(roadClasses)
 const defaults: Record<RoadClass, number> = { motorway: 13, trunk: 14, primary: 13, secondary: 10, tertiary: 8, minor: 6, service: 4 }
 const nonMotor = new Set(['pedestrian', 'footway', 'cycleway', 'steps', 'path', 'bridleway', 'platform', 'rail', 'subway', 'tram', 'busway'])
 const green = new Set(['grass', 'wood', 'farmland', 'wetland', 'park', 'forest', 'garden', 'recreation_ground', 'scrub'])
-const publicAccess = new Set(['', 'yes', 'designated', 'permissive', 'official'])
 
 function numeric(value: unknown): number | undefined {
   if (typeof value !== 'number' && typeof value !== 'string') return
@@ -22,10 +21,8 @@ function numeric(value: unknown): number | undefined {
 function roadOptions(tags: Tags, featureId: string): RoadOptions | undefined {
   const roadClass = String(tags.class)
   if (!classes.has(roadClass) || nonMotor.has(String(tags.subclass)) || nonMotor.has(String(tags.highway))) return
-  if (['driveway', 'parking_aisle', 'emergency_access'].includes(String(tags.service)) || tags.indoor === 1 || tags.indoor === 'yes') return
-  if (['motorcar:conditional', 'motor_vehicle:conditional', 'vehicle:conditional', 'access:conditional'].some(k => k in tags)) return
-  const access = String(tags.motorcar ?? tags.motor_vehicle ?? tags.vehicle ?? tags.access ?? '').toLowerCase()
-  if (!publicAccess.has(access)) return
+  const access = String(tags.motorcar ?? tags.motor_vehicle ?? tags.vehicle ?? tags.access ?? '').trim().toLowerCase()
+  if (access === 'private' || access === 'no') return
   const lanes = numeric(tags.lanes)
   const explicitWidth = numeric(tags.width)
   const width = explicitWidth && explicitWidth > 0 ? explicitWidth
@@ -71,7 +68,18 @@ export function buildLive(job: TileJob): TileData {
         if (feature.type !== 2) continue
         const key = feature.id === undefined ? `mvt/${source.z}/${source.x}/${source.y}/${index}` : String(feature.id)
         const opts = roadOptions(props, key)
-        if (opts) for (const line of feature.loadGeometry()) builder.road(line.map(project), opts)
+        if (opts) {
+          // Native MVT boundaries can also truncate a way. Only endpoints inside
+          // the native extent can witness a physical connection between layers.
+          const insideNative = (p: { x: number; y: number }) =>
+            p.x > 0 && p.y > 0 && p.x < layer.extent && p.y < layer.extent
+          for (const line of feature.loadGeometry()) {
+            if (line.length < 2) continue
+            builder.road(line.map(project), {
+              ...opts, startNode: insideNative(line[0]), endNode: insideNative(line[line.length - 1]),
+            })
+          }
+        }
         continue
       }
       if (feature.type !== 3) continue

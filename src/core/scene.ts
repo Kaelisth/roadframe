@@ -49,6 +49,13 @@ export class DrivingScene {
     const driving = Math.min(1, Math.abs(speed) / 8)
     this.closeFraming = snap ? driving : this.closeFraming +
       (driving - this.closeFraming) * (1 - Math.exp(-1.3 * dt))
+    const targetFov = 56 + 9 * Math.min(1, Math.abs(speed) / (120 / 3.6))
+    const fov = snap ? targetFov : this.camera.fov +
+      (targetFov - this.camera.fov) * (1 - Math.exp(-3.2 * dt))
+    if (Math.abs(fov - this.camera.fov) > 0.0001) {
+      this.camera.fov = fov
+      this.camera.updateProjectionMatrix()
+    }
     const back = 116 - 86 * this.closeFraming
     const side = -58 + 49 * this.closeFraming
     const height = 116 - 90 * this.closeFraming
@@ -73,11 +80,12 @@ export class DrivingScene {
     }
   }
   render() { this.renderer.render(this.scene,this.camera) }
-  dispose() {
+  dispose(releaseContext = true) {
     this.resizeObserver.disconnect()
     this.ground.geometry.dispose()
     this.ground.material.dispose()
     this.scene.clear()
     this.renderer.dispose()
+    if (releaseContext) this.renderer.forceContextLoss()
   }
 }

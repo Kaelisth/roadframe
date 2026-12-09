@@ -331,9 +331,8 @@ export class TileStream {
 
   private position(cell: Cell): void {
     if (!cell.root) return
-    const pos = this.frame.tilePosition(cell.id)
-    const scale = this.frame.tileSize(cell.id.z) / this.frame.tileGroundSize(cell.id)
-    cell.root.position.set(pos.x, 0, pos.z)
+    const { x, z, scale } = this.frame.tileTransform(cell.id)
+    cell.root.position.set(x, 0, z)
     cell.root.scale.set(scale, 1, scale)
   }
 
@@ -342,7 +341,7 @@ export class TileStream {
   }
 
   /** Replays resident tiles to new subscribers. Coordinates stay tile-local
-   * across rebases; a future index can use LocalFrame.tilePosition(tile). */
+   * across rebases; LocalFrame.tileTransform maps them to the current world. */
   onCenterlines(listener: (event: CenterlineEvent) => void): () => void {
     this.listeners.add(listener)
     for (const cell of this.cells.values()) {

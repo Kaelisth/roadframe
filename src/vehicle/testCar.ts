@@ -2,19 +2,28 @@ import {
   BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, Float32BufferAttribute,
   Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Vector3,
 } from 'three'
+import { roadSurfaceY } from '../map/roadSurface'
+import type { RoadConstraint } from './roadConstraint'
 
-export type DriveAction = 'forward' | 'backward' | 'left' | 'right' | 'boost'
+/** Half the widest body element, including the mirrors (in ground metres). */
+export const CAR_HALF_WIDTH = 1.12
+const MAX_SPEED = 120 / 3.6
+const CRUISE_SPEED = 54 / 3.6
+const TYRE_BOTTOM = 0.51 - 0.38
+const SHADOW_LIFT = 0.012 // clears the lane markings at surface + 0.008 m
+
+export type DriveAction = 'forward' | 'backward' | 'left' | 'right' | 'boost' | 'handbrake'
 
 const keyActions: Record<string, DriveAction> = {
   ArrowUp: 'forward', KeyW: 'forward', ArrowDown: 'backward', KeyS: 'backward',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
-  ShiftLeft: 'boost', ShiftRight: 'boost',
+  ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'handbrake',
 }
 
 type Point = [number, number, number]
 
-// All parts, including lamps and heading mark, share one geometry and material.
-function makeBody(): BufferGeometry {
+// Batch the sprung body and the unsprung wheels independently.
+function makeModel() {
   const vertices: number[] = [], colors: number[] = []
   const tint = new Color()
   function triangle(a: Point, b: Point, c: Point, color: string) {
@@ -69,23 +78,32 @@ function makeBody(): BufferGeometry {
   triangle([0,1.657,-.36],[-.43,1.657,.24],[0,1.657,.01], '#fff3d7')
   triangle([0,1.657,-.36],[0,1.657,.01],[.43,1.657,.24], '#fff3d7')
   for (const side of [-1, 1]) {
+    box(.39,.13,.075,side*.62,.84,-2.12,'#fff1cf')
+    box(.47,.14,.08,side*.58,.85,2.1,'#a33422')
+    box(.22,.13,.20,side*1.01,1.12,-.74,'#dd7028')
+  }
+  box(.42,.14,.02,0,.81,2.12,'#eadfc9')
+  function finishBatch() {
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+    geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+    geometry.translate(0, -TYRE_BOTTOM, 0)
+    geometry.computeVertexNormals()
+    geometry.computeBoundingSphere()
+    vertices.length = 0
+    colors.length = 0
+    return geometry
+  }
+  const body = finishBatch()
+  for (const side of [-1, 1]) {
     for (const z of [-1.34,1.33]) {
       const tire = new CylinderGeometry(.38,.38,.19,12).rotateZ(Math.PI/2)
       part(tire, side*.94,.51,z,'#2a302e')
       const hub = new CylinderGeometry(.19,.19,.025,10).rotateZ(Math.PI/2)
       part(hub, side*1.045,.51,z,'#69736c')
     }
-    box(.39,.13,.075,side*.62,.84,-2.12,'#fff1cf')
-    box(.47,.14,.08,side*.58,.85,2.1,'#a33422')
-    box(.22,.13,.20,side*1.01,1.12,-.74,'#dd7028')
   }
-  box(.42,.14,.02,0,.81,2.12,'#eadfc9')
-  const result = new BufferGeometry()
-  result.setAttribute('position', new Float32BufferAttribute(vertices,3))
-  result.setAttribute('color', new Float32BufferAttribute(colors,3))
-  result.computeVertexNormals()
-  result.computeBoundingSphere()
-  return result
+  return { body, wheels: finishBatch() }
 }
 
 function makeShadow() {
@@ -103,25 +121,36 @@ function makeShadow() {
     map: new CanvasTexture(canvas), transparent: true, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   }))
-  shadow.position.set(.12,.385,.16)
+  shadow.position.set(.12, SHADOW_LIFT, .16)
   return shadow
 }
 
+const approach = (value: number, target: number, limit: number) =>
+  value + Math.max(-limit, Math.min(limit, target - value))
+
 export class TestCar {
   readonly mesh = new Group()
-  private readonly body = new Mesh(makeBody(), new MeshLambertMaterial({ vertexColors: true }))
+  private readonly material = new MeshLambertMaterial({ vertexColors: true })
+  private readonly body: Mesh<BufferGeometry, MeshLambertMaterial>
+  private readonly wheels: Mesh<BufferGeometry, MeshLambertMaterial>
   private readonly shadow = makeShadow()
   private readonly keys = new Set<string>()
   private readonly touch = new Set<DriveAction>()
-  /** Heading clockwise from north. The Three.js ground plane is X east, Z south. */
+  private steering = 0
+  private rollRate = 0
+  private pitchRate = 0
+  /** Clockwise from north. World velocity stays in east/south ground metres per second. */
   heading = -Math.PI / 2
-  /** Signed ground speed, in metres per second. */
+  vx = 0
+  vz = 0
   speed = 0
 
   constructor() {
-    this.body.position.y = .235  // tyre contact at the layer-zero ribbon elevation
-    this.mesh.add(this.shadow,this.body)
-    this.mesh.rotation.y = -this.heading
+    const model = makeModel()
+    this.body = new Mesh(model.body, this.material)
+    this.wheels = new Mesh(model.wheels, this.material)
+    this.mesh.add(this.shadow, this.wheels, this.body)
+    this.reset()
     window.addEventListener('keydown',this.keyDown)
     window.addEventListener('keyup',this.keyUp)
     window.addEventListener('blur',this.clearInput)
@@ -144,6 +173,10 @@ export class TestCar {
   private readonly keyDown = (event: KeyboardEvent) => {
     const field = event.target instanceof HTMLElement && (event.target.isContentEditable ||
       ['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName))
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('dialog')) return
+    if (event.code === 'Space' && target?.closest('button, a') && this.speed === 0 &&
+      !this.held('forward') && !this.held('backward')) return
     if (field || event.ctrlKey || event.altKey || event.metaKey || !(event.code in keyActions)) return
     event.preventDefault()
     this.keys.add(event.code)
@@ -157,26 +190,92 @@ export class TestCar {
     return false
   }
 
-  update(dt: number) {
-    const forward = Number(this.held('forward')) - Number(this.held('backward'))
+  update(dt: number, roads?: Pick<RoadConstraint, 'step'>) {
+    const elapsed = Math.max(0, Math.min(dt, 0.05))
+    const steps = Math.max(1, Math.ceil(elapsed * 120))
+    const h = elapsed / steps
+    const throttle = Number(this.held('forward')) - Number(this.held('backward'))
     const turn = Number(this.held('right')) - Number(this.held('left'))
-    const cruise = this.held('boost') ? 120 / 3.6 : 54 / 3.6
-    const target = forward < 0 ? -8 : forward * cruise
-    const acceleration = forward && Math.sign(target) === Math.sign(this.speed) ? 10 : 16
-    const change = Math.min(Math.abs(target-this.speed), acceleration*dt)
-    this.speed += Math.sign(target-this.speed)*change
-    const turnRate = 1.6 / (1 + Math.abs(this.speed)*.035)
-    this.heading = (this.heading + turn*turnRate*dt*(this.speed < -.1 ? -1 : 1)) % (2*Math.PI)
+    const handbrake = this.held('handbrake')
+    const limit = this.held('boost') ? MAX_SPEED : CRUISE_SPEED
+
+    for (let i = 0; i < steps; i++) {
+      const oldX = this.vx, oldZ = this.vz
+      this.steering += (turn - this.steering) * (1 - Math.exp(-12 * h))
+      const along = oldX * Math.sin(this.heading) - oldZ * Math.cos(this.heading)
+      const magnitude = Math.abs(along)
+      // A bicycle-like steering response: yaw reverses in reverse, vanishes at
+      // rest and converges to a smaller value as cornering speed increases.
+      const yaw = this.steering * (along / (3.5 + magnitude)) *
+        (handbrake ? 3.1 : 2.0) / (1 + magnitude * 0.033)
+      this.heading = (this.heading + yaw * h) % (2 * Math.PI)
+
+      const sin = Math.sin(this.heading), cos = Math.cos(this.heading)
+      let longitudinal = oldX * sin - oldZ * cos
+      const lateral = (oldX * cos + oldZ * sin) * Math.exp(-(handbrake ? 1.25 : 14) * h)
+      if (throttle) {
+        const target = throttle > 0 ? limit : -8
+        const serviceBrake = longitudinal * throttle < 0
+        longitudinal = approach(longitudinal, target, (serviceBrake ? 16 : 9.5) * h)
+      } else {
+        longitudinal = approach(longitudinal, 0, (1.05 + 0.003 * longitudinal ** 2) * h)
+      }
+      if (handbrake) longitudinal = approach(longitudinal, 0, (throttle ? 6 : 12) * h)
+
+      this.vx = longitudinal * sin + lateral * cos
+      this.vz = -longitudinal * cos + lateral * sin
+      const speed = Math.hypot(this.vx, this.vz)
+      if (speed > MAX_SPEED) {
+        this.vx *= MAX_SPEED / speed
+        this.vz *= MAX_SPEED / speed
+      }
+
+      let deck = roadSurfaceY('minor', 0)
+      if (roads) {
+        const step = roads.step({
+          x: this.position.x, z: this.position.z, heading: this.heading, vx: this.vx, vz: this.vz,
+        }, h)
+        this.position.x = step.x
+        this.position.z = step.z
+        this.heading = step.heading
+        this.vx = step.vx
+        this.vz = step.vz
+        deck = step.surfaceY
+      } else {
+        this.position.x += this.vx * h
+        this.position.z += this.vz * h
+      }
+
+      const direction = this.vx * Math.sin(this.heading) - this.vz * Math.cos(this.heading)
+      this.speed = Math.hypot(this.vx, this.vz) * (direction < 0 ? -1 : 1)
+      if (h > 0) {
+        const ax = (this.vx - oldX) / h, az = (this.vz - oldZ) / h
+        const sideAccel = ax * cos + az * sin
+        const forwardAccel = ax * sin - az * cos
+        const targetRoll = Math.max(-0.075, Math.min(0.075, sideAccel * 0.0035))
+        const targetPitch = Math.max(-0.050, Math.min(0.050, forwardAccel * 0.003))
+        this.rollRate += (100 * (targetRoll - this.body.rotation.z) - 17 * this.rollRate) * h
+        this.pitchRate += (100 * (targetPitch - this.body.rotation.x) - 17 * this.pitchRate) * h
+        this.body.rotation.z += this.rollRate * h
+        this.body.rotation.x += this.pitchRate * h
+        this.position.y += (deck - this.position.y) * (1 - Math.exp(-18 * h))
+      }
+      // Wheels and shadow use the sampled surface exactly; only the body springs.
+      this.wheels.position.y = deck - this.position.y
+      this.shadow.position.y = deck + SHADOW_LIFT - this.position.y
+    }
     this.mesh.rotation.y = -this.heading
-    this.position.x += Math.sin(this.heading)*this.speed*dt
-    this.position.z -= Math.cos(this.heading)*this.speed*dt
   }
 
   reset() {
     this.clearInput()
     this.heading = -Math.PI / 2
-    this.speed = 0
-    this.position.set(0,0,0)
+    this.speed = this.vx = this.vz = 0
+    this.steering = this.rollRate = this.pitchRate = 0
+    this.position.set(0, roadSurfaceY('minor', 0), 0)
+    this.wheels.position.y = 0
+    this.shadow.position.y = SHADOW_LIFT
+    this.body.rotation.set(0, 0, 0)
     this.mesh.rotation.y = -this.heading
   }
   dispose() {
@@ -187,7 +286,8 @@ export class TestCar {
     document.removeEventListener('visibilitychange',this.onVisibility)
     this.mesh.removeFromParent()
     this.body.geometry.dispose()
-    this.body.material.dispose()
+    this.wheels.geometry.dispose()
+    this.material.dispose()
     this.shadow.geometry.dispose()
     this.shadow.material.map?.dispose()
     this.shadow.material.dispose()

@@ -1,7 +1,8 @@
 export interface TileId { z: number; x: number; y: number }
 export type Source = 'live' | 'mock'
 export type SourceMode = 'auto' | 'mock'
-export const groups = ['buildings', 'roads', 'water', 'parks'] as const
+// Readers also accept phase-1 payloads with separate water / parks buffers.
+export const groups = ['buildings', 'roads', 'surfaces', 'water', 'parks'] as const
 export type GroupName = (typeof groups)[number]
 export interface MeshData {
   positions: Float32Array
@@ -22,6 +23,9 @@ export interface RoadLine {
   oneWay: -1 | 0 | 1
   access: string
   brunnel: 'bridge' | 'tunnel' | ''
+  /** True at source line ends, false at clipping cuts. Older tiles may omit these flags. */
+  startNode?: boolean
+  endNode?: boolean
 }
 export interface TileData {
   id: TileId

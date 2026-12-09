@@ -1,0 +1,252 @@
+import type { RoadHit, RoadIndex } from '../map/roadIndex'
+import { roadSurfaceY } from '../map/roadSurface'
+
+/** Heading clockwise from north; velocities in scene metres per second. */
+export interface RoadMotion { x: number; z: number; heading: number; vx: number; vz: number }
+export interface RoadStep extends RoadMotion { surfaceY: number; sliding: boolean }
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+const turnBy = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
+const sameSegment = (a: RoadHit, b: RoadHit) => a.key === b.key && a.line === b.line
+const dot = (ax: number, az: number, bx: number, bz: number) => ax * bx + az * bz
+const cross = (ax: number, az: number, bx: number, bz: number) => ax * bz - az * bx
+const JOIN_EPSILON = 0.6
+const POSITION_EPSILON = 1e-6
+
+function alignment(road: RoadHit, heading: number): number {
+  return dot(Math.sin(heading), -Math.cos(heading), road.tx, road.tz)
+}
+
+function centerHeading(road: RoadHit, heading: number): number {
+  if (road.line.oneWay) return Math.atan2(road.directionX, -road.directionZ)
+  const sign = alignment(road, heading) < 0 ? -1 : 1
+  return Math.atan2(sign * road.tx, -sign * road.tz)
+}
+
+/** Nearest point in a flat-ended, finite-width strip.
+ * A dead end must not gain a semicircular cap extending into the surrounding block. */
+function strip(hit: RoadHit, x: number, z: number, halfCar: number) {
+  const normalX = -hit.tz, normalZ = hit.tx
+  const offsetX = x - hit.ax, offsetZ = z - hit.az
+  const along = dot(offsetX, offsetZ, hit.tx, hit.tz)
+  const axial = clamp(along, 0, hit.length)
+  const across = dot(offsetX, offsetZ, normalX, normalZ)
+  const radius = Math.max(0, hit.width / 2 - halfCar)
+  const lateral = clamp(across, -radius, radius)
+  const px = hit.ax + axial * hit.tx + lateral * normalX
+  const pz = hit.az + axial * hit.tz + lateral * normalZ
+  return {
+    hit, x: px, z: pz,
+    error: Math.hypot(px - x, pz - z),
+    side: Math.abs(across - lateral) > POSITION_EPSILON,
+    end: along - axial,
+  }
+}
+
+function near(px: number, pz: number, x: number, z: number, reach: number) {
+  return (x - px) ** 2 + (z - pz) ** 2 <= reach * reach
+}
+
+/** Restrict switches to an actual local junction. Overlapping widths alone do
+ * not connect parallel carriageways. Across layers require an original way end
+ * meeting an original vertex; display-tile clip cuts cannot invent an on-ramp. */
+function connected(a: RoadHit, b: RoadHit, x: number, z: number, halfCar: number, stepLength: number) {
+  const sameLayer = a.line.layer === b.line.layer
+  const junctionWidth = sameLayer ? Math.max(a.width, b.width) : Math.min(a.width, b.width)
+  const reach = Math.max(0, junctionWidth / 2 - halfCar) + stepLength + (sameLayer ? JOIN_EPSILON : 0.05)
+  function endpoint(px: number, pz: number, node: boolean, vertex: boolean, other: RoadHit) {
+    if (!near(px, pz, x, z, reach)) return false
+    if (!sameLayer) {
+      if (!vertex) return false
+      return (other.startVertex && (node || other.startNode) && near(px, pz, other.ax, other.az, JOIN_EPSILON)) ||
+        (other.endVertex && (node || other.endNode) && near(px, pz, other.bx, other.bz, JOIN_EPSILON))
+    }
+    // T intersections, clipped neighbours and consecutive segments on a bend.
+    const t = clamp(dot(px - other.ax, pz - other.az, other.tx, other.tz), 0, other.length)
+    return near(px, pz, other.ax + other.tx * t, other.az + other.tz * t, JOIN_EPSILON)
+  }
+  if (endpoint(a.ax, a.az, a.startNode, a.startVertex, b) || endpoint(a.bx, a.bz, a.endNode, a.endVertex, b) ||
+      endpoint(b.ax, b.az, b.startNode, b.startVertex, a) || endpoint(b.bx, b.bz, b.endNode, b.endVertex, a)) return true
+  if (!sameLayer) return false
+
+  // Ways at a normal crossing can span the junction without a vertex there.
+  const dx = a.bx - a.ax, dz = a.bz - a.az, ex = b.bx - b.ax, ez = b.bz - b.az
+  const det = cross(dx, dz, ex, ez)
+  if (Math.abs(det) < 1e-8) return false
+  const ox = b.ax - a.ax, oz = b.az - a.az
+  const t = cross(ox, oz, ex, ez) / det, u = cross(ox, oz, dx, dz) / det
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 && near(a.ax + t * dx, a.az + t * dz, x, z, reach)
+}
+
+interface Recovery { t: number; heading: number }
+
+export class RoadConstraint {
+  road: RoadHit | null = null
+  sliding = false
+  private recovery?: Recovery
+  private interrupted?: RoadHit
+  private requested = false
+  private spawned = false
+  private driven = false
+  private emptyRevision = -1
+  private deck = roadSurfaceY('minor', 0)
+
+  constructor(private readonly index: RoadIndex, private readonly halfCar: number) {}
+  get currentLayer() { return this.road?.line.layer ?? 0 }
+  get recovering() { return !!this.recovery }
+
+  reset() {
+    this.road = null
+    this.sliding = this.requested = this.spawned = this.driven = false
+    this.recovery = undefined
+    this.interrupted = undefined
+    this.emptyRevision = -1
+    this.deck = roadSurfaceY('minor', 0)
+  }
+
+  recenter() { this.requested = true; this.emptyRevision = -1 }
+
+  private hold(m: RoadMotion): RoadStep {
+    this.sliding = false
+    return { ...m, vx: 0, vz: 0, surfaceY: this.deck, sliding: false }
+  }
+
+  private acquire(m: RoadMotion, current: RoadHit | undefined): RoadHit | undefined {
+    if (!this.index.readyAt(m.x, m.z) || this.emptyRevision === this.index.revision) return
+    if (current && this.requested) {
+      // R at an overpass stays on the carriageway already under the vehicle.
+      if (strip(current, m.x, m.z, this.halfCar).error < 0.05) return current
+    }
+    const hit = this.index.nearest(m.x, m.z)
+    if (!hit) {
+      this.emptyRevision = this.index.revision
+      return
+    }
+    const prior = this.road ?? this.interrupted
+    // A reload can reorder ways or reuse a former ordinal. Rebind by physical
+    // containment and previous deck where possible. A parked mock spawn being
+    // replaced for the first time must instead align to the real street.
+    if (prior && (this.driven || prior.source === hit.source || this.requested)) {
+      let onDeck: RoadHit | undefined
+      for (const h of this.index.query(m.x, m.z, 32)) {
+        if (h.line.layer !== prior.line.layer || strip(h, m.x, m.z, this.halfCar).error > 0.01) continue
+        if (!onDeck || h.distance < onDeck.distance) onDeck = h
+      }
+      if (onDeck) return onDeck
+    }
+    return hit
+  }
+
+  private recover(m: RoadMotion, dt: number, target: Recovery, hit: RoadHit): RoadStep {
+    this.road = hit
+    this.sliding = false
+    this.deck = roadSurfaceY(hit.line.roadClass, hit.line.layer)
+    const tx = hit.ax + (hit.bx - hit.ax) * target.t, tz = hit.az + (hit.bz - hit.az) * target.t
+    const dx = tx - m.x, dz = tz - m.z
+    const yaw = turnBy(m.heading, target.heading)
+    const distance = Math.hypot(dx, dz)
+    const weight = 1 - Math.exp(-9 * dt)
+    const travelled = distance > 0 ? Math.min(weight, 100 * dt / distance) : weight
+    if (distance < 0.025 && Math.abs(yaw) < 0.005) {
+      this.recovery = undefined
+      return { ...this.hold(m), x: tx, z: tz, heading: target.heading }
+    }
+    return { ...this.hold(m), x: m.x + dx * travelled, z: m.z + dz * travelled, heading: m.heading + yaw * weight }
+  }
+
+  step(m: RoadMotion, dt: number): RoadStep {
+    dt = clamp(dt, 0, 0.05)
+    let matched = this.road ? this.index.resolve(this.road.key, m.x, m.z) : undefined
+    if (matched && matched.line !== this.road?.line) matched = undefined
+    if (this.recovery && matched && !this.requested) return this.recover(m, dt, this.recovery, matched)
+    this.recovery = undefined
+    const displaced = !!matched && strip(matched, m.x, m.z, this.halfCar).error > 25
+    if (!matched || this.requested || displaced) {
+      const nearest = this.acquire(m, matched)
+      if (!nearest) {
+        if (this.road) this.interrupted = this.road
+        this.road = null
+        return this.hold(m)
+      }
+      this.interrupted = undefined
+      const requested = this.requested
+      this.requested = false
+      this.road = nearest
+      this.deck = roadSurfaceY(nearest.line.roadClass, nearest.line.layer)
+      const heading = centerHeading(nearest, m.heading)
+      if (!this.spawned) {
+        this.spawned = true
+        return { ...this.hold(m), x: nearest.x, z: nearest.z, heading }
+      }
+      if (requested || !this.driven || displaced || strip(nearest, m.x, m.z, this.halfCar).error > 0.02) {
+        this.recovery = { t: nearest.t, heading }
+        return this.recover(m, dt, this.recovery, nearest)
+      }
+      matched = nearest
+    }
+
+    const x = m.x + m.vx * dt, z = m.z + m.vz * dt
+    const travel = Math.hypot(x - m.x, z - m.z)
+    const previous = this.index.resolve(matched.key, x, z)!
+    let best = strip(previous, x, z, this.halfCar)
+    const speed = Math.hypot(m.vx, m.vz)
+    const intent = speed > 0.1 ? Math.atan2(m.vx, -m.vz) : m.heading
+    const rank = (h: RoadHit) => h.distance + 0.9 * (1 - Math.abs(alignment(h, intent))) - (sameSegment(previous, h) ? 0.12 : 0)
+    let score = rank(previous)
+
+    // Only inspect junctions the vehicle can reach during this small step.
+    // The decoder caps full physical width at 50 m (25 m on either side).
+    const neighbours = this.index.query(x, z, 32 + travel)
+      .filter(h => !sameSegment(h, previous) && h.distance <= h.width / 2 + travel + JOIN_EPSILON)
+    const reachable = [previous]
+    const seen = new Set([previous.key])
+    for (let i = 0; i < reachable.length; i++) {
+      const from = reachable[i]
+      for (const h of neighbours) {
+        if (seen.has(h.key) || !connected(from, h, x, z, this.halfCar, travel)) continue
+        // One layer handoff per substep, verified directly from the current
+        // layer. Prevent multilayer chains through interchanges.
+        if (from.line.layer !== previous.line.layer && h.line.layer !== from.line.layer) continue
+        reachable.push(h)
+        seen.add(h.key)
+      }
+    }
+
+    for (let i = 1; i < reachable.length; i++) {
+      const h = reachable[i], candidate = strip(h, x, z, this.halfCar)
+      const preference = rank(h) + (h.line.layer === previous.line.layer ? 0 : 0.75)
+      if (candidate.error < best.error - POSITION_EPSILON ||
+          (Math.abs(candidate.error - best.error) <= POSITION_EPSILON && preference < score)) {
+        best = candidate
+        score = preference
+      }
+    }
+    this.sliding = best.error > POSITION_EPSILON
+    this.road = this.sliding ? this.index.resolve(best.hit.key, best.x, best.z)! : best.hit
+    let surface = roadSurfaceY(best.hit.line.roadClass, best.hit.line.layer)
+    for (const h of reachable) {
+      if (h.line.layer === best.hit.line.layer && strip(h, best.x, best.z, 0).error < 0.001)
+        surface = Math.max(surface, roadSurfaceY(h.line.roadClass, h.line.layer))
+    }
+    this.deck = surface
+    let vx = m.vx, vz = m.vz, heading = m.heading
+    if (this.sliding) {
+      const { tx, tz } = best.hit
+      const tangentSpeed = dot(vx, vz, tx, tz)
+      let along = tangentSpeed, lateral = dot(vx, vz, -tz, tx)
+      if (best.side) {
+        lateral = 0
+        // Steer gradually back along the wall so forward throttle continues to
+        // slide rather than repeatedly driving straight into the same edge.
+        const tangentHeading = Math.atan2(tx, -tz) + (alignment(best.hit, heading) < 0 ? Math.PI : 0)
+        heading += turnBy(heading, tangentHeading) * (1 - Math.exp(-3.4 * dt))
+      }
+      if (Math.abs(best.end) > POSITION_EPSILON && best.end * tangentSpeed > 0) along = 0
+      const friction = Math.exp(-0.65 * dt)
+      vx = (tx * along - tz * lateral) * friction
+      vz = (tz * along + tx * lateral) * friction
+    }
+    if (Math.hypot(best.x - m.x, best.z - m.z) > 1e-5) this.driven = true
+    return { x: best.x, z: best.z, heading, vx, vz, surfaceY: this.deck, sliding: this.sliding }
+  }
+}

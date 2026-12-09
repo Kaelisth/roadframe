@@ -1,6 +1,7 @@
 import earcut from 'earcut'
 import { GROUND_COLOR } from '../core/palette'
-import { groups, type GroupName, type MeshData, type RoadClass, type RoadLine, type Source, type TileData, type TileId } from '../map/types'
+import { roadRank, roadSurfaceY } from '../map/roadSurface'
+import { type GroupName, type MeshData, type RoadClass, type RoadLine, type Source, type TileData, type TileId } from '../map/types'
 import { clipFace, clipLine, overlapsTile, samePoint, signedArea, type Point } from './clipping'
 
 export type { Point } from './clipping'
@@ -12,6 +13,8 @@ export interface RoadOptions {
   oneWay?: -1 | 0 | 1
   access?: string
   id?: string
+  startNode?: boolean
+  endNode?: boolean
   bridge?: boolean
   tunnel?: boolean
 }
@@ -20,7 +23,8 @@ const srgb = Array.from({ length: 256 }, (_, value) => {
   const c = value / 255
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
 })
-const roadRank: Record<RoadClass, number> = { motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2, minor: 1, service: 0 }
+// Parks and water have different vertex colors and elevations but share one material.
+const batchNames = ['buildings', 'roads', 'surfaces'] as const
 
 class Batch {
   readonly positions: number[] = []
@@ -64,7 +68,7 @@ function cleanRing(ring: Point[]) {
 }
 
 export class TileBuilder {
-  private readonly batches = { buildings: new Batch(), roads: new Batch(), water: new Batch(), parks: new Batch() }
+  private readonly batches = { buildings: new Batch(), roads: new Batch(), surfaces: new Batch() }
   private readonly lines: RoadLine[] = []
   constructor(readonly span: number) {}
 
@@ -109,7 +113,7 @@ export class TileBuilder {
         const nz = (first.x - last.x) / len
         if (shadowLength && ringIndex === 0) {
           // Extrude only the silhouette facing away from the NW sun. Keep the
-          // strip below parks, water and asphalt; all four share the existing batches.
+          // strip below parks, water and asphalt without another draw call.
           const dx = 0.65 * shadowLength, dz = 0.76 * shadowLength
           const reach = nx * dx + nz * dz
           if (reach > 0.12) {
@@ -133,7 +137,7 @@ export class TileBuilder {
   area(kind: 'park' | 'water', input: Point[][], tint?: number) {
     if (!input.length || !overlapsTile(input[0], this.span)) return
     const rings = input.map(cleanRing).filter(r => r.length >= 3)
-    if (rings.length) this.surface(this.batches[kind === 'park' ? 'parks' : 'water'], rings,
+    if (rings.length) this.surface(this.batches.surfaces, rings,
       kind === 'park' ? 0.025 : 0.04, tint ?? (kind === 'park' ? 0x9fb59b : 0x93b7bd))
   }
 
@@ -143,7 +147,7 @@ export class TileBuilder {
     const points = input.filter((p, i) => i === 0 || !samePoint(p, input[i - 1]))
     if (points.length < 2) return
     const rank = roadRank[options.class]
-    const y = 0.34 + Math.max(-5, Math.min(5, options.layer ?? 0)) * 0.05 + rank * 0.005
+    const y = roadSurfaceY(options.class, options.layer ?? 0)
     const tint = rank === 0 ? 0x8b9194 : rank === 1 ? 0x797f85 : 0x626d74
     const segments = points.slice(1).map((p, i) => {
       const dx = p.x - points[i].x
@@ -187,11 +191,14 @@ export class TileBuilder {
 
   private recordLine(points: Point[], opts: RoadOptions) {
     let part: Point[] = []
+    let startNode = false
+    let endNode = false
     const flush = () => {
       if (part.length >= 2) this.lines.push({
         points: Float32Array.from(part.flatMap(p => [p.x, p.z])),
         id: opts.id ?? '', roadClass: opts.class, width: opts.width, layer: opts.layer ?? 0,
         oneWay: opts.oneWay ?? 0, access: opts.access ?? 'unspecified',
+        startNode, endNode,
         brunnel: opts.bridge ? 'bridge' : opts.tunnel ? 'tunnel' : '',
       })
       part = []
@@ -205,7 +212,11 @@ export class TileBuilder {
         continue
       }
       if (part.length && !samePoint(part[part.length - 1], edge[0])) flush()
-      if (!part.length) part.push(edge[0])
+      if (!part.length) {
+        startNode = i === 1 && opts.startNode !== false && samePoint(edge[0], points[0])
+        part.push(edge[0])
+      }
+      endNode = i === points.length - 1 && opts.endNode !== false && samePoint(edge[1], points[i])
       part.push(edge[1])
     }
     flush()
@@ -213,7 +224,7 @@ export class TileBuilder {
 
   finish(id: TileId, source: Source): TileData {
     const meshes: Partial<Record<GroupName, MeshData>> = {}
-    for (const key of groups) if (this.batches[key].indices.length) meshes[key] = this.batches[key].pack()
+    for (const key of batchNames) if (this.batches[key].indices.length) meshes[key] = this.batches[key].pack()
     return { id, source, meshes, centerlines: this.lines }
   }
 }

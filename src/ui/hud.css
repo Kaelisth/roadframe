@@ -75,6 +75,20 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .rf-vehicle-speed { font: 9px/1.2 var(--rf-mono); color: var(--rf-muted); }
 .rf-vehicle-speed b { font-size: 11px; color: var(--rf-ink); }
 .rf-vehicle-coords { display: block; margin-top: 3px; font: 9px/1.4 var(--rf-mono); color: var(--rf-muted); }
+.rf-road { border-top: 1px solid var(--rf-rule); padding: 10px 15px; }
+.rf-road-heading, .rf-road-controls { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+.rf-road-heading b { font: 600 11px/1.3 var(--rf-mono); text-transform: capitalize; }
+.rf-road-detail { display: grid; grid-template-columns: .8fr 1.2fr 1fr; margin: 6px 0 7px; gap: 5px; }
+.rf-road-detail dt { color: var(--rf-muted); font-size: 9px; line-height: 1.3; }
+.rf-road-detail dd { margin: 2px 0 0; font: 10px/1.2 var(--rf-mono); text-transform: capitalize; }
+.rf-road-flow { display: block; margin: 0 0 6px; font: 9px/1.3 var(--rf-mono); color: var(--rf-muted); }
+.rf-road .alert { color: #aa4128; font-weight: 650; }
+#ui .rf-road-controls button { display: flex; align-items: center; justify-content: center; gap: 5px; height: 25px; padding: 0 6px; background: transparent; border: 1px solid #c9cdc3; border-radius: 4px; font-weight: 600; }
+#ui .rf-road-controls button:first-child { flex: 1; }
+#ui .rf-road-controls button span { font-size: 10px; }
+#ui .rf-road-controls kbd { margin-left: auto; padding: 1px 3px; border: 1px solid #bdc0b6; border-radius: 2px; font: 9px/1.15 var(--rf-mono); }
+#ui .rf-road-controls button[aria-pressed="true"] { border-color: #dc875e; background: #ffeadc; color: #7a341a; }
+#ui .rf-road-controls button:hover { border-color: #919a8d; }
 .rf-source { padding: 12px 15px 14px; border-top: 1px solid var(--rf-rule); }
 .rf-source-heading { display: flex; align-items: center; justify-content: space-between; gap: 3px; }
 .rf-source-state { display: inline-flex; gap: 5px; align-items: center; color: #805230; font: 9.5px/1.2 var(--rf-mono); }
@@ -139,7 +153,7 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 
 @media (pointer: coarse) {
   .rf-shortcuts { display: none; }
-  .rf-touch { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); }
+  .rf-touch { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); }
   #ui .rf-touch button { display: inline-grid; place-items: center; touch-action: none; user-select: none; -webkit-user-select: none; width: 40px; height: 40px; border-radius: 6px; border: 1px solid #e2e6d761; background: #343c32d9; color: #fffdf3; }
   #ui .rf-touch button:active { background: #ba542c; }
 }
@@ -159,7 +173,7 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
   .rf-metrics dd { font-size: 14px; }
   .rf-stream { padding: 9px 12px; gap: 7px; }
   .rf-source { padding: 9px 12px 11px; }
-  .rf-vehicle-data { padding: 6px 12px; }
+  .rf-vehicle-data, .rf-road { padding: 6px 12px; }
   .rf-compass { top: calc(var(--rf-top) + 14px); }
   .rf-baseline { bottom: 37px; }
   .rf-location h1 { font-size: 39px; }
@@ -180,12 +194,13 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 }
 @media (max-height: 540px) {
   :root { --rf-top: 44px; }
-  .rf-dock { top: calc(var(--rf-top) + 10px); width: 200px; }
+  .rf-dock { top: calc(var(--rf-top) + 10px); width: 200px; max-height: calc(100% - var(--rf-top) - 93px); overflow-y: auto; }
+  .rf-dock-title { position: sticky; top: 0; background: var(--rf-paper); }
   .rf-dock-title { padding: 3px 10px; }
   .rf-metrics { padding: 6px 12px; row-gap: 4px; }
   .rf-metrics dd { font-size: 13px; }
   .rf-stream, .rf-source { padding: 6px 10px; }
-  .rf-vehicle-data { padding: 4px 10px; }
+  .rf-vehicle-data, .rf-road { padding: 4px 10px; }
   .rf-switch { margin-top: 4px; }
   .rf-location h1 { font-size: 29px; margin: 3px 0; }
   .rf-baseline { bottom: 24px; }

@@ -2,7 +2,10 @@ import { Vector3 } from 'three'
 import { LocalFrame } from './core/geo'
 import { DrivingScene } from './core/scene'
 import { TileStream } from './map/stream'
-import { TestCar, type DriveAction } from './vehicle/testCar'
+import { RoadIndex } from './map/roadIndex'
+import { RoadConstraint } from './vehicle/roadConstraint'
+import { RoadDebug } from './ui/roadDebug'
+import { CAR_HALF_WIDTH, TestCar, type DriveAction } from './vehicle/testCar'
 import { createHud } from './ui/hud'
 
 function start() {
@@ -12,8 +15,11 @@ function start() {
   const car = new TestCar()
   view.scene.add(car.mesh)
   const stream = new TileStream(view.scene, frame)
+  const index = new RoadIndex(stream, frame)
+  const constraint = new RoadConstraint(index, CAR_HALF_WIDTH)
+  const debug = new RoadDebug(view.scene, index, CAR_HALF_WIDTH)
   const touch: Record<string, DriveAction> = {
-    KeyW: 'forward', KeyS: 'backward', KeyA: 'left', KeyD: 'right', ShiftLeft: 'boost',
+    KeyW: 'forward', KeyS: 'backward', KeyA: 'left', KeyD: 'right', ShiftLeft: 'boost', Space: 'handbrake',
   }
   const vehicleAnchor = new Vector3()
   let paused = false
@@ -30,9 +36,16 @@ function start() {
       car.clearInput()
       drawHud()
     },
+    onRecenter() { constraint.recenter() },
+    onToggleBoundaries() {
+      debug.setEnabled(!debug.enabled)
+      drawHud()
+    },
     onReset() {
       frame.reset()
       car.reset()
+      constraint.reset()
+      debug.invalidate()
       stream.rebase()
       updateStream()
       view.follow(car.position, car.heading, 0, true)
@@ -50,8 +63,14 @@ function start() {
     const stats = stream.stats()
     const { lat, lon } = frame.toGeo(car.position.x, car.position.z)
     const info = view.renderer.info
+    const hit = constraint.road
+    const road = hit ? {
+      roadClass: hit.line.roadClass, layer: hit.line.layer, brunnel: hit.line.brunnel, oneWay: hit.line.oneWay,
+      againstTraffic: hit.line.oneWay !== 0 && car.vx * hit.directionX + car.vz * hit.directionZ < -0.6,
+    } : null
     hud.update({
       ...stats, source: stats.source === 'live' ? 'OSM Live' : 'Mock Fallback',
+      road, sliding: constraint.sliding, boundaries: debug.enabled,
       fps, triangles: info.render.triangles, drawCalls: info.render.calls, geometries: info.memory.geometries,
       latitude: lat, longitude: lon, speedKmh: Math.abs(car.speed) * 3.6,
       headingDeg: (car.heading * 180 / Math.PI + 360) % 360, paused,
@@ -62,18 +81,18 @@ function start() {
     const duration = lastTime ? (time - lastTime) / 1000 : 0
     lastTime = time
     const dt = Math.min(duration, 0.1)
-    if (!paused) {
-      car.update(dt)
-      car.position.z = frame.clampLocalZ(car.position.z)
-    }
+    car.update(paused ? 0 : dt, constraint)
+    car.position.z = frame.clampLocalZ(car.position.z)
     const delta = frame.rebaseIfNeeded(car.position.x, car.position.z)
     if (delta) {
       car.position.x += delta.x
       car.position.z += delta.z
       view.shift(delta.x, delta.z)
       stream.rebase()
+      debug.invalidate()
     }
     updateStream()
+    debug.update(car.position.x, car.position.z)
     view.follow(car.position, car.heading, dt, false, car.speed)
     view.render()
     vehicleAnchor.copy(car.position)
@@ -104,27 +123,29 @@ function start() {
   drawHud()
   animation = requestAnimationFrame(tick)
 
-  return () => {
+  return (releaseContext: boolean) => {
     cancelAnimationFrame(animation)
     document.removeEventListener('visibilitychange', onVisibility)
+    debug.dispose()
+    index.dispose()
     stream.dispose()
     car.dispose()
-    view.dispose()
+    view.dispose(releaseContext)
     hud.dispose()
   }
 }
 
 try {
   const stop = start()
-  function dispose() {
+  function dispose(releaseContext: boolean) {
     window.removeEventListener('pagehide', onPageHide)
-    stop()
+    stop(releaseContext)
   }
   function onPageHide(event: PageTransitionEvent) {
-    if (!event.persisted) dispose()
+    if (!event.persisted) dispose(true)
   }
   window.addEventListener('pagehide', onPageHide)
-  if (import.meta.hot) import.meta.hot.dispose(dispose)
+  if (import.meta.hot) import.meta.hot.dispose(() => dispose(false))
 } catch (error) {
   const message = document.createElement('p')
   message.className = 'startup-error'

@@ -79,6 +79,12 @@ export class LocalFrame {
     return { x: wrap(p.x - this.origin.x) * this.scale, z: (p.z - this.origin.z) * this.scale }
   }
 
+  /** Shared horizontal transform for GPU tile roots and tile-local road queries. */
+  tileTransform(id: TileId) {
+    const { x, z } = this.tilePosition(id)
+    return { x, z, scale: this.tileSize(id.z) / this.tileGroundSize(id) }
+  }
+
   /** All absolute arithmetic stays in JS doubles. Only tile-local metres reach GPU buffers. */
   rebaseIfNeeded(x: number, z: number) {
     if (x * x + z * z <= 2000 ** 2) return null

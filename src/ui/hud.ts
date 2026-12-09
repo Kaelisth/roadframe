@@ -1,3 +1,4 @@
+import type { RoadLine } from '../map/types'
 import './hud.css'
 
 export interface HudState {
@@ -14,6 +15,9 @@ export interface HudState {
   source: 'OSM Live' | 'Mock Fallback'
   mode: 'auto' | 'mock'
   paused: boolean
+  road: (Pick<RoadLine, 'roadClass' | 'layer' | 'brunnel' | 'oneWay'> & { againstTraffic: boolean }) | null
+  sliding: boolean
+  boundaries: boolean
   /** Active tile slots in row-major order, starting in the northwest. */
   cells?: readonly boolean[]
 }
@@ -22,6 +26,8 @@ interface HudActions {
   onSource(mode: HudState['mode']): void
   onPause(): void
   onReset(): void
+  onRecenter(): void
+  onToggleBoundaries(): void
   onDrive(code: string, pressed: boolean): void
 }
 
@@ -42,6 +48,8 @@ const paths = {
   down: '<path d="m5 10 7 7 7-7"/>',
   left: '<path d="m14 5-7 7 7 7"/>',
   right: '<path d="m10 5 7 7-7 7"/>',
+  brake: '<circle cx="12" cy="12" r="7"/><path d="M3.4 5.4a11 11 0 0 0 0 13.2m17.2-13.2a11 11 0 0 1 0 13.2M12 8v5m0 3h.01"/>',
+  road: '<path d="m3 20 5-16m8 0 5 16M12 4v3m0 4v3m0 4v2"/>',
   boost: '<path d="m4 13 8-8 8 8m-16 6 8-8 8 8"/>',
   layers: '<path d="m3 8 9-5 9 5-9 5zM3 12l9 5 9-5m-18 4 9 5 9-5"/>',
   keyboard: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 10h.1m4.9 0h.1m5 0h.1M7 14h10"/>',
@@ -64,6 +72,7 @@ const directions = [
   ['KeyS', 'down', 'Reverse'],
   ['KeyD', 'right', 'Steer right'],
   ['ShiftLeft', 'boost', 'High speed'],
+  ['Space', 'brake', 'Handbrake'],
 ] as const
 
 const makeFields = (root: HTMLElement) => Object.fromEntries(
@@ -112,6 +121,19 @@ export function createHud(root: HTMLElement, actions: HudActions) {
           <div><h3>Vehicle</h3><span class="rf-vehicle-speed"><b data-field="compactSpeed">0</b> km/h</span></div>
           <span class="rf-vehicle-coords" data-field="compactCoords">35.65950° N · 139.70040° E</span>
         </section>
+        <section class="rf-road" aria-label="Road constraint">
+          <div class="rf-road-heading"><h3>Current road</h3><b data-field="roadClass">Searching</b></div>
+          <dl class="rf-road-detail">
+            <div><dt>Layer</dt><dd data-field="layer">—</dd></div>
+            <div><dt>Structure</dt><dd data-field="brunnel">—</dd></div>
+            <div><dt>Edge slide</dt><dd data-field="sliding">—</dd></div>
+          </dl>
+          <span class="rf-road-flow" data-field="flow" hidden></span>
+          <div class="rf-road-controls">
+            <button type="button" data-action="boundaries" aria-pressed="false" aria-keyshortcuts="B" title="Toggle centerlines and corridor limits (B)">${icon('road', 13)}<span>Road boundaries</span><kbd>B</kbd></button>
+            <button type="button" data-action="recenter" aria-label="Recenter on road" aria-keyshortcuts="R" title="Recenter on road (R)">${icon('reset', 13)}</button>
+          </div>
+        </section>
         <section class="rf-source">
           <div class="rf-source-heading"><h3>Data source</h3><span class="rf-source-state" data-field="sourceState"><i></i><span data-field="source">Connecting</span></span></div>
           <div class="rf-switch" role="group" aria-label="Map source">
@@ -150,6 +172,9 @@ export function createHud(root: HTMLElement, actions: HudActions) {
       <button type="button" class="rf-iconbutton" data-action="close" autofocus aria-label="Close controls">${icon('close', 18)}</button></div>
       <dl class="rf-help-keys"><div><dt>Accelerate / reverse</dt><dd><kbd>W</kbd><kbd>S</kbd><span>or</span><kbd>↑</kbd><kbd>↓</kbd></dd></div>
         <div><dt>Steer left / right</dt><dd><kbd>A</kbd><kbd>D</kbd><span>or</span><kbd>←</kbd><kbd>→</kbd></dd></div>
+        <div><dt>Handbrake / drift</dt><dd><kbd>Space</kbd></dd></div>
+        <div><dt>Recenter on road</dt><dd><kbd>R</kbd></dd></div>
+        <div><dt>Road boundaries</dt><dd><kbd>B</kbd></dd></div>
         <div><dt>High-speed test</dt><dd><kbd>Shift</kbd><span>+ accelerate</span></dd></div></dl>
       <button type="button" class="rf-reset" data-action="reset">${icon('reset', 15)}Return to Shibuya spawn</button>
     </dialog>`
@@ -207,6 +232,17 @@ export function createHud(root: HTMLElement, actions: HudActions) {
     actionButton(name).addEventListener('click', callback, { signal })
   }
   onClick('pause', actions.onPause)
+  onClick('boundaries', actions.onToggleBoundaries)
+  onClick('recenter', actions.onRecenter)
+  window.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || dialog.open) return
+    if (event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return
+    if (event.code !== 'KeyB' && event.code !== 'KeyR') return
+    event.preventDefault()
+    if (event.code === 'KeyB') actions.onToggleBoundaries()
+    else actions.onRecenter()
+  }, { signal })
   onClick('collapse', () => {
     dockBody.hidden = !dockBody.hidden
     const button = actionButton('collapse')
@@ -284,6 +320,18 @@ export function createHud(root: HTMLElement, actions: HudActions) {
       const lon = coordinate(state.longitude, 'E', 'W')
       setText('coords', `${lat}   ${lon}`)
       setText('compactCoords', `${lat} · ${lon}`)
+      const road = state.road
+      setText('roadClass', road ? road.roadClass : 'Searching')
+      setText('layer', road ? String(road.layer) : '—')
+      setText('brunnel', road ? road.brunnel || 'Surface' : '—')
+      setText('sliding', road ? (state.sliding ? 'Active' : 'Clear') : '—')
+      fields.sliding.classList.toggle('alert', state.sliding)
+      fields.flow.hidden = !road?.oneWay
+      if (road?.oneWay) {
+        setText('flow', road.againstTraffic ? 'Against one-way traffic' : 'One-way traffic')
+        fields.flow.classList.toggle('alert', road.againstTraffic)
+      }
+      actionButton('boundaries').setAttribute('aria-pressed', String(state.boundaries))
       setText('source', state.source)
       fields.sourceState.classList.toggle('live', state.source === 'OSM Live')
       modes.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === state.mode)))
