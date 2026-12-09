@@ -1,0 +1,375 @@
+import * as THREE from 'three'
+import { WorkerPool } from '../workers/client'
+import { ZOOM, type LocalFrame } from '../core/geo'
+import { groups, type RoadLine, type Source, type SourceMode, type TileData, type TileId } from './types'
+
+const ENDPOINT = 'https://tiles.openfreemap.org/planet'
+const GRID = 2 ** ZOOM
+const REQUEST_TIMEOUT = 6000
+const RETRY_DELAY = 30_000
+
+interface TileSource {
+  template: string
+  nativeZoom: number
+  tms: boolean
+}
+
+class ServiceError extends Error {
+  readonly retryDelay: number
+  constructor(readonly status: number, retryAfter: string | null) {
+    super(`Tile service returned ${status}`)
+    const seconds = retryAfter ? Number(retryAfter) : NaN
+    const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter ?? '') - Date.now()
+    this.retryDelay = Math.max(RETRY_DELAY, Number.isFinite(delay) ? delay : 0)
+  }
+}
+
+function aborted(): DOMException {
+  return new DOMException('Tile request cancelled', 'AbortError')
+}
+
+// Keep the timeout running until the body has been consumed too.
+async function request<T>(url: string, signal: AbortSignal, read: (res: Response) => Promise<T>): Promise<T> {
+  if (signal.aborted) throw aborted()
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  signal.addEventListener('abort', cancel, { once: true })
+  const timer = setTimeout(cancel, REQUEST_TIMEOUT)
+  try {
+    const res = await fetch(url, { signal: controller.signal, credentials: 'omit' })
+    if (!res.ok) throw new ServiceError(res.status, res.headers.get('retry-after'))
+    return await read(res)
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', cancel)
+  }
+}
+
+async function fetchSource(signal: AbortSignal): Promise<TileSource> {
+  const data = await request(ENDPOINT, signal, res => res.json())
+  const template = data.tiles?.find((value: unknown) => typeof value === 'string' && ['{z}', '{x}', '{y}'].every(key => value.includes(key)))
+  if (!template) throw new Error('OpenFreeMap did not return a vector tile template')
+  const nativeZoom = Number.isFinite(data.maxzoom) ? Math.min(ZOOM, Math.max(0, Math.floor(data.maxzoom))) : ZOOM
+  return { template, nativeZoom, tms: data.scheme === 'tms' }
+}
+
+function parentTile(id: TileId, z: number): TileId {
+  const factor = 2 ** (id.z - z)
+  return { z, x: Math.floor(id.x / factor), y: Math.floor(id.y / factor) }
+}
+
+function tileUrl(source: TileSource, id: TileId): string {
+  const y = source.tms ? 2 ** id.z - 1 - id.y : id.y
+  const path = source.template.replace('{z}', String(id.z)).replace('{x}', String(id.x)).replace('{y}', String(y))
+  return new URL(path, ENDPOINT).href
+}
+
+interface NativeEntry {
+  controller: AbortController
+  bytes: Promise<ArrayBuffer>
+  users: number
+  complete: boolean
+}
+
+// Several displayed z15 cells can share one native z14 PBF. Each caller has
+// its own cancellation, and the last caller leaving cancels an in-flight fetch.
+class NativeTiles {
+  private entries = new Map<string, NativeEntry>()
+
+  async read(url: string, signal: AbortSignal): Promise<ArrayBuffer> {
+    if (signal.aborted) throw aborted()
+    let entry = this.entries.get(url)
+    if (entry) {
+      this.entries.delete(url)
+      this.entries.set(url, entry)
+    } else {
+      const controller = new AbortController()
+      entry = { controller, bytes: request(url, controller.signal, res => res.arrayBuffer()), users: 0, complete: false }
+      this.entries.set(url, entry)
+    }
+    const current = entry
+    current.users++
+    const release = () => {
+      current.users--
+      if (!current.users && !current.complete && this.entries.get(url) === current) {
+        this.entries.delete(url)
+        current.controller.abort()
+      }
+    }
+    signal.addEventListener('abort', release, { once: true })
+    try {
+      const bytes = await current.bytes
+      current.complete = true
+      if (signal.aborted) throw aborted()
+      // Workers take ownership of their input. Keep the native parent intact
+      // for siblings and direction changes in this bounded LRU.
+      return bytes.slice(0)
+    } catch (error) {
+      if (!signal.aborted && this.entries.get(url) === current) this.entries.delete(url)
+      throw error
+    } finally {
+      signal.removeEventListener('abort', release)
+      if (!signal.aborted) release()
+      for (const [key, item] of this.entries) {
+        if (this.entries.size <= 12) break
+        if (item.complete && item.users === 0) this.entries.delete(key)
+      }
+    }
+  }
+
+  clear(): void {
+    for (const entry of this.entries.values()) entry.controller.abort()
+    this.entries.clear()
+  }
+}
+
+interface Cell {
+  id: TileId
+  active: boolean
+  data?: TileData
+  root?: THREE.Group
+  mock?: AbortController
+  live?: AbortController
+  liveRevision?: number
+  retryAt: number
+}
+
+export type CenterlineEvent =
+  | { type: 'load'; tile: TileId; lines: readonly RoadLine[]; source: Source }
+  | { type: 'unload'; tile: TileId }
+
+const tileKey = (tile: TileId) => `${tile.z}/${tile.x}/${tile.y}`
+const wrap = (x: number) => ((x % GRID) + GRID) % GRID
+
+function neighborhood(center: TileId): TileId[] {
+  const cells: TileId[] = []
+  // Shift the window inward at the Mercator cutoffs. The HUD still reports
+  // the vehicle's actual tile even when it lies in the first or last row.
+  const centerY = Math.max(1, Math.min(GRID - 2, center.y))
+  for (let dy = -1; dy <= 1; dy++) {
+    const y = centerY + dy
+    for (let dx = -1; dx <= 1; dx++) cells.push({ z: ZOOM, x: wrap(center.x + dx), y })
+  }
+  return cells
+}
+
+function distance(a: TileId, b: TileId): number {
+  const x = Math.abs(a.x - b.x)
+  return Math.max(Math.min(x, GRID - x), Math.abs(a.y - b.y))
+}
+
+/** The 3×3 displayed window is the only owner of GPU geometry. Its one-cell
+ * hysteresis rim holds CPU data, including the predicted forward window. */
+export class TileStream {
+  private readonly pool = new WorkerPool()
+  private readonly native = new NativeTiles()
+  private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true })
+  private readonly cells = new Map<string, Cell>()
+  private readonly listeners = new Set<(event: CenterlineEvent) => void>()
+  private current: TileId
+  private windowKey = ''
+  private mode: SourceMode = 'auto'
+  private revision = 0
+  private source?: TileSource
+  private metadata?: AbortController
+  private metadataRetryAt = 0
+  private liveRetryAt = 0
+  private checkAt = 0
+  private disposed = false
+
+  constructor(private scene: THREE.Scene, private frame: LocalFrame) {
+    this.current = frame.tileAt(0, 0)
+    this.update(0, 0, 0, 0)
+  }
+
+  update(x: number, z: number, heading: number, speed: number): void {
+    if (this.disposed) return
+    this.current = this.frame.tileAt(x, z)
+    const ahead = this.frame.tileAt(x + Math.sin(heading) * speed * 8, z - Math.cos(heading) * speed * 8)
+    const key = `${tileKey(this.current)}:${tileKey(ahead)}`
+    const now = performance.now()
+    if (this.windowKey === key && now < this.checkAt) return
+    this.windowKey = key
+    this.checkAt = now + 500
+    if (this.mode === 'auto' && !this.source && !this.metadata && now >= this.metadataRetryAt) this.readMetadata()
+
+    // Center first, then the surrounding cells, then the predicted frontier.
+    const core = neighborhood(this.current).sort((a, b) => distance(a, this.current) - distance(b, this.current))
+    const visible = new Set(core.map(tileKey))
+    const predicted = neighborhood(ahead).filter(tile => !visible.has(tileKey(tile)) && distance(tile, this.current) <= 2)
+    const wanted = new Set([...visible, ...predicted.map(tileKey)])
+    for (const [id, cell] of this.cells) {
+      cell.active = visible.has(id)
+      if (!cell.active) this.detach(cell)
+      if (!wanted.has(id)) {
+        cell.mock?.abort()
+        cell.live?.abort()
+        cell.mock = undefined
+        cell.live = undefined
+        if (!cell.data || distance(cell.id, this.current) > 2) this.cells.delete(id)
+      }
+    }
+    for (const tile of [...core, ...predicted]) {
+      const id = tileKey(tile)
+      let cell = this.cells.get(id)
+      if (!cell) {
+        cell = { id: tile, active: visible.has(id), retryAt: 0 }
+        this.cells.set(id, cell)
+      }
+      if (cell.active && cell.data && !cell.root) this.attach(cell, cell.data)
+      const priority = cell.active ? distance(tile, this.current) : 8
+      if (!cell.mock && (!cell.data || (this.mode === 'mock' && cell.data.source !== 'mock'))) this.requestMock(cell, priority)
+      if (this.mode === 'auto' && this.source && !cell.live && now >= Math.max(cell.retryAt, this.liveRetryAt) && cell.liveRevision !== this.revision) {
+        this.requestLive(cell, this.source, priority)
+      }
+    }
+  }
+
+  private readMetadata(): void {
+    const controller = new AbortController()
+    this.metadata = controller
+    void fetchSource(controller.signal).then(source => {
+      if (controller.signal.aborted) return
+      this.source = source
+      this.checkAt = 0
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) this.metadataRetryAt = performance.now() + (error instanceof ServiceError ? error.retryDelay : RETRY_DELAY)
+    }).finally(() => {
+      if (this.metadata === controller) this.metadata = undefined
+    })
+  }
+
+  private requestMock(cell: Cell, priority: number): void {
+    const controller = new AbortController()
+    cell.mock = controller
+    const job = { id: cell.id, size: this.frame.tileGroundSize(cell.id), source: 'mock' as const }
+    void this.pool.run(job, controller.signal, priority).then(data => {
+      if (controller.signal.aborted) return
+      // A faster live response takes precedence over the bootstrap placeholder.
+      if (this.mode === 'auto' && cell.data?.source === 'live') return
+      this.install(cell, data)
+    }).catch(() => { /* Aborted placeholders never replace a visible cell. */ }).finally(() => {
+      if (cell.mock === controller) cell.mock = undefined
+    })
+  }
+
+  private requestLive(cell: Cell, source: TileSource, priority: number): void {
+    const controller = new AbortController()
+    cell.live = controller
+    const sourceId = parentTile(cell.id, source.nativeZoom)
+    void this.native.read(tileUrl(source, sourceId), controller.signal).then(bytes => {
+      const job = { id: cell.id, size: this.frame.tileGroundSize(cell.id), source: 'live' as const, sourceId, bytes }
+      return this.pool.run(job, controller.signal, priority + 2)
+    }).then(data => {
+      if (controller.signal.aborted) return
+      this.install(cell, data)
+      cell.liveRevision = this.revision
+      cell.mock?.abort()
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return
+      cell.retryAt = performance.now() + (error instanceof ServiceError ? error.retryDelay : RETRY_DELAY)
+      if (error instanceof ServiceError && error.status === 429) this.liveRetryAt = Math.max(this.liveRetryAt, cell.retryAt)
+    }).finally(() => {
+      if (cell.live === controller) cell.live = undefined
+    })
+  }
+
+  setMode(mode: SourceMode): void {
+    if (this.disposed) return
+    this.mode = mode
+    this.revision++
+    this.metadata?.abort()
+    this.metadata = undefined
+    this.source = undefined
+    this.native.clear()
+    this.metadataRetryAt = this.checkAt = 0
+    this.liveRetryAt = 0
+    for (const cell of this.cells.values()) {
+      cell.mock?.abort()
+      cell.live?.abort()
+      cell.mock = undefined
+      cell.live = undefined
+      cell.retryAt = 0
+    }
+  }
+
+  private install(cell: Cell, data: TileData): void {
+    this.detach(cell)
+    cell.data = data
+    if (cell.active) this.attach(cell, data)
+  }
+
+  private attach(cell: Cell, data: TileData): void {
+    const root = new THREE.Group()
+    root.name = `tile-${tileKey(cell.id)}`
+    for (const name of groups) {
+      const batch = data.meshes[name]
+      if (!batch?.indices.length) continue
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.BufferAttribute(batch.positions, 3))
+      geometry.setAttribute('normal', new THREE.BufferAttribute(batch.normals, 3))
+      geometry.setAttribute('color', new THREE.BufferAttribute(batch.colors, 3))
+      geometry.setIndex(new THREE.BufferAttribute(batch.indices, 1))
+      const mesh = new THREE.Mesh(geometry, this.material)
+      mesh.name = name
+      root.add(mesh)
+    }
+    cell.root = root
+    this.position(cell)
+    this.scene.add(root)
+    for (const notify of this.listeners) notify({ type: 'load', tile: cell.id, source: data.source, lines: data.centerlines })
+  }
+
+  private detach(cell: Cell): void {
+    if (!cell.root) return
+    cell.root.removeFromParent()
+    for (const child of cell.root.children) (child as THREE.Mesh).geometry.dispose()
+    cell.root.clear()
+    cell.root = undefined
+    for (const notify of this.listeners) notify({ type: 'unload', tile: cell.id })
+  }
+
+  private position(cell: Cell): void {
+    if (!cell.root) return
+    const pos = this.frame.tilePosition(cell.id)
+    const scale = this.frame.tileSize(cell.id.z) / this.frame.tileGroundSize(cell.id)
+    cell.root.position.set(pos.x, 0, pos.z)
+    cell.root.scale.set(scale, 1, scale)
+  }
+
+  rebase(): void {
+    for (const cell of this.cells.values()) this.position(cell)
+  }
+
+  /** Replays resident tiles to new subscribers. Coordinates stay tile-local
+   * across rebases; a future index can use LocalFrame.tilePosition(tile). */
+  onCenterlines(listener: (event: CenterlineEvent) => void): () => void {
+    this.listeners.add(listener)
+    for (const cell of this.cells.values()) {
+      if (cell.root && cell.data) listener({ type: 'load', tile: cell.id, source: cell.data.source, lines: cell.data.centerlines })
+    }
+    return () => { this.listeners.delete(listener) }
+  }
+
+  stats() {
+    const cells = neighborhood(this.current).map(id => !!this.cells.get(tileKey(id))?.root)
+    const source: Source = this.cells.get(tileKey(this.current))?.data?.source ?? 'mock'
+    return { loadedTiles: cells.filter(Boolean).length, tile: this.current, source, mode: this.mode, cells }
+  }
+
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    this.metadata?.abort()
+    for (const cell of this.cells.values()) {
+      cell.live?.abort()
+      cell.mock?.abort()
+      this.detach(cell)
+    }
+    this.listeners.clear()
+    this.cells.clear()
+    this.native.clear()
+    this.pool.dispose()
+    this.material.dispose()
+  }
+}

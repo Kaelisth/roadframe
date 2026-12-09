@@ -1,0 +1,219 @@
+import earcut from 'earcut'
+import { GROUND_COLOR } from '../core/palette'
+import { groups, type GroupName, type MeshData, type RoadClass, type RoadLine, type Source, type TileData, type TileId } from '../map/types'
+import { clipFace, clipLine, overlapsTile, samePoint, signedArea, type Point } from './clipping'
+
+export type { Point } from './clipping'
+export interface RoadOptions {
+  class: RoadClass
+  width: number
+  layer?: number
+  lanes?: number
+  oneWay?: -1 | 0 | 1
+  access?: string
+  id?: string
+  bridge?: boolean
+  tunnel?: boolean
+}
+
+const srgb = Array.from({ length: 256 }, (_, value) => {
+  const c = value / 255
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+})
+const roadRank: Record<RoadClass, number> = { motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2, minor: 1, service: 0 }
+
+class Batch {
+  readonly positions: number[] = []
+  readonly colors: number[] = []
+  readonly normals: number[] = []
+  readonly indices: number[] = []
+
+  vertex(p: Point, y: number, tint: number, ao = 1, nx = 0, ny = 1, nz = 0): number {
+    const index = this.positions.length / 3
+    this.positions.push(p.x, y, p.z)
+    this.colors.push(ao * srgb[(tint >> 16) & 255], ao * srgb[(tint >> 8) & 255], ao * srgb[tint & 255])
+    this.normals.push(nx, ny, nz)
+    return index
+  }
+
+  face(points: Point[], y: number, tint: number, span: number, shade?: (p: Point) => number) {
+    const clipped = clipFace(points, span)
+    if (clipped.length < 3) return
+    const area = signedArea(clipped)
+    if (Math.abs(area) < 1e-8) return
+    const start = this.positions.length / 3
+    for (const point of clipped) this.vertex(point, y, tint, shade?.(point))
+    for (let i = 1; i < clipped.length - 1; i++) {
+      if (area > 0) this.indices.push(start, start + i + 1, start + i)
+      else this.indices.push(start, start + i, start + i + 1)
+    }
+  }
+
+  pack(): MeshData {
+    return {
+      positions: Float32Array.from(this.positions), normals: Float32Array.from(this.normals),
+      colors: Float32Array.from(this.colors), indices: Uint32Array.from(this.indices),
+    }
+  }
+}
+
+function cleanRing(ring: Point[]) {
+  const clean = ring.filter((p, i) => i === 0 || !samePoint(p, ring[i - 1]))
+  if (clean.length > 1 && samePoint(clean[0], clean[clean.length - 1])) clean.pop()
+  return clean
+}
+
+export class TileBuilder {
+  private readonly batches = { buildings: new Batch(), roads: new Batch(), water: new Batch(), parks: new Batch() }
+  private readonly lines: RoadLine[] = []
+  constructor(readonly span: number) {}
+
+  private surface(batch: Batch, rings: Point[][], y: number, tint: number) {
+    const points: Point[] = []
+    const xy: number[] = []
+    const holes: number[] = []
+    for (const ring of rings) {
+      if (points.length) holes.push(points.length)
+      for (const p of ring) {
+        points.push(p)
+        xy.push(p.x, p.z)
+      }
+    }
+    const tris = earcut(xy, holes, 2)
+    const isInside = points.every(p => p.x >= 0 && p.x <= this.span && p.z >= 0 && p.z <= this.span)
+    if (isInside) {
+      const start = batch.positions.length / 3
+      for (const p of points) batch.vertex(p, y, tint)
+      // Earcut's triangles have positive signed area in the X/Z plane.
+      for (let i = 0; i < tris.length; i += 3) batch.indices.push(start + tris[i], start + tris[i + 2], start + tris[i + 1])
+    } else {
+      for (let i = 0; i < tris.length; i += 3) batch.face([points[tris[i]], points[tris[i + 1]], points[tris[i + 2]]], y, tint, this.span)
+    }
+  }
+
+  building(input: Point[][], height: number, base = 0, tint = 0xe1e2df) {
+    const shadowLength = base === 0 ? Math.max(0.75, Math.min(3.4, height * 0.10)) : 0
+    if (!(height > base) || !input.length || !overlapsTile(input[0], this.span, shadowLength)) return
+    const rings = input.map(cleanRing).filter(r => r.length >= 3 && Math.abs(signedArea(r)) > 1e-6)
+    if (!rings.length) return
+    const batch = this.batches.buildings
+    this.surface(batch, rings, height, tint)
+    rings.forEach((ring, ringIndex) => {
+      // Orient walls outward for the exterior, inward for a courtyard.
+      const reverse = (signedArea(ring) < 0) !== (ringIndex > 0)
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const first = reverse ? ring[i] : ring[j]
+        const last = reverse ? ring[j] : ring[i]
+        const len = Math.hypot(last.x - first.x, last.z - first.z)
+        const nx = (last.z - first.z) / len
+        const nz = (first.x - last.x) / len
+        if (shadowLength && ringIndex === 0) {
+          // Extrude only the silhouette facing away from the NW sun. Keep the
+          // strip below parks, water and asphalt; all four share the existing batches.
+          const dx = 0.65 * shadowLength, dz = 0.76 * shadowLength
+          const reach = nx * dx + nz * dz
+          if (reach > 0.12) {
+            const shade = (p: Point) => 0.57 + 0.43 * Math.min(1, Math.max(0, ((p.x - first.x) * nx + (p.z - first.z) * nz) / reach))
+            batch.face([first, last, { x: last.x + dx, z: last.z + dz }, { x: first.x + dx, z: first.z + dz }],
+              -0.022, GROUND_COLOR, this.span, shade)
+          }
+        }
+        const edge = clipLine(first, last, this.span)
+        if (!edge) continue
+        const [a, b] = edge
+        const start = batch.vertex(a, base, tint, 0.64, nx, 0, nz)
+        batch.vertex(a, height, tint, 0.95, nx, 0, nz)
+        batch.vertex(b, height, tint, 0.95, nx, 0, nz)
+        batch.vertex(b, base, tint, 0.64, nx, 0, nz)
+        batch.indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
+      }
+    })
+  }
+
+  area(kind: 'park' | 'water', input: Point[][], tint?: number) {
+    if (!input.length || !overlapsTile(input[0], this.span)) return
+    const rings = input.map(cleanRing).filter(r => r.length >= 3)
+    if (rings.length) this.surface(this.batches[kind === 'park' ? 'parks' : 'water'], rings,
+      kind === 'park' ? 0.025 : 0.04, tint ?? (kind === 'park' ? 0x9fb59b : 0x93b7bd))
+  }
+
+  road(input: Point[], options: RoadOptions) {
+    const half = options.width * 0.5
+    if (!(half > 0) || !overlapsTile(input, this.span, half * 2.5)) return
+    const points = input.filter((p, i) => i === 0 || !samePoint(p, input[i - 1]))
+    if (points.length < 2) return
+    const rank = roadRank[options.class]
+    const y = 0.34 + Math.max(-5, Math.min(5, options.layer ?? 0)) * 0.05 + rank * 0.005
+    const tint = rank === 0 ? 0x8b9194 : rank === 1 ? 0x797f85 : 0x626d74
+    const segments = points.slice(1).map((p, i) => {
+      const dx = p.x - points[i].x
+      const dz = p.z - points[i].z
+      const len = Math.hypot(dx, dz)
+      return { nx: -dz / len, nz: dx / len, len }
+    })
+    const pairs = points.map((p, i) => {
+      const prev = segments[Math.max(0, i - 1)]
+      const next = segments[Math.min(i, segments.length - 1)]
+      const d = Math.max(0.4, 1 + prev.nx * next.nx + prev.nz * next.nz)
+      const x = (prev.nx + next.nx) * half / d
+      const z = (prev.nz + next.nz) * half / d
+      return [{ x: p.x + x, z: p.z + z }, { x: p.x - x, z: p.z - z }]
+    })
+    let length = 0
+    for (let i = 0; i < segments.length; i++) {
+      const a = pairs[i], b = pairs[i + 1]
+      const batch = this.batches.roads
+      // Use triangles before clipping. Very sharp bends can produce a concave quad.
+      batch.face([a[0], a[1], b[0]], y, tint, this.span)
+      batch.face([a[1], b[1], b[0]], y, tint, this.span)
+      const seg = segments[i]
+      if (rank >= 2 && (options.lanes ?? 2) >= 2) {
+        const p = points[i]
+        const nx = seg.nx * 0.13, nz = seg.nz * 0.13
+        // Accumulate path length across vertices so a dash does not restart at each bend.
+        for (let d = Math.floor(length / 13) * 13; d < length + seg.len; d += 13) {
+          const start = Math.max(0, d - length), end = Math.min(seg.len, d + 4.6 - length)
+          if (end <= start) continue
+          const ax = p.x + seg.nz * start, az = p.z - seg.nx * start
+          const bx = p.x + seg.nz * end, bz = p.z - seg.nx * end
+          batch.face([{ x: ax + nx, z: az + nz }, { x: ax - nx, z: az - nz },
+            { x: bx - nx, z: bz - nz }, { x: bx + nx, z: bz + nz }], y + 0.008, 0xe4e3dc, this.span)
+        }
+      }
+      length += seg.len
+    }
+    this.recordLine(points, options)
+  }
+
+  private recordLine(points: Point[], opts: RoadOptions) {
+    let part: Point[] = []
+    const flush = () => {
+      if (part.length >= 2) this.lines.push({
+        points: Float32Array.from(part.flatMap(p => [p.x, p.z])),
+        id: opts.id ?? '', roadClass: opts.class, width: opts.width, layer: opts.layer ?? 0,
+        oneWay: opts.oneWay ?? 0, access: opts.access ?? 'unspecified',
+        brunnel: opts.bridge ? 'bridge' : opts.tunnel ? 'tunnel' : '',
+      })
+      part = []
+    }
+    for (let i = 1; i < points.length; i++) {
+      const edge = clipLine(points[i - 1], points[i], this.span)
+      if (!edge) { flush(); continue }
+      // Use half-open ownership for a centreline coincident with a seam.
+      if (edge.every(p => Math.abs(p.x - this.span) < 1e-7) || edge.every(p => Math.abs(p.z - this.span) < 1e-7)) {
+        flush()
+        continue
+      }
+      if (part.length && !samePoint(part[part.length - 1], edge[0])) flush()
+      if (!part.length) part.push(edge[0])
+      part.push(edge[1])
+    }
+    flush()
+  }
+
+  finish(id: TileId, source: Source): TileData {
+    const meshes: Partial<Record<GroupName, MeshData>> = {}
+    for (const key of groups) if (this.batches[key].indices.length) meshes[key] = this.batches[key].pack()
+    return { id, source, meshes, centerlines: this.lines }
+  }
+}

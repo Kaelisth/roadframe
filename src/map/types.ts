@@ -1,0 +1,42 @@
+export interface TileId { z: number; x: number; y: number }
+export type Source = 'live' | 'mock'
+export type SourceMode = 'auto' | 'mock'
+export const groups = ['buildings', 'roads', 'water', 'parks'] as const
+export type GroupName = (typeof groups)[number]
+export interface MeshData {
+  positions: Float32Array
+  normals: Float32Array
+  colors: Float32Array
+  indices: Uint32Array
+}
+export const roadClasses = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'] as const
+export type RoadClass = (typeof roadClasses)[number]
+/** Coordinates are interleaved x/z ground metres from the tile's NW corner.
+ * Original line direction is retained, including reverse-only OSM ways. */
+export interface RoadLine {
+  id: string
+  points: Float32Array
+  roadClass: RoadClass
+  width: number
+  layer: number
+  oneWay: -1 | 0 | 1
+  access: string
+  brunnel: 'bridge' | 'tunnel' | ''
+}
+export interface TileData {
+  id: TileId
+  source: Source
+  meshes: Partial<Record<GroupName, MeshData>>
+  centerlines: RoadLine[]
+}
+export interface TileJob {
+  requestId: number
+  id: TileId
+  /** Physical side length of the requested child in the shared reference-latitude scale. */
+  size: number
+  source: Source
+  /** Actual source tile, possibly a coarser parent. */
+  sourceId?: TileId
+  bytes?: ArrayBuffer
+}
+export type TileReply = {requestId: number; data: TileData} | {requestId: number; error: string}

@@ -1,0 +1,134 @@
+import { Vector3 } from 'three'
+import { LocalFrame } from './core/geo'
+import { DrivingScene } from './core/scene'
+import { TileStream } from './map/stream'
+import { TestCar, type DriveAction } from './vehicle/testCar'
+import { createHud } from './ui/hud'
+
+function start() {
+  const canvas = document.querySelector<HTMLCanvasElement>('#world')!
+  const view = new DrivingScene(canvas)
+  const frame = new LocalFrame()
+  const car = new TestCar()
+  view.scene.add(car.mesh)
+  const stream = new TileStream(view.scene, frame)
+  const touch: Record<string, DriveAction> = {
+    KeyW: 'forward', KeyS: 'backward', KeyA: 'left', KeyD: 'right', ShiftLeft: 'boost',
+  }
+  const vehicleAnchor = new Vector3()
+  let paused = false
+  let fps = 0
+  let elapsed = 0
+  let frames = 0
+  let lastTime = 0
+  let animation = 0
+
+  const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
+    onSource(mode) { stream.setMode(mode) },
+    onPause() {
+      paused = !paused
+      car.clearInput()
+      drawHud()
+    },
+    onReset() {
+      frame.reset()
+      car.reset()
+      stream.rebase()
+      updateStream()
+      view.follow(car.position, car.heading, 0, true)
+      drawHud()
+    },
+    onDrive(code, pressed) {
+      if (touch[code] && !paused) car.setInput(touch[code], pressed)
+    },
+  })
+
+  function updateStream() {
+    stream.update(car.position.x, car.position.z, car.heading, car.speed)
+  }
+  function drawHud() {
+    const stats = stream.stats()
+    const { lat, lon } = frame.toGeo(car.position.x, car.position.z)
+    const info = view.renderer.info
+    hud.update({
+      ...stats, source: stats.source === 'live' ? 'OSM Live' : 'Mock Fallback',
+      fps, triangles: info.render.triangles, drawCalls: info.render.calls, geometries: info.memory.geometries,
+      latitude: lat, longitude: lon, speedKmh: Math.abs(car.speed) * 3.6,
+      headingDeg: (car.heading * 180 / Math.PI + 360) % 360, paused,
+    })
+  }
+
+  function tick(time: number) {
+    const duration = lastTime ? (time - lastTime) / 1000 : 0
+    lastTime = time
+    const dt = Math.min(duration, 0.1)
+    if (!paused) {
+      car.update(dt)
+      car.position.z = frame.clampLocalZ(car.position.z)
+    }
+    const delta = frame.rebaseIfNeeded(car.position.x, car.position.z)
+    if (delta) {
+      car.position.x += delta.x
+      car.position.z += delta.z
+      view.shift(delta.x, delta.z)
+      stream.rebase()
+    }
+    updateStream()
+    view.follow(car.position, car.heading, dt, false, car.speed)
+    view.render()
+    vehicleAnchor.copy(car.position)
+    vehicleAnchor.y += 1.8
+    vehicleAnchor.project(view.camera)
+    const onScreen = Math.abs(vehicleAnchor.x) < 0.95 && Math.abs(vehicleAnchor.y) < 0.9 && Math.abs(vehicleAnchor.z) < 1
+    hud.locateVehicle(
+      (vehicleAnchor.x + 1) * canvas.clientWidth / 2,
+      (1 - vehicleAnchor.y) * canvas.clientHeight / 2 + canvas.offsetTop,
+      onScreen && Math.abs(car.speed) < 2,
+    )
+    elapsed += duration
+    frames++
+    if (elapsed >= 0.25) {
+      fps = Math.round(frames / elapsed)
+      frames = 0
+      elapsed = 0
+      drawHud()
+    }
+    animation = requestAnimationFrame(tick)
+  }
+
+  function onVisibility() {
+    if (!document.hidden) { lastTime = 0; elapsed = 0; frames = 0 }
+  }
+  document.addEventListener('visibilitychange', onVisibility)
+  view.follow(car.position, car.heading, 0, true)
+  drawHud()
+  animation = requestAnimationFrame(tick)
+
+  return () => {
+    cancelAnimationFrame(animation)
+    document.removeEventListener('visibilitychange', onVisibility)
+    stream.dispose()
+    car.dispose()
+    view.dispose()
+    hud.dispose()
+  }
+}
+
+try {
+  const stop = start()
+  function dispose() {
+    window.removeEventListener('pagehide', onPageHide)
+    stop()
+  }
+  function onPageHide(event: PageTransitionEvent) {
+    if (!event.persisted) dispose()
+  }
+  window.addEventListener('pagehide', onPageHide)
+  if (import.meta.hot) import.meta.hot.dispose(dispose)
+} catch (error) {
+  const message = document.createElement('p')
+  message.className = 'startup-error'
+  message.textContent = 'Roadframe needs WebGL 2. Enable hardware acceleration in your browser, then reload.'
+  document.querySelector('#ui')!.replaceChildren(message)
+  console.error(error)
+}

@@ -1,0 +1,100 @@
+import { classifyRings, VectorTile, type VectorTileFeature } from '@mapbox/vector-tile'
+import Pbf from 'pbf'
+import { BUILDING_COLORS } from '../core/palette'
+import { generateMock } from '../map/mock'
+import { roadClasses, type RoadClass, type TileData, type TileJob } from '../map/types'
+import { signedArea, type Point } from './clipping'
+import { TileBuilder, type RoadOptions } from './geometry'
+
+type Tags = VectorTileFeature['properties']
+const classes: ReadonlySet<string> = new Set(roadClasses)
+const defaults: Record<RoadClass, number> = { motorway: 13, trunk: 14, primary: 13, secondary: 10, tertiary: 8, minor: 6, service: 4 }
+const nonMotor = new Set(['pedestrian', 'footway', 'cycleway', 'steps', 'path', 'bridleway', 'platform', 'rail', 'subway', 'tram', 'busway'])
+const green = new Set(['grass', 'wood', 'farmland', 'wetland', 'park', 'forest', 'garden', 'recreation_ground', 'scrub'])
+const publicAccess = new Set(['', 'yes', 'designated', 'permissive', 'official'])
+
+function numeric(value: unknown): number | undefined {
+  if (typeof value !== 'number' && typeof value !== 'string') return
+  const n = typeof value === 'number' ? value : Number.parseFloat(value)
+  return Number.isFinite(n) ? n : undefined
+}
+
+function roadOptions(tags: Tags, featureId: string): RoadOptions | undefined {
+  const roadClass = String(tags.class)
+  if (!classes.has(roadClass) || nonMotor.has(String(tags.subclass)) || nonMotor.has(String(tags.highway))) return
+  if (['driveway', 'parking_aisle', 'emergency_access'].includes(String(tags.service)) || tags.indoor === 1 || tags.indoor === 'yes') return
+  if (['motorcar:conditional', 'motor_vehicle:conditional', 'vehicle:conditional', 'access:conditional'].some(k => k in tags)) return
+  const access = String(tags.motorcar ?? tags.motor_vehicle ?? tags.vehicle ?? tags.access ?? '').toLowerCase()
+  if (!publicAccess.has(access)) return
+  const lanes = numeric(tags.lanes)
+  const explicitWidth = numeric(tags.width)
+  const width = explicitWidth && explicitWidth > 0 ? explicitWidth
+    : lanes && lanes > 0 ? lanes * 3.25 + 0.75 : defaults[roadClass as RoadClass]
+  const way = String(tags.oneway ?? '').toLowerCase()
+  const bridge = tags.brunnel === 'bridge' || tags.bridge === 'yes' || tags.bridge === 1
+  const tunnel = tags.brunnel === 'tunnel' || tags.tunnel === 'yes' || tags.tunnel === 1
+  return {
+    class: roadClass as RoadClass, width: Math.max(2.2, Math.min(50, width)), lanes,
+    layer: numeric(tags.layer) ?? (bridge ? 1 : tunnel ? -1 : 0),
+    oneWay: way === '-1' || way === 'reverse' ? -1 : ['1', 'yes', 'true'].includes(way) ? 1 : 0,
+    id: featureId, access: access || 'unspecified', bridge, tunnel,
+  }
+}
+
+function footprintNoise(hashX: number, hashZ: number): number {
+  let hash = Math.imul(Math.round(hashX), 0x45d9f3b) ^ Math.imul(Math.round(hashZ), 0x27d4eb2d)
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b)
+  return ((hash ^ (hash >>> 13)) >>> 0) / 0x100000000
+}
+
+/** Decode a native tile, or overzoom its native parent into the requested tile. */
+export function buildLive(job: TileJob): TileData {
+  if (!job.bytes?.byteLength) throw new Error('Empty MVT response')
+  const tile = new VectorTile(new Pbf(new Uint8Array(job.bytes)))
+  if (Object.keys(tile.layers).length === 0) throw new Error('MVT response has no layers')
+  const source = job.sourceId ?? job.id
+  const factor = 2 ** (job.id.z - source.z)
+  if (factor < 1) throw new Error('Source tile must contain its display tile')
+  const childX = ((job.id.x % factor) + factor) % factor
+  const childY = job.id.y % factor
+  const builder = new TileBuilder(job.size)
+  for (const name of ['building', 'transportation', 'landcover', 'park', 'water'] as const) {
+    const layer = tile.layers[name]
+    if (!layer) continue
+    const scale = factor * job.size / layer.extent
+    const project = (p: { x: number; y: number }): Point =>
+      ({ x: p.x * scale - childX * job.size, z: p.y * scale - childY * job.size })
+    for (let index = 0; index < layer.length; index++) {
+      const feature = layer.feature(index)
+      const props = feature.properties
+      if (name === 'transportation') {
+        if (feature.type !== 2) continue
+        const key = feature.id === undefined ? `mvt/${source.z}/${source.x}/${source.y}/${index}` : String(feature.id)
+        const opts = roadOptions(props, key)
+        if (opts) for (const line of feature.loadGeometry()) builder.road(line.map(project), opts)
+        continue
+      }
+      if (feature.type !== 3) continue
+      if (name === 'building' && [true, 1, 'true', 'yes'].includes(props.hide_3d)) continue
+      if (name === 'landcover' && !green.has(String(props.class)) && !green.has(String(props.subclass))) continue
+      for (const polygon of classifyRings(feature.loadGeometry())) {
+        const rings = polygon.map(ring => ring.map(project))
+        if (name === 'building') {
+          const base = Math.max(0, numeric(props.render_min_height) ?? numeric(props.min_height) ?? 0)
+          const tagged = numeric(props.render_height) || numeric(props.height)
+          const anchor = polygon[0][0]
+          const noise = footprintNoise(source.x * layer.extent + anchor.x, source.y * layer.extent + anchor.y)
+          const height = tagged && tagged > 0 ? tagged : base + Math.min(45, 6 + Math.sqrt(Math.abs(signedArea(rings[0]))) * (0.2 + noise * 0.9))
+          builder.building(rings, height, base, BUILDING_COLORS[Math.floor(noise * BUILDING_COLORS.length)])
+        } else builder.area(name === 'water' ? 'water' : 'park', rings)
+      }
+    }
+  }
+  return builder.finish(job.id, 'live')
+}
+
+export function buildMock(job: TileJob): TileData {
+  const builder = new TileBuilder(job.size)
+  generateMock(builder, job.id.x, job.id.y, job.id.z, job.size)
+  return builder.finish(job.id, 'mock')
+}
