@@ -3,7 +3,7 @@ import type { TileId } from '../map/types'
 export const WORLD_SIZE = 2 * Math.PI * 6378137
 export const SPAWN = { lat: 35.6595, lon: 139.7004 }
 export const ZOOM = 15
-const MAX_LAT = 85.0511287798066
+export const MAX_MERCATOR_LAT = 85.0511287798066
 const HALF = WORLD_SIZE / 2
 const RAD = Math.PI / 180
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
@@ -12,7 +12,7 @@ const wrap = (n: number) => mod(n + HALF, WORLD_SIZE) - HALF
 
 /** EPSG:3857 in metres, positive Y points north. */
 export function project(lon: number, lat: number) {
-  return { x: lon * RAD * 6378137, y: 6378137 * Math.asinh(Math.tan(clamp(lat, -MAX_LAT, MAX_LAT) * RAD)) }
+  return { x: lon * RAD * 6378137, y: 6378137 * Math.asinh(Math.tan(clamp(lat, -MAX_MERCATOR_LAT, MAX_MERCATOR_LAT) * RAD)) }
 }
 
 export function unproject(x: number, y: number) {
@@ -37,8 +37,9 @@ export class LocalFrame {
   constructor(lon = SPAWN.lon, lat = SPAWN.lat) { this.reset(lon, lat) }
 
   reset(lon = SPAWN.lon, lat = SPAWN.lat) {
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) throw new RangeError('Expected finite geographic coordinates')
     this.origin = mercatorOf(lon, lat)
-    this.scale = Math.cos(clamp(lat, -MAX_LAT, MAX_LAT) * RAD)
+    this.scale = Math.cos(clamp(lat, -MAX_MERCATOR_LAT, MAX_MERCATOR_LAT) * RAD)
   }
 
   /** Stop at the edge of the Mercator chart; longitude remains periodic. */

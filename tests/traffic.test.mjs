@@ -10,7 +10,7 @@ const { RoadIndex } = await server.ssrLoadModule('/src/map/roadIndex.ts')
 const { Traffic } = await server.ssrLoadModule('/src/vehicle/traffic.ts')
 const { roadSurfaceY } = await server.ssrLoadModule('/src/map/roadSurface.ts')
 
-test('traffic uses three batches, obeys both one-way signs, and survives rebase and tile replacement', () => {
+test('traffic uses three batches, mirrors lanes with local drive side, and survives rebase and tile replacement', () => {
   const frame = new LocalFrame()
   const tile = frame.tileAt(0, 0)
   const middle = frame.tileSize(tile.z) / 2
@@ -69,6 +69,15 @@ test('traffic uses three batches, obeys both one-way signs, and survives rebase 
   update(90, shift.x, shift.z)
   assert.equal(bodies.count, 20)
   for (let i = 0; i < 20; i++) assert.ok(sample(i)[14] - shift.z > 58)
+  traffic.setDriveSide(-1)
+  update(90, shift.x, shift.z)
+  assert.equal(bodies.count, 20)
+  for (let i = 0; i < bodies.count; i++) {
+    const m = sample(i), eastbound = -m[8] > 0
+    const centerZ = eastbound ? 65 : 80
+    const z = m[14] - shift.z
+    assert.ok(Math.abs(z - centerZ - (eastbound ? 2.88 : -2.88)) < .1, 'both one-way directions use the right lane')
+  }
   traffic.dispose()
   assert.equal(scene.children.length, 0)
   index.dispose()

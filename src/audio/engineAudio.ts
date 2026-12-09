@@ -1,0 +1,178 @@
+const upshifts = [8.5, 15, 22, 29]
+const ratios = [3.35, 2.25, 1.65, 1.30, 1.04]
+
+/** Shaft speed in RPM. Different downshift points keep the engine from hunting on a threshold. */
+export function engineNote(speed: number, throttle: number, previousGear: number) {
+  const v = Math.abs(speed)
+  let gear = previousGear
+  while (gear < upshifts.length && v > upshifts[gear]) gear++
+  while (gear && v < upshifts[gear - 1] - 1.8) gear--
+  if (speed < -.1) gear = 0
+  const rpm = 810 + v * ratios[gear] * 91 + throttle * (125 + 740 * Math.exp(-v / 4))
+  return { gear, rpm: Math.min(6100, rpm) }
+}
+
+function makeNoise(ctx: AudioContext, drops: boolean) {
+  const buffer = ctx.createBuffer(2, Math.ceil(ctx.sampleRate * 2.7), ctx.sampleRate)
+  let seed = drops ? 21701 : 5953
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+  const decay = Math.exp(-1 / (ctx.sampleRate * .0037))
+  for (let channel = 0; channel < 2; channel++) {
+    const samples = buffer.getChannelData(channel)
+    let splash = 0
+    for (let i = 0; i < samples.length; i++) {
+      if (drops) splash = random() < 170 / ctx.sampleRate ? .1 + .8 * random() : splash * decay
+      samples[i] = (2 * random() - 1) * (drops ? .14 + splash : .85)
+    }
+  }
+  return buffer
+}
+
+function gain(ctx: AudioContext, value: number, output: AudioNode) {
+  const node = ctx.createGain()
+  node.gain.value = value
+  node.connect(output)
+  return node
+}
+
+function filtered(ctx: AudioContext, type: BiquadFilterType, hz: number, resonance: number, output: AudioNode) {
+  const filter = ctx.createBiquadFilter()
+  filter.type = type
+  filter.frequency.value = hz
+  filter.Q.value = resonance
+  filter.connect(output)
+  return filter
+}
+
+function makeGraph(ctx: AudioContext) {
+  const master = gain(ctx, 0, ctx.destination)
+  const exhaust = gain(ctx, .095, master)
+  const tone = filtered(ctx, 'lowpass', 360, .65, exhaust)
+  const crank = ctx.createOscillator(), sub = ctx.createOscillator()
+  crank.type = 'sawtooth'
+  sub.type = 'triangle'
+  crank.frequency.value = 27
+  sub.frequency.value = 13.6
+  const body = gain(ctx, .44, tone)
+  crank.connect(tone)
+  sub.connect(body)
+
+  const wind = gain(ctx, 0, master), rubber = gain(ctx, 0, master), rain = gain(ctx, 0, master)
+  const airflow = filtered(ctx, 'bandpass', 650, .48, wind)
+  const scrub = filtered(ctx, 'bandpass', 1420, 1.9, rubber)
+  const patter = filtered(ctx, 'highpass', 1600, .57, rain)
+  const noise = ctx.createBufferSource(), drops = ctx.createBufferSource()
+  noise.buffer = makeNoise(ctx, false)
+  drops.buffer = makeNoise(ctx, true)
+  noise.loop = drops.loop = true
+  noise.connect(airflow)
+  noise.connect(scrub)
+  drops.connect(patter)
+  const sources = [crank, sub, noise, drops]
+  for (const source of sources) source.start()
+  return { master, exhaust, tone, crank, sub, wind, airflow, rubber, scrub, rain,
+    stop() {
+      for (const source of sources) { source.stop(); source.disconnect() }
+      for (const node of [body, tone, exhaust, wind, airflow, rubber, scrub, rain, patter, master]) node.disconnect()
+      noise.buffer = drops.buffer = null
+    },
+  }
+}
+
+/** One graph per engine, created only by the player's audio gesture. */
+export class EngineAudio {
+  private context?: AudioContext
+  private graph?: ReturnType<typeof makeGraph>
+  private active = false
+  private disposed = false
+  private rev = 0
+  private gear = 0
+  private lastUpdate = -Infinity
+  private paused = false
+  private suspendTimer?: ReturnType<typeof setTimeout>
+  private closing?: Promise<void>
+
+  get enabled() { return this.active }
+
+  private readonly volume = () => {
+    if (this.context && this.graph) {
+      const audible = this.active && !this.paused && !document.hidden
+      this.graph.master.gain.setTargetAtTime(audible ? .72 : 0, this.context.currentTime, .025)
+    }
+  }
+
+  async setEnabled(enabled: boolean): Promise<boolean> {
+    if (this.disposed) return false
+    const rev = ++this.rev
+    clearTimeout(this.suspendTimer)
+    this.active = enabled
+    if (!enabled) {
+      this.volume()
+      this.suspendTimer = setTimeout(() => {
+        if (!this.active && this.context?.state === 'running') void this.context.suspend().catch(() => {})
+      }, 120)
+      return false
+    }
+
+    try {
+      if (!this.context) {
+        this.context = new AudioContext({ latencyHint: 'interactive' })
+        this.graph = makeGraph(this.context)
+        document.addEventListener('visibilitychange', this.volume)
+      }
+      // Called in the click/keydown stack, before any asynchronous work.
+      if (this.context.state !== 'running') await this.context.resume()
+      if (this.rev === rev) { this.lastUpdate = -Infinity; this.volume() }
+    } catch {
+      if (this.rev === rev) {
+        this.active = false
+        if (!this.graph && this.context) {
+          void this.context.close().catch(() => {})
+          this.context = undefined
+        }
+      }
+    }
+    return this.active
+  }
+
+  update(speed: number, throttle: number, handbrake: boolean, raining: boolean, paused: boolean) {
+    if (this.paused !== paused) { this.paused = paused; this.volume() }
+    const ctx = this.context, g = this.graph
+    if (!ctx || !g || !this.active || paused || ctx.state !== 'running') return
+    const now = ctx.currentTime
+    if (now - this.lastUpdate < 1 / 30) return
+    this.lastUpdate = now
+    const load = Math.min(1, Math.abs(throttle))
+    const v = Math.min(1, Math.abs(speed) / (120 / 3.6))
+    const note = engineNote(speed, load, this.gear)
+    this.gear = note.gear
+    // Four cylinders firing twice per crank revolution, plus a quieter subharmonic.
+    g.crank.frequency.setTargetAtTime(note.rpm / 30, now, .085)
+    g.sub.frequency.setTargetAtTime(note.rpm / 60 * 1.003, now, .11)
+    g.tone.frequency.setTargetAtTime(185 + .14 * note.rpm + 350 * load, now, .11)
+    g.exhaust.gain.setTargetAtTime(.088 + .055 * load + .018 * v, now, .08)
+    g.airflow.frequency.setTargetAtTime(380 + 1230 * v, now, .22)
+    g.wind.gain.setTargetAtTime(.19 * v * v, now, .22)
+    g.scrub.frequency.setTargetAtTime(1450 + 710 * v, now, .10)
+    g.rubber.gain.setTargetAtTime(handbrake ? Math.min(.12, v * .42) : 0, now, .055)
+    g.rain.gain.setTargetAtTime(raining ? .105 : 0, now, .3)
+  }
+
+  dispose(): Promise<void> {
+    if (this.disposed) return this.closing ?? Promise.resolve()
+    this.disposed = true
+    this.active = false
+    this.rev++
+    clearTimeout(this.suspendTimer)
+    document.removeEventListener('visibilitychange', this.volume)
+    this.graph?.stop()
+    this.graph = undefined
+    const ctx = this.context
+    this.context = undefined
+    if (ctx && ctx.state !== 'closed') this.closing = ctx.close().catch(() => {})
+    return this.closing ?? Promise.resolve()
+  }
+}

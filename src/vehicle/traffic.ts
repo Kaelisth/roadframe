@@ -4,6 +4,7 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { RoadHit, RoadIndex } from '../map/roadIndex'
+import type { DriveSide } from '../core/cities'
 import { roadSurfaceY } from '../map/roadSurface'
 
 const COUNT = 20
@@ -95,11 +96,6 @@ interface Driver {
   retry: number
 }
 
-function lane(hit: RoadHit, direction: Direction) {
-  const shift = Math.max(0, Math.min(3.2, hit.width * .24, hit.width / 2 - .96))
-  return { x: hit.tz * direction * shift, z: -hit.tx * direction * shift }
-}
-
 function yawOf(hit: RoadHit, direction: Direction) {
   return Math.atan2(-hit.tx * direction, -hit.tz * direction)
 }
@@ -121,6 +117,7 @@ export class Traffic {
   private revision = -1
   private poolX = Infinity
   private poolZ = Infinity
+  private driveSide: DriveSide = 1
 
   constructor(scene: Scene, private readonly index: RoadIndex) {
     this.bodies.name = 'Traffic bodies'
@@ -143,6 +140,17 @@ export class Traffic {
     const n = Math.max(0, Math.min(1, value))
     this.fronts.material.color.set('#d7edff').multiplyScalar(.82 + 3.5 * n)
     this.rears.material.color.set('#ff4334').multiplyScalar(1.3 + 6 * n)
+  }
+
+  setDriveSide(side: DriveSide) {
+    if (this.driveSide === side) return
+    this.driveSide = side
+    this.reset()
+  }
+
+  private lane(hit: RoadHit, direction: Direction) {
+    const shift = this.driveSide * direction * Math.max(0, Math.min(3.2, hit.width * .24, hit.width / 2 - .96))
+    return { x: hit.tz * shift, z: -hit.tx * shift }
   }
 
   private random() {
@@ -169,7 +177,7 @@ export class Traffic {
       const reach = targetRadius / s.length
       const lo = Math.max(0, s.t - reach), hi = Math.min(1, s.t + reach)
       const t = lo + this.random() * (hi - lo)
-      const offset = lane(s, direction)
+      const offset = this.lane(s, direction)
       const px = s.ax + s.tx * s.length * t + offset.x, pz = s.az + s.tz * s.length * t + offset.z
       const distance = Math.hypot(px - x, pz - z)
       if (distance < 12 || (distance > targetRadius && attempt < 45)) continue
@@ -208,7 +216,7 @@ export class Traffic {
         const value = alignment + .45 * this.random() + (h.line === from.line ? .25 : 0) - (changesLayer ? .30 : 0)
         if (value <= score) continue
         score = value
-        const shift = lane(from, route.direction)
+        const shift = this.lane(from, route.direction)
         const baseX = h.ax + h.tx * h.length * t, baseZ = h.az + h.tz * h.length * t
         next = { hit: h, direction, t, enterT: t,
           lateralX: x + shift.x - baseX, lateralZ: z + shift.z - baseZ, enterYaw: driver.yaw }
@@ -242,7 +250,7 @@ export class Traffic {
       distance -= left
       driver.route = route = next
     }
-    const h = route.hit, offset = lane(h, route.direction)
+    const h = route.hit, offset = this.lane(h, route.direction)
     const blend = Math.min(1, Math.abs(route.t - route.enterT) * h.length / Math.min(4.5, h.length))
     const u = blend * blend * (3 - 2 * blend)
     driver.x = h.ax + h.tx * h.length * route.t + route.lateralX + (offset.x - route.lateralX) * u

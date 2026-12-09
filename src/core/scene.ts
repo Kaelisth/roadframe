@@ -7,10 +7,13 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
-import { atmospheres, makeReflectionMap, type LightingPreset } from '../visuals/atmosphere'
+import { atmospheres, composeAtmosphere, makeReflectionMap, type LightingPreset, type WeatherKind } from '../visuals/atmosphere'
+import { RainField } from '../visuals/weather'
 import type { Quality } from '../visuals/quality'
+import { CameraRig, type CameraMode } from './cameraRig'
+export type { CameraMode } from './cameraRig'
 
-/** HDR city rendering and a damped chase camera in the current local metre frame. */
+/** City rendering, weather and camera modes share the current local metre frame. */
 export class DrivingScene {
   readonly scene = new Scene()
   readonly renderer: WebGLRenderer
@@ -23,17 +26,16 @@ export class DrivingScene {
   private readonly fog = new FogExp2(atmospheres.night.background, atmospheres.night.fogDensity)
   private readonly hdr: boolean
   private readonly reflections = new Map<LightingPreset, WebGLRenderTarget>()
+  private readonly rain = new RainField(this.scene)
+  private preset: LightingPreset = 'night'
+  private weather: WeatherKind = 'clear'
   private quality: Quality = 'high'
   private readonly ground = new Mesh(
     new PlaneGeometry(7000,7000).rotateX(-Math.PI/2),
     new MeshLambertMaterial(),
   )
-  private readonly aim = new Vector3()
-  private readonly nextAim = new Vector3()
-  private readonly nextCamera = new Vector3()
+  private readonly rig = new CameraRig(this.camera)
   private readonly resizeObserver: ResizeObserver
-  private initialized = false
-  private closeFraming = 0
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, powerPreference: 'high-performance' })
@@ -65,7 +67,7 @@ export class DrivingScene {
     this.resize()
   }
   setPreset(preset: LightingPreset) {
-    const p = atmospheres[preset]
+    this.preset = preset
     if (this.hdr) {
       let reflection = this.reflections.get(preset)
       if (!reflection) {
@@ -74,6 +76,21 @@ export class DrivingScene {
       }
       this.scene.environment = reflection.texture
     }
+    this.applyAtmosphere()
+  }
+
+  setWeather(weather: WeatherKind) {
+    this.weather = weather
+    this.rain.setEnabled(weather === 'rain')
+    this.applyAtmosphere()
+  }
+
+  updateWeather(dt: number) {
+    this.rain.update(dt, this.camera.position)
+  }
+
+  private applyAtmosphere() {
+    const p = composeAtmosphere(this.preset, this.weather)
     this.background.setHex(p.background)
     this.fog.color.copy(this.background)
     this.fog.density = p.fogDensity
@@ -92,6 +109,7 @@ export class DrivingScene {
   setQuality(quality: Quality) {
     if (quality === this.quality) return
     this.quality = quality
+    this.rain.setQuality(quality)
     this.bloom.enabled = this.hdr && quality === 'high'
     if (!this.bloom.enabled) {
       // Release the previous full-size blur pyramid even at DPR 1, where the
@@ -113,42 +131,19 @@ export class DrivingScene {
     this.camera.updateProjectionMatrix()
   }
 
-  follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0) {
-    const s = Math.sin(heading), c = Math.cos(heading)
-    // The stationary three-quarter view shows the coupe against the street.
-    // Ease behind its rear axle as it accelerates, without switching cameras.
-    const driving = Math.min(1, Math.abs(speed) / 8)
-    this.closeFraming = snap ? driving : this.closeFraming +
-      (driving - this.closeFraming) * (1 - Math.exp(-1.3 * dt))
-    const targetFov = 56 + 9 * Math.min(1, Math.abs(speed) / (120 / 3.6))
-    const fov = snap ? targetFov : this.camera.fov +
-      (targetFov - this.camera.fov) * (1 - Math.exp(-3.2 * dt))
-    if (Math.abs(fov - this.camera.fov) > 0.0001) {
-      this.camera.fov = fov
-      this.camera.updateProjectionMatrix()
-    }
-    const back = 13.5 - 5 * this.closeFraming
-    const side = -5.5 + 5.1 * this.closeFraming
-    const height = 7 - 3.6 * this.closeFraming
-    const lead = 5.5 - 1.2 * this.closeFraming
-    const eye = 2.4 - 1.0 * this.closeFraming
-    this.nextAim.set(car.x + s * lead, car.y + eye, car.z - c * lead)
-    this.nextCamera.set(car.x - s * back + c * side, car.y + height, car.z + c * back + s * side)
-    const weight = snap || !this.initialized ? 1 : 1 - Math.exp(-6.8*dt)
-    this.camera.position.lerp(this.nextCamera,weight)
-    this.aim.lerp(this.nextAim,weight)
-    this.camera.lookAt(this.aim)
+  setCameraMode(mode: CameraMode) { this.rig.setMode(mode) }
+
+  follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1) {
+    this.rig.follow(car, heading, dt, snap, speed, driveSide)
     this.ground.position.x = car.x
     this.ground.position.z = car.z
-    this.initialized = true
   }
 
-  /** Translate every persistent chase state in the same frame as the car/tiles. */
   shift(dx: number, dz: number) {
-    for (const point of [this.camera.position,this.aim,this.nextAim,this.nextCamera,this.ground.position]) {
-      point.x += dx
-      point.z += dz
-    }
+    this.rig.shift(dx, dz)
+    this.rain.shift(dx, dz)
+    this.ground.position.x += dx
+    this.ground.position.z += dz
   }
   render() {
     this.renderer.info.reset()
@@ -156,6 +151,7 @@ export class DrivingScene {
   }
   dispose(releaseContext = true) {
     this.resizeObserver.disconnect()
+    this.rain.dispose()
     this.scene.environment = null
     for (const reflection of this.reflections.values()) reflection.dispose()
     this.reflections.clear()

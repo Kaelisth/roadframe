@@ -1,9 +1,10 @@
 import {
-  DataTexture, DataUtils, EquirectangularReflectionMapping, HalfFloatType, LinearSRGBColorSpace,
+  Color, DataTexture, DataUtils, EquirectangularReflectionMapping, HalfFloatType, LinearSRGBColorSpace,
   PMREMGenerator, RepeatWrapping, RGBAFormat, type WebGLRenderer,
 } from 'three'
 
 export type LightingPreset = 'night' | 'dusk' | 'day'
+export type WeatherKind = 'clear' | 'rain' | 'fog'
 
 export const atmospheres = {
   night: {
@@ -26,6 +27,29 @@ export const atmospheres = {
   },
 } as const
 
+// Weather tints follow the local light. Fog at night still has a dark horizon.
+const cloud = {
+  night: { rain: 0x28354b, fog: 0x5b687d },
+  dusk: { rain: 0x736f81, fog: 0xbfb1b4 },
+  day: { rain: 0x8593a1, fog: 0xc5cdd1 },
+} as const
+
+/** Compose from the original preset every time, including when clearing the weather. */
+export function composeAtmosphere(preset: LightingPreset, weather: WeatherKind) {
+  const base = atmospheres[preset]
+  if (weather === 'clear') return base
+  const fog = weather === 'fog'
+  const muted = new Color(cloud[preset][weather])
+  return {
+    ...base,
+    background: new Color(base.background).lerp(muted, fog ? .76 : .72).getHex(),
+    sky: new Color(base.sky).lerp(muted, fog ? .36 : .28).getHex(),
+    fogDensity: base.fogDensity * (fog ? 4.7 : 1.75),
+    skyIntensity: base.skyIntensity * (fog ? .96 : .82),
+    sunIntensity: base.sunIntensity * (fog ? .43 : .59),
+    environmentIntensity: base.environmentIntensity * (fog ? .73 : .84),
+  }
+}
 
 type RGB = readonly [number, number, number]
 interface ReflectionProfile {

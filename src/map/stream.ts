@@ -6,13 +6,15 @@ import { WorkerPool } from '../workers/client'
 import { ZOOM, type LocalFrame } from '../core/geo'
 import { groups, type RoadLine, type Source, type SourceMode, type TileData, type TileId } from './types'
 
-const ENDPOINT = 'https://tiles.openfreemap.org/planet'
+const DEFAULT_TILEJSON = 'https://tiles.openfreemap.org/planet'
+const TILEJSON_URL = import.meta.env.VITE_TILEJSON_URL?.trim() || DEFAULT_TILEJSON
 const GRID = 2 ** ZOOM
 const REQUEST_TIMEOUT = 6000
 const RETRY_DELAY = 30_000
 
 interface TileSource {
   template: string
+  baseUrl: string
   nativeZoom: number
   tms: boolean
 }
@@ -48,12 +50,20 @@ async function request<T>(url: string, signal: AbortSignal, read: (res: Response
   }
 }
 
+function httpUrl(path: string, base: string): string {
+  const url = new URL(path, base)
+  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Vector tiles require HTTP or HTTPS')
+  return url.href
+}
+
 async function fetchSource(signal: AbortSignal): Promise<TileSource> {
-  const data = await request(ENDPOINT, signal, res => res.json())
+  const endpoint = httpUrl(TILEJSON_URL, document.baseURI || DEFAULT_TILEJSON)
+  const { data, baseUrl } = await request(endpoint, signal, async res => ({ data: await res.json(), baseUrl: res.url || endpoint }))
   const template = data.tiles?.find((value: unknown) => typeof value === 'string' && ['{z}', '{x}', '{y}'].every(key => value.includes(key)))
-  if (!template) throw new Error('OpenFreeMap did not return a vector tile template')
+  if (!template) throw new Error('TileJSON did not return a vector tile template')
+  httpUrl(template, baseUrl)
   const nativeZoom = Number.isFinite(data.maxzoom) ? Math.min(ZOOM, Math.max(0, Math.floor(data.maxzoom))) : ZOOM
-  return { template, nativeZoom, tms: data.scheme === 'tms' }
+  return { template, baseUrl, nativeZoom, tms: data.scheme === 'tms' }
 }
 
 function parentTile(id: TileId, z: number): TileId {
@@ -64,7 +74,7 @@ function parentTile(id: TileId, z: number): TileId {
 function tileUrl(source: TileSource, id: TileId): string {
   const y = source.tms ? 2 ** id.z - 1 - id.y : id.y
   const path = source.template.replace('{z}', String(id.z)).replace('{x}', String(id.x)).replace('{y}', String(y))
-  return new URL(path, ENDPOINT).href
+  return httpUrl(path, source.baseUrl)
 }
 
 interface NativeEntry {
@@ -164,7 +174,7 @@ function distance(a: TileId, b: TileId): number {
 /** The 3×3 displayed window is the only owner of GPU geometry. Its one-cell
  * hysteresis rim holds CPU data, including the predicted forward window. */
 export class TileStream {
-  private readonly pool = new WorkerPool()
+  private pool = new WorkerPool()
   private readonly native = new NativeTiles()
   private readonly materials: TileMaterials
   private readonly furniture = new StreetFurniture()
@@ -284,6 +294,10 @@ export class TileStream {
   setMode(mode: SourceMode): void {
     if (this.disposed) return
     this.mode = mode
+    this.cancelRequests()
+  }
+
+  private cancelRequests(): void {
     this.revision++
     this.metadata?.abort()
     this.metadata = undefined
@@ -298,6 +312,21 @@ export class TileStream {
       cell.live = undefined
       cell.retryAt = 0
     }
+  }
+
+  /** Called after the frame has moved to another destination. Keep shared GPU
+   * resources and subscriptions, release the old city's geometry and queues.
+   * The next update schedules the new window after the vehicle is reset. */
+  reset(): void {
+    if (this.disposed) return
+    this.cancelRequests()
+    this.pool.dispose()
+    for (const cell of this.cells.values()) this.detach(cell)
+    this.cells.clear()
+    this.pool = new WorkerPool()
+    this.current = this.frame.tileAt(0, 0)
+    this.windowKey = ''
+    this.materials.setRoadFrame(this.frame)
   }
 
   private install(cell: Cell, data: TileData): void {
@@ -393,15 +422,10 @@ export class TileStream {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
-    this.metadata?.abort()
-    for (const cell of this.cells.values()) {
-      cell.live?.abort()
-      cell.mock?.abort()
-      this.detach(cell)
-    }
+    this.cancelRequests()
+    for (const cell of this.cells.values()) this.detach(cell)
     this.listeners.clear()
     this.cells.clear()
-    this.native.clear()
     this.pool.dispose()
     this.furniture.dispose()
     this.materials.dispose()

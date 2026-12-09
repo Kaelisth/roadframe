@@ -56,6 +56,9 @@ export class TestCar {
   get serviceBrake(): boolean { return this.serviceBrakeActive }
   get handbrake(): boolean { return this.held('handbrake') }
   get braking(): boolean { return this.serviceBrake || this.handbrake }
+  get throttle(): number {
+    return this.held('forward') !== this.held('backward') && !this.serviceBrake ? 1 : 0
+  }
   private rollRate = 0
   private pitchRate = 0
   /** Clockwise from north. World velocity stays in east/south ground metres per second. */
@@ -75,6 +78,11 @@ export class TestCar {
   get position(): Vector3 { return this.mesh.position }
 
   setNightFactor(value: number) { this.coupe.setNightFactor(value) }
+
+  setExteriorVisible(visible: boolean) {
+    // Keep the light & target in the sprung body while the driver's eye is inside it.
+    this.mesh.traverse(part => { if (part instanceof Mesh) part.visible = visible })
+  }
 
   getTailLightSpan(left: Vector3, right: Vector3) { this.coupe.getTailLightSpan(left, right) }
 

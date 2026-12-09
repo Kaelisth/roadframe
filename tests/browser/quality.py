@@ -45,9 +45,12 @@ def test_quality(url):
                     assert abs(ratio - scale) < 0.01, (quality, ratio, scale)
 
             # Compare pixels drawn to the canvas. HUD changes are outside the framebuffer.
+            wet_road = page.locator("[data-action=wet]")
+            if wet_road.get_attribute("aria-pressed") != "true":
+                wet_road.click()
             page.evaluate("window.graphicsProbe.capture('wet')")
             page.wait_for_function("!!window.graphicsProbe.images.wet")
-            page.locator("[data-action=wet]").click()
+            wet_road.click()
             page.evaluate("window.graphicsProbe.capture('dry')")
             page.wait_for_function("!!window.graphicsProbe.images.dry")
             assert page.evaluate("window.graphicsProbe.difference('wet', 'dry')") > 0.02

@@ -130,7 +130,6 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .rf-cityline { display: flex; align-items: center; gap: 8px; font-size: 10px; line-height: 1.15; text-transform: uppercase; letter-spacing: 2.15px; font-weight: 700; text-shadow: 0 1px 3px #1c271d44; }
 .rf-cityline i { background: #ff854d; height: 3px; border-radius: 1px; width: 20px; }
 .rf-location h1 { display: flex; align-items: center; gap: 12px; font-size: clamp(40px, 4.1vw, 65px); font-weight: 620; letter-spacing: -.065em; line-height: 1.12; margin: 5px 0 7px; }
-.rf-location h1 span { font-size: 15px; font-weight: 500; letter-spacing: .08em; color: #e0e2d9; margin-top: 7px; }
 .rf-coordinates { display: flex; align-items: center; gap: 6px; font: 10px/1.25 var(--rf-mono); letter-spacing: .1px; color: #e8ebe1; white-space: pre; }
 .rf-shortcuts { display: flex; align-items: center; position: absolute; bottom: 1px; left: 50%; transform: translateX(-50%); gap: 8px; padding: 6px 10px; border-radius: 5px; border: 1px solid rgba(246, 247, 230, .19); background: rgba(16, 20, 30, .80); color: #f2f2e8; font-size: 10px; }
 .rf-key-group { display: flex; gap: 2px; }
@@ -202,7 +201,7 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
   .rf-cityline { font-size: 9px; }
   .rf-coordinates { font-size: 9px; gap: 4px; }
 }
-@media (max-width: 640px) {
+@media (max-width: 755px) {
   .rf-lighting span, .rf-wet span, .rf-wet i, .rf-pause [data-field="pauseLabel"], .rf-tools .rf-divider { display: none; }
   #ui .rf-lighting button { padding: 0 6px; }
   #ui .rf-pause { width: 27px; min-width: 0; padding: 0; border-color: transparent; }
@@ -237,4 +236,98 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
   .rf-baseline { bottom: 24px; }
   .rf-speed-figure b { font-size: 37px; }
   .rf-credits { bottom: 5px; }
+}
+
+/* Drive controls share the telemetry palette. Only the launcher occupies the toolbar. */
+#ui .rf-settings-toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 34px; padding: 0 11px; white-space: nowrap; border: 1px solid #46505f; border-radius: 5px;
+  background: #2a313e; color: #edf0f8; font-size: 12px; font-weight: 600;
+}
+#ui .rf-settings-toggle:hover, #ui .rf-settings-toggle[aria-expanded="true"] { border-color: #bb795b; color: #ffb58f; background: #392f30; }
+.rf-settings-panel {
+  position: absolute; z-index: 5; top: calc(var(--rf-top) + 10px); right: var(--rf-edge);
+  width: min(332px, calc(100% - var(--rf-edge) * 2)); max-height: calc(100% - var(--rf-top) - 24px);
+  overflow: auto; overscroll-behavior: contain; pointer-events: auto;
+  color: var(--rf-ink); background: #191f29fa; border: 1px solid #495462; border-radius: 10px;
+  box-shadow: 0 8px 32px #070a135c; scrollbar-width: thin;
+}
+.rf-panel-title, .rf-panel-heading, .rf-radio-row, .rf-destination-controls, .rf-radio-buttons { display: flex; align-items: center; gap: 7px; }
+.rf-panel-title { padding: 9px 13px; border-bottom: 1px solid var(--rf-rule); }
+.rf-panel-title > span { color: var(--rf-orange); }
+.rf-panel-title h2 { font-size: 15px; margin: 0; letter-spacing: -.4px; }
+.rf-panel-title .rf-iconbutton { display: inline-grid; place-items: center; margin-left: auto; }
+.rf-panel-section, .rf-destination { margin: 0; padding: 12px 15px; border-bottom: 1px solid var(--rf-rule); }
+.rf-panel-heading, .rf-radio-row { justify-content: space-between; }
+.rf-panel-heading h3, .rf-station h3, .rf-destination > label { font-size: 12px; font-weight: 650; margin: 0; }
+.rf-destination > label { display: block; margin-bottom: 8px; }
+.rf-settings-panel kbd { padding: 1px 4px; font: 9px/1.3 var(--rf-mono); border: 1px solid #51606e; color: #b4c1ce; border-radius: 3px; }
+.rf-settings-panel input, .rf-settings-panel select {
+  height: 32px; min-width: 0; line-height: 1.4; font-family: inherit; font-size: 12px; background: #111721;
+  color: var(--rf-ink); border: 1px solid #43505e; border-radius: 4px; padding: 0 6px;
+}
+.rf-settings-panel input:focus-visible, .rf-settings-panel select:focus-visible { outline: 2px solid var(--rf-orange); outline-offset: 1px; }
+.rf-destination-controls select { flex: 1; }
+#ui .rf-go { display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; background: #ff8859; color: #221d1b; font-size: 12px; font-weight: 700; border-radius: 4px; border: 0; }
+#ui .rf-go:hover { background: #ffab83; }
+.rf-custom { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 10px 0 0; padding: 0; border: 0; }
+.rf-custom legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(100%); }
+.rf-custom label { min-width: 0; display: grid; gap: 4px; color: var(--rf-muted); font-size: 10px; }
+.rf-custom input { font-family: var(--rf-mono); }
+.rf-custom .rf-traffic-side { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.rf-traffic-side select { flex: 1; }
+.rf-options { display: flex; margin-top: 8px; padding: 3px; gap: 2px; background: #111720; border: 1px solid #394453; border-radius: 5px; }
+#ui .rf-options button {
+  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 27px; padding: 0 4px; border: 0; border-radius: 3px;
+  background: transparent; color: var(--rf-muted); font-size: 11px; font-weight: 600;
+}
+#ui .rf-options button[aria-pressed="true"] { background: #394553; color: #fff0df; }
+#ui .rf-options button:hover, #ui .rf-radio-buttons button:hover:enabled, #ui .rf-audio-button:hover { background: #323b49; color: #fff5ef; }
+#ui .rf-live, #ui .rf-audio-button, #ui .rf-radio-buttons button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 27px; padding: 0 7px; border: 1px solid #46515e; border-radius: 4px;
+  color: #c7d1dc; background: #242b36; font-size: 10px; font-weight: 600;
+}
+#ui .rf-live[data-state="live"], #ui .rf-audio-button[aria-pressed="true"], #ui .rf-radio-buttons button[aria-pressed="true"] { color: #b1d9c9; border-color: #58756c; }
+#ui .rf-settings-panel button:disabled { opacity: .48; cursor: default; }
+.rf-radio-row { margin-top: 12px; }
+.rf-station { flex: 1; min-width: 0; }
+.rf-station span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; color: var(--rf-muted); font: 10px/1.3 var(--rf-mono); }
+.rf-radio-buttons { gap: 4px; }
+.rf-settings-credits { display: flex; align-items: center; gap: 7px; color: #9ba9ba; padding: 8px 15px; font-size: 10px; }
+.rf-settings-credits a { color: inherit; text-decoration: none; }
+.rf-settings-credits a:hover { color: white; text-decoration: underline; }
+.rf-help-keys > div { padding: 9px 0; }
+.rf-location { max-width: min(49vw, 650px); }
+.rf-location h1 { display: block; text-wrap: balance; }
+
+@media (max-width: 1050px) {
+  .rf-product { display: none; }
+}
+@media (max-width: 855px) {
+  #ui .rf-settings-toggle { width: 33px; padding: 0; }
+  .rf-settings-toggle span { display: none; }
+}
+@media (max-width: 700px) {
+  .rf-location { max-width: calc(100% - 102px); }
+  .rf-location h1 { font-size: clamp(26px, 6vw, 39px); }
+}
+@media (max-width: 480px) {
+  .rf-settings-panel { right: 8px; width: min(332px, calc(100% - 16px)); }
+}
+@media (max-width: 430px) {
+  .rf-toolbar { gap: 3px; padding-inline: 8px; }
+  .rf-wordmark { font-size: 14px; }
+  .rf-brand { gap: 4px; }
+  #ui .rf-settings-toggle { width: 28px; }
+  #ui .rf-lighting button { padding-inline: 4px; }
+}
+@media (max-width: 350px) {
+  .rf-wordmark { display: none; }
+}
+@media (max-height: 600px) {
+  .rf-panel-section, .rf-destination { padding: 8px 12px; }
+  .rf-panel-title { padding: 4px 10px; position: sticky; top: 0; background: var(--rf-paper); z-index: 1; }
+  .rf-dialog { max-height: calc(100% - 16px); overflow: auto; }
 }
