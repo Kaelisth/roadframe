@@ -9,6 +9,8 @@ export interface MeshData {
   normals: Float32Array
   colors: Float32Array
   indices: Uint32Array
+  /** Physical texture coordinates in metres, interleaved U/V. */
+  uvs?: Float32Array
 }
 export const roadClasses = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'] as const
 export type RoadClass = (typeof roadClasses)[number]
@@ -27,11 +29,18 @@ export interface RoadLine {
   startNode?: boolean
   endNode?: boolean
 }
+export interface TileFurniture {
+  /** Interleaved tile-local x, z, rotation around Y (local +Z faces the road), road surface y. */
+  lamps: Float32Array
+  /** Interleaved tile-local x, z, rotation around Y, uniform scale. */
+  trees: Float32Array
+}
 export interface TileData {
   id: TileId
   source: Source
   meshes: Partial<Record<GroupName, MeshData>>
   centerlines: RoadLine[]
+  furniture?: TileFurniture
 }
 export interface TileJob {
   requestId: number

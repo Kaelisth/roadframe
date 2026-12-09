@@ -1,17 +1,29 @@
 import {
-  Color, DirectionalLight, HemisphereLight, Mesh, MeshLambertMaterial, PerspectiveCamera,
-  PlaneGeometry, Scene, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, Color, DirectionalLight, FogExp2, HalfFloatType, HemisphereLight, Mesh,
+  MeshLambertMaterial, PerspectiveCamera, PlaneGeometry, Scene, UnsignedByteType, Vector2, Vector3,
+  WebGLRenderer, WebGLRenderTarget,
 } from 'three'
-import { GROUND_COLOR } from './palette'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { atmospheres, makeReflectionMap, type LightingPreset } from '../visuals/atmosphere'
 
-/** White-model view, with a damped chase camera in the current local metre frame. */
+/** HDR city rendering and a damped chase camera in the current local metre frame. */
 export class DrivingScene {
   readonly scene = new Scene()
   readonly renderer: WebGLRenderer
   readonly camera = new PerspectiveCamera(56,1,.35,2600)
+  readonly composer: EffectComposer
+  private readonly bloom = new UnrealBloomPass(new Vector2(1, 1), atmospheres.night.bloomStrength, 0.38, 1.0)
+  private readonly sky = new HemisphereLight()
+  private readonly sun = new DirectionalLight()
+  private readonly background = new Color()
+  private readonly fog = new FogExp2(atmospheres.night.background, atmospheres.night.fogDensity)
+  private readonly reflection: WebGLRenderTarget | null
   private readonly ground = new Mesh(
     new PlaneGeometry(7000,7000).rotateX(-Math.PI/2),
-    new MeshLambertMaterial({ color: GROUND_COLOR }),
+    new MeshLambertMaterial(),
   )
   private readonly aim = new Vector3()
   private readonly nextAim = new Vector3()
@@ -21,31 +33,67 @@ export class DrivingScene {
   private closeFraming = 0
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,1.75))
-    this.scene.background = new Color('#dbe3e9')
+    this.renderer = new WebGLRenderer({ canvas, powerPreference: 'high-performance' })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
+    this.renderer.toneMapping = ACESFilmicToneMapping
+    this.renderer.info.autoReset = false
+    const hdr = this.renderer.extensions.has('EXT_color_buffer_float') ||
+      this.renderer.extensions.has('EXT_color_buffer_half_float')
+    this.reflection = hdr ? makeReflectionMap(this.renderer) : null
+    this.scene.environment = this.reflection?.texture ?? null
+    this.scene.background = this.background
+    this.scene.fog = this.fog
     this.ground.position.y = -.065
-    this.scene.add(this.ground)
-    const sky = new HemisphereLight('#f7fbff','#a7b4cb',1.72)
-    const sun = new DirectionalLight('#fff9f0',2.05)
-    sun.position.set(39,58,-43)
-    this.scene.add(sky,sun)
+    this.scene.add(this.ground, this.sky, this.sun)
+
+    // Older WebGL2 devices can still display the city through an LDR color target.
+    const target = new WebGLRenderTarget(1, 1, { type: hdr ? HalfFloatType : UnsignedByteType })
+    this.composer = new EffectComposer(this.renderer, target)
+    this.bloom.enabled = hdr
+    this.composer.addPass(new RenderPass(this.scene, this.camera))
+    // UnrealBloomPass extracts highlights at half resolution and blurs smaller mips.
+    // These fullscreen passes never depth-test scene geometry.
+    this.bloom.renderTargetBright.depthBuffer = false
+    for (const target of [...this.bloom.renderTargetsHorizontal, ...this.bloom.renderTargetsVertical]) {
+      target.depthBuffer = false
+    }
+    this.composer.addPass(this.bloom)
+    this.composer.addPass(new OutputPass())
+    this.setPreset('night')
     this.resizeObserver = new ResizeObserver(this.resize)
     this.resizeObserver.observe(canvas)
     this.resize()
   }
+  setPreset(preset: LightingPreset) {
+    const p = atmospheres[preset]
+    this.background.setHex(p.background)
+    this.fog.color.copy(this.background)
+    this.fog.density = p.fogDensity
+    this.sky.color.setHex(p.sky)
+    this.sky.groundColor.setHex(p.bounce)
+    this.sky.intensity = p.skyIntensity
+    this.sun.color.setHex(p.sun)
+    this.sun.intensity = p.sunIntensity
+    this.sun.position.fromArray(p.sunPosition)
+    this.ground.material.color.setHex(p.ground)
+    this.scene.environmentIntensity = p.environmentIntensity
+    this.renderer.toneMappingExposure = p.exposure
+    this.bloom.strength = p.bloomStrength
+  }
+
   private readonly resize = () => {
     const width = Math.max(1,this.canvas.clientWidth)
     const height = Math.max(1,this.canvas.clientHeight)
     this.renderer.setSize(width,height,false)
+    this.composer.setSize(width, height)
     this.camera.aspect = width/height
     this.camera.updateProjectionMatrix()
   }
 
   follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0) {
     const s = Math.sin(heading), c = Math.cos(heading)
-    // Start with a legible district overview. Move the same chase rig closer as
-    // the car accelerates, with a slower zoom response than the tracking spring.
+    // The stationary three-quarter view shows the coupe against the street.
+    // Ease behind its rear axle as it accelerates, without switching cameras.
     const driving = Math.min(1, Math.abs(speed) / 8)
     this.closeFraming = snap ? driving : this.closeFraming +
       (driving - this.closeFraming) * (1 - Math.exp(-1.3 * dt))
@@ -56,11 +104,11 @@ export class DrivingScene {
       this.camera.fov = fov
       this.camera.updateProjectionMatrix()
     }
-    const back = 116 - 86 * this.closeFraming
-    const side = -58 + 49 * this.closeFraming
-    const height = 116 - 90 * this.closeFraming
-    const lead = 23 - 15 * this.closeFraming
-    const eye = 27 - 23 * this.closeFraming
+    const back = 13.5 - 5 * this.closeFraming
+    const side = -5.5 + 5.1 * this.closeFraming
+    const height = 7 - 3.6 * this.closeFraming
+    const lead = 5.5 - 1.2 * this.closeFraming
+    const eye = 2.4 - 1.0 * this.closeFraming
     this.nextAim.set(car.x + s * lead, car.y + eye, car.z - c * lead)
     this.nextCamera.set(car.x - s * back + c * side, car.y + height, car.z + c * back + s * side)
     const weight = snap || !this.initialized ? 1 : 1 - Math.exp(-6.8*dt)
@@ -79,9 +127,19 @@ export class DrivingScene {
       point.z += dz
     }
   }
-  render() { this.renderer.render(this.scene,this.camera) }
+  render() {
+    this.renderer.info.reset()
+    this.composer.render()
+  }
   dispose(releaseContext = true) {
     this.resizeObserver.disconnect()
+    this.scene.environment = null
+    this.reflection?.dispose()
+    // r180 disposes the blur/composite materials in UnrealBloomPass.dispose(),
+    // but leaves the extraction shader to its owner.
+    this.bloom.materialHighPassFilter.dispose()
+    for (const pass of this.composer.passes) pass.dispose()
+    this.composer.dispose()
     this.ground.geometry.dispose()
     this.ground.material.dispose()
     this.scene.clear()

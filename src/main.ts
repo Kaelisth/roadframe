@@ -6,6 +6,8 @@ import { RoadIndex } from './map/roadIndex'
 import { RoadConstraint } from './vehicle/roadConstraint'
 import { RoadDebug } from './ui/roadDebug'
 import { CAR_HALF_WIDTH, TestCar, type DriveAction } from './vehicle/testCar'
+import { Traffic } from './vehicle/traffic'
+import { atmospheres, type LightingPreset } from './visuals/atmosphere'
 import { createHud } from './ui/hud'
 
 function start() {
@@ -14,14 +16,17 @@ function start() {
   const frame = new LocalFrame()
   const car = new TestCar()
   view.scene.add(car.mesh)
-  const stream = new TileStream(view.scene, frame)
+  const stream = new TileStream(view.scene, frame, view.renderer.capabilities.getMaxAnisotropy())
   const index = new RoadIndex(stream, frame)
   const constraint = new RoadConstraint(index, CAR_HALF_WIDTH)
   const debug = new RoadDebug(view.scene, index, CAR_HALF_WIDTH)
+  const traffic = new Traffic(view.scene, index)
   const touch: Record<string, DriveAction> = {
     KeyW: 'forward', KeyS: 'backward', KeyA: 'left', KeyD: 'right', ShiftLeft: 'boost', Space: 'handbrake',
   }
   const vehicleAnchor = new Vector3()
+  let preset: LightingPreset = 'night'
+  let wet = true
   let paused = false
   let fps = 0
   let elapsed = 0
@@ -30,6 +35,15 @@ function start() {
   let animation = 0
 
   const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
+    onLighting(next) {
+      applyLighting(next)
+      drawHud()
+    },
+    onWetness() {
+      wet = !wet
+      stream.setWetness(wet ? 0.85 : 0)
+      drawHud()
+    },
     onSource(mode) { stream.setMode(mode) },
     onPause() {
       paused = !paused
@@ -45,6 +59,7 @@ function start() {
       frame.reset()
       car.reset()
       constraint.reset()
+      traffic.reset()
       debug.invalidate()
       stream.rebase()
       updateStream()
@@ -55,6 +70,15 @@ function start() {
       if (touch[code] && !paused) car.setInput(touch[code], pressed)
     },
   })
+
+  function applyLighting(next: LightingPreset) {
+    preset = next
+    const light = atmospheres[next]
+    view.setPreset(next)
+    stream.setNightFactor(light.nightFactor, light.ground)
+    car.setNightFactor(light.nightFactor)
+    traffic.setNightFactor(light.nightFactor)
+  }
 
   function updateStream() {
     stream.update(car.position.x, car.position.z, car.heading, car.speed)
@@ -70,7 +94,7 @@ function start() {
     } : null
     hud.update({
       ...stats, source: stats.source === 'live' ? 'OSM Live' : 'Mock Fallback',
-      road, sliding: constraint.sliding, boundaries: debug.enabled,
+      road, sliding: constraint.sliding, boundaries: debug.enabled, preset, wet,
       fps, triangles: info.render.triangles, drawCalls: info.render.calls, geometries: info.memory.geometries,
       latitude: lat, longitude: lon, speedKmh: Math.abs(car.speed) * 3.6,
       headingDeg: (car.heading * 180 / Math.PI + 360) % 360, paused,
@@ -88,10 +112,12 @@ function start() {
       car.position.x += delta.x
       car.position.z += delta.z
       view.shift(delta.x, delta.z)
+      traffic.shift(delta.x, delta.z)
       stream.rebase()
       debug.invalidate()
     }
     updateStream()
+    traffic.update(paused ? 0 : dt, car.position.x, car.position.z)
     debug.update(car.position.x, car.position.z)
     view.follow(car.position, car.heading, dt, false, car.speed)
     view.render()
@@ -119,6 +145,8 @@ function start() {
     if (!document.hidden) { lastTime = 0; elapsed = 0; frames = 0 }
   }
   document.addEventListener('visibilitychange', onVisibility)
+  applyLighting(preset)
+  stream.setWetness(wet ? 0.85 : 0)
   view.follow(car.position, car.heading, 0, true)
   drawHud()
   animation = requestAnimationFrame(tick)
@@ -126,6 +154,7 @@ function start() {
   return (releaseContext: boolean) => {
     cancelAnimationFrame(animation)
     document.removeEventListener('visibilitychange', onVisibility)
+    traffic.dispose()
     debug.dispose()
     index.dispose()
     stream.dispose()

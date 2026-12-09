@@ -93,7 +93,7 @@ export function buildLive(job: TileJob): TileData {
           const anchor = polygon[0][0]
           const noise = footprintNoise(source.x * layer.extent + anchor.x, source.y * layer.extent + anchor.y)
           const height = tagged && tagged > 0 ? tagged : base + Math.min(45, 6 + Math.sqrt(Math.abs(signedArea(rings[0]))) * (0.2 + noise * 0.9))
-          builder.building(rings, height, base, BUILDING_COLORS[Math.floor(noise * BUILDING_COLORS.length)])
+          builder.building(rings, height, base, BUILDING_COLORS[Math.floor(noise * BUILDING_COLORS.length)], Math.floor(noise * 4096) * 2.8)
         } else builder.area(name === 'water' ? 'water' : 'park', rings)
       }
     }

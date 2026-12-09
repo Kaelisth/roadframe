@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 
 // Vite loads the same TypeScript modules as the browser. These fixtures use true
 // tile-local Float32 coordinates; only the source of centerline events is synthetic.
-const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
 after(() => server.close())
 const { LocalFrame } = await server.ssrLoadModule('/src/core/geo.ts')
 const { TileBuilder } = await server.ssrLoadModule('/src/workers/geometry.ts')

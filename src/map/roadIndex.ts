@@ -162,6 +162,19 @@ export class RoadIndex {
     return hits
   }
 
+  /** Read-only snapshots in the current render frame. Omitting the tile visits
+   * every resident public segment. Hold the key and line identity across frames. */
+  *segments(id?: TileId): IterableIterator<Readonly<RoadHit>> {
+    const resident = id ? [this.tiles.get(tileKey(id))] : this.tiles.values()
+    for (const tile of resident) {
+      if (!tile) continue
+      const pose = this.frame.tileTransform(tile.id)
+      for (const segment of tile.segments) {
+        yield projectSegment(tile, segment, pose, segment.ax, segment.az, Infinity)!
+      }
+    }
+  }
+
   /** Reproject a retained candidate after rebasing. Compare its line object
    * with the previous hit to detect reuse of its ordinal by a replacement. */
   resolve(key: string, x: number, z: number): RoadHit | undefined {

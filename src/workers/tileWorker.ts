@@ -10,8 +10,10 @@ port.onmessage = ({ data: job }) => {
     const data = job.source === 'mock' ? buildMock(job) : buildLive(job)
     const buffers: Transferable[] = []
     for (const mesh of Object.values(data.meshes)) {
+      if (mesh.uvs) buffers.push(mesh.uvs.buffer)
       buffers.push(mesh.positions.buffer, mesh.normals.buffer, mesh.colors.buffer, mesh.indices.buffer)
     }
+    if (data.furniture) buffers.push(data.furniture.lamps.buffer, data.furniture.trees.buffer)
     for (const road of data.centerlines) buffers.push(road.points.buffer)
     port.postMessage({ requestId: job.requestId, data }, buffers)
   } catch (error) {

@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { TileMaterials } from '../visuals/materials'
+import { StreetFurniture } from '../visuals/streetFurniture'
 import { WorkerPool } from '../workers/client'
 import { ZOOM, type LocalFrame } from '../core/geo'
 import { groups, type RoadLine, type Source, type SourceMode, type TileData, type TileId } from './types'
@@ -163,7 +165,8 @@ function distance(a: TileId, b: TileId): number {
 export class TileStream {
   private readonly pool = new WorkerPool()
   private readonly native = new NativeTiles()
-  private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true })
+  private readonly materials: TileMaterials
+  private readonly furniture = new StreetFurniture()
   private readonly cells = new Map<string, Cell>()
   private readonly listeners = new Set<(event: CenterlineEvent) => void>()
   private current: TileId
@@ -177,7 +180,8 @@ export class TileStream {
   private checkAt = 0
   private disposed = false
 
-  constructor(private scene: THREE.Scene, private frame: LocalFrame) {
+  constructor(private scene: THREE.Scene, private frame: LocalFrame, maxAnisotropy = 1) {
+    this.materials = new TileMaterials(maxAnisotropy)
     this.current = frame.tileAt(0, 0)
     this.update(0, 0, 0, 0)
   }
@@ -309,11 +313,13 @@ export class TileStream {
       geometry.setAttribute('position', new THREE.BufferAttribute(batch.positions, 3))
       geometry.setAttribute('normal', new THREE.BufferAttribute(batch.normals, 3))
       geometry.setAttribute('color', new THREE.BufferAttribute(batch.colors, 3))
+      if (batch.uvs) geometry.setAttribute('uv', new THREE.BufferAttribute(batch.uvs, 2))
       geometry.setIndex(new THREE.BufferAttribute(batch.indices, 1))
-      const mesh = new THREE.Mesh(geometry, this.material)
+      const mesh = new THREE.Mesh(geometry, this.materials.forGroup(name))
       mesh.name = name
       root.add(mesh)
     }
+    this.furniture.attach(root, data.furniture)
     cell.root = root
     this.position(cell)
     this.scene.add(root)
@@ -323,7 +329,10 @@ export class TileStream {
   private detach(cell: Cell): void {
     if (!cell.root) return
     cell.root.removeFromParent()
-    for (const child of cell.root.children) (child as THREE.Mesh).geometry.dispose()
+    for (const child of cell.root.children) {
+      if (child instanceof THREE.InstancedMesh) child.dispose()
+      else if (child instanceof THREE.Mesh) child.geometry.dispose()
+    }
     cell.root.clear()
     cell.root = undefined
     for (const notify of this.listeners) notify({ type: 'unload', tile: cell.id })
@@ -335,6 +344,13 @@ export class TileStream {
     cell.root.position.set(x, 0, z)
     cell.root.scale.set(scale, 1, scale)
   }
+
+  setNightFactor(value: number, ground?: THREE.ColorRepresentation): void {
+    this.materials.setNightFactor(value, ground)
+    this.furniture.setNightFactor(value)
+  }
+
+  setWetness(value: number): void { this.materials.setWetness(value) }
 
   rebase(): void {
     for (const cell of this.cells.values()) this.position(cell)
@@ -369,6 +385,7 @@ export class TileStream {
     this.cells.clear()
     this.native.clear()
     this.pool.dispose()
-    this.material.dispose()
+    this.furniture.dispose()
+    this.materials.dispose()
   }
 }
