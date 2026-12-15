@@ -185,7 +185,7 @@ export class TileMaterials {
             diffuseColor.rgb *= mix(.84,(.72+.23*variant)*mix(.29,1.,seam.x*seam.y),fade);
             diffuseColor.rgb *= vec3(.64,.60,.56)*(.64+.81*aggregate.g);
             // Ribbed tactile guide strips on Japanese pavements.
-            if (uCityStyle == 0. && vRoad.z >= 2.) {
+            if (uCityStyle == 0. && vRoad.z > 1.5) {
               float warning = 1.-smoothstep(.155-edgeSoft,.155+edgeSoft,abs(outside-1.28));
               float rib = abs(fract((outside-1.28)*13.)-.5);
               float stripe = 1.-smoothstep(.11,.23+edgeSoft*11.,rib);

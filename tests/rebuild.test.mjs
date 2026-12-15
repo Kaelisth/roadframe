@@ -611,3 +611,32 @@ test('a street crossing a seam shares one instance buffer and retains tile scale
   material.dispose()
   assert.equal(prototypes,2)
 })
+
+test('whole-metre storefronts keep one artwork ID across clipped triangles and overzoom seams', async () => {
+  const { finishFacades } = await load('visuals/facades')
+  const { ShaderLib } = await import('three')
+  const shader = {...ShaderLib.standard}
+  finishFacades(shader)
+  // The style tuple is constant per face. Interpolating a 14 m width
+  // between vertices can round to 13.999999 before floor() in the hash.
+  assert.match(shader.vertexShader, /flat varying vec3 vWallStyle;/)
+  assert.match(shader.fragmentShader, /flat varying vec3 vWallStyle;/)
+  const edge = []
+  for (const origin of [0, 50]) {
+    const builder = new TileBuilder(50)
+    builder.building([[{x:43-origin,z:6},{x:57-origin,z:6},{x:57-origin,z:20},{x:43-origin,z:20}]],14,0,0xbbbbaa,28)
+    const { facade, normals, positions, indices } = builder.finish({z:15,x:origin/50,y:0},'live').meshes.buildings
+    const samples = new Set()
+    for (let i=0; i<indices.length; i+=3) {
+      const tri = indices.subarray(i,i+3)
+      if (!tri.every(k=>normals[3*k+2]===-1 && positions[3*k+2]===6 && facade[4*k+1])) continue
+      for (const k of tri) {
+        const [u,width,height,seed] = facade.subarray(k*4,k*4+4)
+        assert.deepEqual([width,height,seed],[14*32,14*32,10])
+        samples.add(u/32)
+      }
+    }
+    edge.push([...samples].sort((a,b)=>a-b))
+  }
+  assert.deepEqual(edge,[[0,7],[7,14]])
+})

@@ -197,7 +197,7 @@ function tokyo(m: Model) {
   // The adjoining podium has a perforated screen and recessed shop windows.
   for (let level=1;level<8;level++) {
     for (const face of [-1,1]) for (let bay=0;bay<6;bay++) {
-      const x=-15.9+bay*3.55, y=3.6+level*3.22
+      const x=-15.9+bay*3.55, y=1.89+level*3.45
       m.box(x,y,face*11.54-1,2.72,1.78,.14,level%3 ? 0x67666a : 0x837579,'metal')
       m.box(x,y-.58,face*11.68-1,2.75,.17,.23,steel,'metal')
     }

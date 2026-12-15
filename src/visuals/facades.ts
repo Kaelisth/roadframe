@@ -3,7 +3,9 @@ import type { WebGLProgramParametersWithUniforms } from 'three'
 const varyings = /* glsl */ `
   varying vec2 vFacadeUV;
   varying vec2 vFacadeSurface;
-  varying vec4 vWall;
+  // Whole-metre facades land exactly at transitions in the artwork hash.
+  // Interpolation can otherwise send adjacent pixels to different posters.
+  flat varying vec3 vWallStyle;
   varying vec3 vToEye;
 `
 
@@ -65,6 +67,7 @@ const surface = /* glsl */ `
   if (vFacadeUV.y < 0.) {
     diffuseColor.rgb *= vec3(.60,.64,.66);
   } else if (abs(vFacadeSurface.x) < .5) {
+    vec4 vWall = vec4(vFacadeUV.x,vWallStyle);
     float lengthX = max(vWall.y,.25);
     float facadeX = lengthX - vWall.x;
     float y = vFacadeUV.y;
@@ -222,9 +225,9 @@ export function finishFacades(shader: WebGLProgramParametersWithUniforms) {
       attribute vec4 wallProfile;
       ${varyings}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vFacadeUV = uv;
+      vFacadeUV = vec2(wallProfile.x * .03125,uv.y);
       vFacadeSurface = vec2(normal.y,position.y);
-      vWall = wallProfile * vec4(.03125,.03125,.03125,1.);
+      vWallStyle = wallProfile.yzw * vec3(.03125,.03125,1.);
       vec3 toEye = cameraPosition - (modelMatrix*vec4(position,1.)).xyz;
       vToEye = vec3(dot(toEye.xz,vec2(normal.z,-normal.x)),toEye.y,dot(toEye,normal));`)
   shader.fragmentShader = shader.fragmentShader
