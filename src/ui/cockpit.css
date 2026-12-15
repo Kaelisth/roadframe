@@ -10,10 +10,6 @@
 }
 .rf-view-overlay[data-view="tiltshift"]::before { top: 0; mask-image: linear-gradient(black, transparent); }
 .rf-view-overlay[data-view="tiltshift"]::after { bottom: 0; mask-image: linear-gradient(transparent, black); }
-.rf-view-overlay[data-view="cockpit"] ~ #ui .rf-shortcuts,
-.rf-view-overlay[data-view="cockpit"] ~ #ui .rf-speed,
-.rf-view-overlay[data-view="cockpit"] ~ #ui .rf-vehicle-locator { display: none; }
-.rf-view-overlay[data-view="cockpit"] ~ #ui .rf-location h1 { font-size: clamp(20px,2.2vw,31px); }
-@media (max-width: 640px) {
-  .rf-view-overlay[data-view="cockpit"] ~ #ui .rf-location { display: none; }
+@media (pointer:fine) {
+  .rf-view-overlay[data-view="cockpit"] ~ #ui .rf-speed { display: none; }
 }

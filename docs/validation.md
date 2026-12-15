@@ -1,0 +1,84 @@
+# Roadframe 验证记录
+
+[返回项目](../README.md) · [引擎说明](engine.md)
+
+生产包在 Linux、Node.js 24.22.3、Chromium 156 / SwiftShader、Playwright WebKit 26.5 和 Firefox 153 下验证。浏览器检查使用打包后的应用。测试脚本只在测试标签页注入观测器，生产网页不暴露调试对象。截图来自实际渲染画面。
+
+## 构建和回归
+
+```sh
+npm ci
+npx tsc --noEmit
+npm test
+npm run bundle
+```
+
+本次通过 84 项 Node 测试，包含此前的道路、气候、材质、音频、地标和资源回收用例。`npm run bundle` 会执行 `npm run build`、`npm run portable` 并生成下载页。构建采用锁文件中的版本。离线应用缓存包括 13 个文件，共约 1,133 KiB。下载包中有一个自包含 HTML，静态部署包中有 22 个文件。校验值写在 `dist/download/SHA256SUMS.txt`。
+
+## 画面开销
+
+从 OpenFreeMap 加载涩谷 z15 九宫格。在 640×420 测试视口暂停驾驶，锁定夜间湿路视角，等待缓存稳定后取样。电影效果依次打开、关闭、再打开，恢复后与首轮计数一致。
+
+| High 视角 | 电影效果 | 参与绘制的瓦片 | Draw calls | 三角形 | Three 纹理数 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 正常追尾 | 开 | 5 | 50 | 183,805 | 29 |
+| 正常追尾 | 关 | 5 | 46 | 183,801 | 24 |
+| 全九格检查 | 开 | 9 | 131 | 2,563,885 | 29 |
+| 全九格检查 | 关 | 9 | 127 | 2,563,881 | 24 |
+
+全九格检查将测试相机临时抬至 4,400 m，强制所有瓦片进入视锥。这一帧提交 1,512 棵树、2,160 簇灌木、910 个灯杆、607 组信号设施、2,282 个行人实例、550 个招牌和 42 个航空灯。日常三种视角按街区裁剪。正常追尾样本只提交 32 棵树、21 簇灌木、21 个行人和 51 个招牌。
+
+1440×860 另一次实机截屏采样中，白天干路 High 为 51 次绘制、217,845 个三角形，Fast 为 32 次绘制、209,764 个三角形。开启湿路后需周期性更新镜面，夜间 High 曾测得 74 次绘制、342,015 个三角形。高档位和全九格压力视角已超过早期白模的 40 次目标。计数随主视角、镜面和阴影刷新、机型及地图更新变化。
+
+### 静态网格数组占用
+
+`node tests/profileTiles.mjs` 可用模拟数据复测。提供含 `14-x-y.pbf` 文件的本地目录路径，可测四城对应的真实父瓦片。下表为同一批真实几何的数组长度比较，包含位置、索引、附加属性等。法线与颜色由浮点改为归一化的有符号和无符号字节。数值不含地图库、纹理、实例和渲染目标，不能用于估计整个进程的峰值内存。
+
+| 九宫格 | 静态三角形 | 浮点颜色与法线 | 压缩后 |
+| --- | ---: | ---: | ---: |
+| 东京 | 1,030,870 | 112.77 MiB | 78.99 MiB |
+| 旧金山 | 960,174 | 92.51 MiB | 64.92 MiB |
+| 纽约 | 975,900 | 92.67 MiB | 64.97 MiB |
+| 巴黎 | 849,492 | 82.24 MiB | 57.64 MiB |
+
+## 驾驶与浏览器
+
+| 脚本 | 检查范围与结果 |
+| --- | --- |
+| `cityVisuals.py --live` | 四城真实瓦片、四座地标锚点及屋顶重叠检查，路缘地砖、女儿墙、灯牌和电影效果。地标锚点上方均无普通建筑屋顶。纽约航拍视口移至帝国大厦附近。 |
+| `roadTrips.py --live` | 模拟标准手柄，四城各从预设点吸附上路。起步道路分别为 tertiary、service、secondary、primary。各行驶约 14.7 m 后达到 54 km/h，单次位移最大约 0.75 m。 |
+| `drive.py` | 模拟道路，50 ms 固定时间步，最高 120 km/h，约 2.97 km，经过四个瓦片地址和一次原点移动。相机与车的水平相对位置误差小于 10⁻¹⁰ m。八轮边界开关后几何数恢复到 36。 |
+| `quality.py` | 三种时段下切换 High 与 Fast，检查像素比上限、干湿路面帧缓冲差异和释放。 |
+| `devices.py` | Chromium 触摸事件测试三指油门、转向和高速档，校验中断松手、雨天驾驶舱、语言切换、车漆、自定义城市和干净画面。方向和踏板均可命中，控件无重叠。 |
+| `immersion.py` | 传送、左右行、视角、雨滴与雨刮、天气同步、声音和电台播放及失败回退。天气和电台用可重复的响应及音频样本。 |
+| `resilience.py` | 禁用 WebGL 和 Worker 后地图仍可驾驶、标点和换城。模拟 WebGL 中断后恢复九格街景、车漆、湿路、地图标记和调试线。 |
+| `offline.py` | 首次缓存后断网重载网页。单文件包含两个内联 Worker，开车和关闭正常。本机 Chromium 策略拦截 `file://`，此项用离线空白文档加载相同 HTML 字节。 |
+| `compatibility.py` | WebKit 和 Firefox 分别打开网页与本地 `file://` 单文件，切换语言、地图标记、传送巴黎和加速。WebKit 走 WebGL 2，离线和在线两次首屏均有 97.97% 像素超过测试亮度阈值。当前无头 Firefox 自动使用二维地图。 |
+| `downloads.py` | 四种视口、中英界面、实际点击下载，核对 ZIP 校验值和逐文件解压内容。 |
+
+触控尺寸为 320×568、568×320、390×844、844×390、667×375、360×740、768×1024 和 1024×768。以上为浏览器模拟，未测实体手机发热、续航或各型号峰值帧率。长距离驾驶用固定时间步推进，在检查点真实渲染，验证连续性和回收，不能据此推断硬件帧率。
+
+## 网络与释放边界
+
+- Google 端点使用无效凭据实测返回 HTTP 400。另模拟 403、429、断网及带纹理 GLB 成功路径，检查凭据只在请求头中、影像署名、路面保留和关闭恢复。未使用付费密钥，真实摄影测量的覆盖范围和高差仍需在目标地点确认。
+- 单项测试结束时，`renderer.info.memory` 的 geometries 与 textures 均回到 0。显式释放后，在丢弃上下文前记录的 Buffer、VertexArray、Renderbuffer、Program 均为 0。Three 内部占位纹理与临时帧缓冲最多仍有 4 和 3 个，丢弃上下文后所有跟踪的 WebGL 资源归零。音频测试同时确认 AudioContext 进入 closed。
+- 实时地图和天气结果会随上游变化，公共电台也可能受地区、格式或服务可用性限制。离线回归不需要个人密钥。
+
+## 复现浏览器测试
+
+先执行上面的构建命令，再于项目根目录运行 `python -m http.server 3000 --bind 127.0.0.1 --directory dist`。另开终端，使用装有 Python 和 Playwright 的环境。
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium webkit firefox
+base=http://127.0.0.1:3000
+for suite in quality devices immersion resilience drive offline compatibility
+do
+  python "tests/browser/$suite.py" "$base/index.html" || exit 1
+done
+python tests/browser/downloads.py "$base/download/"
+python tests/browser/cityVisuals.py "$base/index.html" --live
+python tests/browser/roadTrips.py "$base/index.html" --live
+```
+
+需要系统浏览器时可指定 `CHROMIUM_PATH`。后两个脚本去掉 `--live` 可使用确定性模拟瓦片。诊断地标时给 `cityVisuals.py` 添加 `--pictures 路径` 即可留存检查画面。

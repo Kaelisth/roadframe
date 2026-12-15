@@ -1,0 +1,101 @@
+.rf-map, .rf-speed {
+  position:absolute; aspect-ratio:1; color:white;
+  bottom:calc(var(--rf-below) + clamp(27px,4.2vh,57px));
+}
+.rf-map {
+  left:var(--rf-left);
+  width:clamp(154px,min(14.9vw,24vh),265px);
+  filter:drop-shadow(0 3px 9px #0005);
+}
+.rf-radar { width:100%; height:100%; border-radius:50%; background:radial-gradient(#1f2b3be8,#101c2be0 61%,#0b1421ef 90%) }
+.rf-radar :is(canvas,svg) { position:absolute; inset:0; width:100%; height:100% }
+.rf-radar-overlay { filter:drop-shadow(0 1px 2px #020914a3) }
+.rf-heading {
+  position:absolute; left:50%; bottom:-7px; transform:translateX(-50%); display:flex; align-items:center; gap:5px;
+  border-radius:30px; border:1px solid #f8fbff4d; background:#0e1826f2; padding:4px 9px;
+  line-height:1.2; font-size:10.5px; letter-spacing:.03em; font-variant-numeric:tabular-nums;
+}
+.rf-heading b { font-weight:620 }
+.rf-heading svg { color:var(--rf-orange) }
+.rf-heading span { color:#b7c4d7; font-weight:640 }
+.rf-speed {
+  width:clamp(186px,min(17.7vw,29.5vh),292px);
+  right:calc(var(--rf-right) - 8px);
+  bottom:calc(var(--rf-below) + clamp(8px,1.3vh,26px));
+  container-type:inline-size;
+  background:radial-gradient(#0b1628b8 1%,#080e1d69 36%,#0a152236 57%,transparent 71%);
+  text-align:center;
+}
+.rf-dial { width:100%; height:100%; position:absolute; inset:0; filter:drop-shadow(0 1px 4px #030915bf) }
+.rf-dial text { font:italic 800 14px/1 Barlow,sans-serif }
+.rf-revs { transform:rotate(-96.84deg); transform-origin:120px 120px; transition:transform .095s ease-out }
+.rf-tach-bar { transition:stroke-dashoffset .095s ease-out }
+.rf-speed-figure, .rf-gear, .rf-rpm-unit {
+  position:absolute; left:50%; transform:translate(-50%,-50%);
+  text-shadow:0 2px 12px #050d1e94; white-space:nowrap;
+}
+.rf-speed-figure { top:53%; display:grid; gap:2cqw }
+.rf-speed-figure b {
+  font:italic 700 32cqw/.84 "Barlow Condensed",sans-serif; font-variant-numeric:tabular-nums;
+  letter-spacing:-.028em; transform:translateX(-.7cqw) scaleX(1.1);
+}
+.rf-speed-figure span { font-weight:720; font-size:5.15cqw; letter-spacing:.13em; text-transform:uppercase }
+.rf-gear {
+  display:grid; place-items:center; width:14cqw; height:12cqw; top:83.5%; border-radius:3cqw;
+  color:#fff; font:italic 800 8.2cqw/1 Barlow,sans-serif;
+  padding-right:.75cqw; background:#f76525; box-shadow:inset 0 1px #ffba86a6,0 2px 13px #e95f2b33;
+  text-shadow:none;
+}
+.rf-rpm-unit { top:29%; font-size:4.1cqw; font-weight:650; letter-spacing:.09em; color:#dae2ec }
+.rf-touch { display:none }
+@media (max-width:910px), (max-height:575px) {
+  .rf-map { width:clamp(105px,min(18vw,27vh),155px) }
+  .rf-speed { width:clamp(132px,min(23vw,35vh),186px) }
+  .rf-heading { font-size:9px; padding:3px 6px }
+}
+@media (max-width:595px) {
+  .rf-map { width:clamp(100px,29vw,138px); bottom:calc(40px + var(--rf-below)) }
+  .rf-speed { width:clamp(130px,37vw,168px); bottom:calc(27px + var(--rf-below)) }
+}
+@media (pointer:coarse), (any-pointer:coarse) {
+  .rf-shortcuts { display:none }
+  .rf-touch {
+    display:block; position:absolute; z-index:2;
+    left:var(--rf-left); right:var(--rf-right); bottom:calc(var(--rf-below) + 31px);
+    --rf-key:clamp(56px,7.4vw,84px); --rf-gap:12px;
+  }
+  .rf-touch button {
+    position:absolute; bottom:0; width:var(--rf-key); height:var(--rf-key);
+    background:#101a2bc2; border:1px solid #eaf0fa7d; box-shadow:inset 0 1px #f1f7ff21, 0 6px 18px #01081838;
+    color:#fff; touch-action:none; border-radius:27%; -webkit-touch-callout:none;
+  }
+  .rf-touch [data-drive=KeyA] { left:0 }
+  .rf-touch [data-drive=KeyD] { left:calc(var(--rf-key) + var(--rf-gap)) }
+  .rf-touch [data-drive=KeyS] { right:calc(var(--rf-key) + var(--rf-gap)) }
+  .rf-touch [data-drive=KeyW] {
+    right:0; height:calc(1.35 * var(--rf-key)); border-radius:27% / 20%;
+    border-color:#ffd0b6a6; background:linear-gradient(150deg,#ff803eea,#ed561ae0);
+  }
+  .rf-touch [data-drive=KeyW] svg { width:32px; height:32px }
+  .rf-touch :is([data-drive=ShiftLeft],[data-drive=Space]) { width:calc(.80 * var(--rf-key)); height:calc(.80 * var(--rf-key)); border-radius:50% }
+  .rf-touch [data-drive=ShiftLeft] { bottom:calc(var(--rf-key) + var(--rf-gap)); right:calc(1.15 * var(--rf-key) + var(--rf-gap)) }
+  .rf-touch [data-drive=Space] { bottom:calc(var(--rf-key) + var(--rf-gap)); left:0 }
+  .rf-touch button.rf-held { background:#fff; color:#142033; border-color:#fff; transform:scale(.94) }
+  .rf-map, .rf-speed { bottom:auto; top:calc(var(--rf-above) + var(--rf-control) + 18px) }
+  .rf-map { width:clamp(94px,min(16.5vw,23vh),152px) }
+  .rf-speed { top:calc(var(--rf-above) + var(--rf-control) + 9px); width:clamp(121px,min(21vw,30vh),194px) }
+  .rf-heading { font-size:9px; bottom:-8px; padding:3px 6px }
+  .rf-toast { bottom:calc(var(--rf-below) + 190px) }
+  .rf-configuring .rf-touch, .rf-telemetry .rf-touch { display:none }
+}
+@media (any-pointer:coarse) and (max-height:520px) {
+  .rf-touch { --rf-key:clamp(48px,14.5vh,65px); --rf-gap:9px; bottom:calc(18px + var(--rf-below)) }
+  .rf-touch [data-drive=Space] { bottom:0; left:calc(2 * (var(--rf-key) + var(--rf-gap))) }
+  .rf-touch [data-drive=ShiftLeft] { bottom:0; right:calc(2 * (var(--rf-key) + var(--rf-gap))) }
+  .rf-map { top:calc(var(--rf-above) + var(--rf-control) + 10px); width:clamp(70px,22vh,110px) }
+  .rf-speed { top:calc(var(--rf-above) + var(--rf-control) + 6px); width:clamp(100px,28vh,145px) }
+  .rf-heading { display:none }
+}
+@media (any-pointer:coarse) and (max-width:415px) {
+  .rf-touch { --rf-key:clamp(49px,14.5vw,59px); --rf-gap:10px; bottom:calc(29px + var(--rf-below)) }
+}

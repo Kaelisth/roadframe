@@ -2,7 +2,7 @@ import type { RoadHit, RoadIndex } from '../map/roadIndex'
 import { roadSurfaceY } from '../map/roadSurface'
 
 /** Heading clockwise from north; velocities in scene metres per second. */
-export interface RoadMotion { x: number; z: number; heading: number; vx: number; vz: number }
+export interface RoadMotion { x: number; z: number; heading: number; vx: number; vz: number; steering?: number }
 export interface RoadStep extends RoadMotion { surfaceY: number; sliding: boolean }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
@@ -52,8 +52,10 @@ function near(px: number, pz: number, x: number, z: number, reach: number) {
  * meeting an original vertex; display-tile clip cuts cannot invent an on-ramp. */
 function connected(a: RoadHit, b: RoadHit, x: number, z: number, halfCar: number, stepLength: number) {
   const sameLayer = a.line.layer === b.line.layer
-  const junctionWidth = sameLayer ? Math.max(a.width, b.width) : Math.min(a.width, b.width)
-  const reach = Math.max(0, junctionWidth / 2 - halfCar) + stepLength + (sameLayer ? JOIN_EPSILON : 0.05)
+  // Include the *corners* of the intersecting corridors as well as their
+  // centre. A car hugging a kerb may be farther than either half-width away.
+  const rA = Math.max(0,a.width*.5-halfCar), rB = Math.max(0,b.width*.5-halfCar)
+  const reach = (sameLayer ? Math.hypot(rA,rB)+JOIN_EPSILON : Math.min(rA,rB)+.05) + stepLength
   function endpoint(px: number, pz: number, node: boolean, vertex: boolean, other: RoadHit) {
     if (!near(px, pz, x, z, reach)) return false
     if (!sameLayer) {
@@ -84,6 +86,7 @@ export class RoadConstraint {
   road: RoadHit | null = null
   sliding = false
   private recovery?: Recovery
+  private departure?: Pick<RoadMotion, 'x'|'z'|'heading'>
   private interrupted?: RoadHit
   private requested = false
   private spawned = false
@@ -98,6 +101,7 @@ export class RoadConstraint {
   reset() {
     this.road = null
     this.sliding = this.requested = this.spawned = this.driven = false
+    this.departure = undefined
     this.recovery = undefined
     this.interrupted = undefined
     this.emptyRevision = -1
@@ -105,6 +109,22 @@ export class RoadConstraint {
   }
 
   recenter() { this.requested = true; this.emptyRevision = -1 }
+
+  shift(dx: number, dz: number) {
+    if (this.departure) { this.departure.x += dx; this.departure.z += dz }
+  }
+
+  private spawnHeading(hit: RoadHit, initial: number) {
+    const heading = centerHeading(hit,initial)
+    if (hit.line.oneWay || hit.line.roadClass !== 'service') return heading
+    // A two-way access spur is a perfectly valid street. Point the driver
+    // towards its public junction rather than the wall of the loading bay.
+    const exits = (x: number, z: number) => this.index.query(x,z,JOIN_EPSILON).some(h =>
+      !sameSegment(h,hit) && h.line.layer === hit.line.layer)
+    const a = exits(hit.ax,hit.az), b = exits(hit.bx,hit.bz)
+    if (a===b) return heading
+    return b ? Math.atan2(hit.tx,-hit.tz) : Math.atan2(-hit.tx,hit.tz)
+  }
 
   private hold(m: RoadMotion): RoadStep {
     this.sliding = false
@@ -117,7 +137,10 @@ export class RoadConstraint {
       // R at an overpass stays on the carriageway already under the vehicle.
       if (strip(current, m.x, m.z, this.halfCar).error < 0.05) return current
     }
-    const hit = this.index.nearest(m.x, m.z)
+    // A bootstrap grid can be up to half a block away from the requested
+    // location. Do not carry this offset into the first live street selection.
+    const origin = !this.requested && this.departure ? this.departure : m
+    const hit = this.index.nearest(origin.x, origin.z)
     if (!hit) {
       this.emptyRevision = this.index.revision
       return
@@ -147,7 +170,7 @@ export class RoadConstraint {
     const distance = Math.hypot(dx, dz)
     const weight = 1 - Math.exp(-9 * dt)
     const travelled = distance > 0 ? Math.min(weight, 100 * dt / distance) : weight
-    if (distance < 0.025 && Math.abs(yaw) < 0.005) {
+    if (dt === 0 || (distance < 0.025 && Math.abs(yaw) < 0.005)) {
       this.recovery = undefined
       return { ...this.hold(m), x: tx, z: tz, heading: target.heading }
     }
@@ -173,7 +196,9 @@ export class RoadConstraint {
       this.requested = false
       this.road = nearest
       this.deck = roadSurfaceY(nearest.line.roadClass, nearest.line.layer)
-      const heading = centerHeading(nearest, m.heading)
+      if (!this.spawned) this.departure = {x:m.x,z:m.z,heading:m.heading}
+      const heading = !requested && this.departure
+        ? this.spawnHeading(nearest,this.departure.heading) : centerHeading(nearest,m.heading)
       if (!this.spawned) {
         this.spawned = true
         return { ...this.hold(m), x: nearest.x, z: nearest.z, heading }
@@ -191,7 +216,7 @@ export class RoadConstraint {
     let best = strip(previous, x, z, this.halfCar)
     const speed = Math.hypot(m.vx, m.vz)
     const intent = speed > 0.1 ? Math.atan2(m.vx, -m.vz) : m.heading
-    const rank = (h: RoadHit) => h.distance + 0.9 * (1 - Math.abs(alignment(h, intent))) - (sameSegment(previous, h) ? 0.12 : 0)
+    const rank = (h: RoadHit) => h.distance / Math.max(1,h.width*.5) + 1.65 * (1 - Math.abs(alignment(h, intent))) - (sameSegment(previous, h) ? 0.12 : 0)
     let score = rank(previous)
 
     // Only inspect junctions the vehicle can reach during this small step.
@@ -221,6 +246,22 @@ export class RoadConstraint {
         score = preference
       }
     }
+    // Nearly parallel to the kerb at a junction, a few centimetres of drift
+    // can put the car inside only the transverse strip. At its far edge the
+    // ensuing projection would erase all forward momentum. Keep gliding on
+    // the intended arm while the steering is neutral. Actual turns, merges
+    // and changes in layer still use the full union of reachable corridors.
+    if (reachable.length > 1 && speed > 3 && Math.abs(m.steering ?? 0) < .1 &&
+        Math.abs(alignment(best.hit,intent)) < .65) {
+      for (const h of reachable) {
+        if (h.line.layer !== previous.line.layer || Math.abs(alignment(h,intent)) < .966) continue
+        const edge = strip(h,x,z,this.halfCar)
+        if (edge.side && Math.abs(edge.end)<POSITION_EPSILON && edge.error <= .02 + travel*.3) {
+          best = edge
+          break
+        }
+      }
+    }
     this.sliding = best.error > POSITION_EPSILON
     this.road = this.sliding ? this.index.resolve(best.hit.key, best.x, best.z)! : best.hit
     let surface = roadSurfaceY(best.hit.line.roadClass, best.hit.line.layer)
@@ -242,11 +283,14 @@ export class RoadConstraint {
         heading += turnBy(heading, tangentHeading) * (1 - Math.exp(-3.4 * dt))
       }
       if (Math.abs(best.end) > POSITION_EPSILON && best.end * tangentSpeed > 0) along = 0
-      const friction = Math.exp(-0.65 * dt)
+      const friction = Math.exp(-.17 * dt)
       vx = (tx * along - tz * lateral) * friction
       vz = (tz * along + tx * lateral) * friction
     }
-    if (Math.hypot(best.x - m.x, best.z - m.z) > 1e-5) this.driven = true
+    if (Math.hypot(best.x - m.x, best.z - m.z) > 1e-5) {
+      this.driven = true
+      this.departure = undefined
+    }
     return { x: best.x, z: best.z, heading, vx, vz, surfaceY: this.deck, sliding: this.sliding }
   }
 }

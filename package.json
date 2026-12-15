@@ -1,15 +1,20 @@
 {
   "name": "roadframe",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/build-shell.mjs",
+    "portable": "tsc --noEmit && node scripts/portable.mjs",
+    "bundle": "npm run build && npm run portable && node scripts/downloads.mjs",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
     "@mapbox/vector-tile": "^2.0.4",
     "3d-tiles-renderer": "^0.5.4",
     "earcut": "^3.0.2",

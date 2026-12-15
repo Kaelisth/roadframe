@@ -1,0 +1,444 @@
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { BufferGeometry, Group, PerspectiveCamera, Scene, Vector3 } from 'three'
+import { createServer } from 'vite'
+
+const server = await createServer({server:{middlewareMode:true, hmr:false, ws:false}, appType:'custom'})
+after(() => server.close())
+const load = module => server.ssrLoadModule('/src/' + module + '.ts')
+const { partitionMesh } = await load('workers/blocks')
+const { BlockWindow, StreetView } = await load('map/visibility')
+const { TileBuilder } = await load('workers/geometry')
+const { clearRuns } = await load('workers/markings')
+const { CameraRig } = await load('core/cameraRig')
+const { pixelRatio, ResolutionBudget } = await load('visuals/quality')
+const { StreetMirror } = await load('visuals/streetMirror')
+const { Sightline } = await load('visuals/sightline')
+const { initialLanguage, translate } = await load('ui/language')
+
+test('street blocks preserve whole triangles and their true extents across buffered tile cuts', () => {
+  const mesh = {
+    positions:Float32Array.of(-90,0,-1, -92,0,-2, -90,0,-4, 200,0,321, 240,3,330, 245,9,332, 1100,1,1090),
+    indices:Uint32Array.from(Array.from({length:155},()=>[3,4,5, 6,5,3, 0,1,2]).flat()),
+  }
+  const original = mesh.indices.slice()
+  const triples = a => Array.from({length:a.length/3},(_,i)=>a.slice(i*3,i*3+3).join(',')).sort()
+  partitionMesh(mesh, 850)
+  assert.deepEqual(triples(mesh.indices),triples(original))
+  let n = 0
+  for (let i=0;i<mesh.blocks.length;i+=6) {
+    const [x,z,X,Z,start,count] = mesh.blocks.subarray(i,i+6)
+    assert.equal(start,n)
+    assert.equal(count%3,0)
+    for (const index of mesh.indices.subarray(start,start+count)) {
+      assert.ok(mesh.positions[index*3] >= x && mesh.positions[index*3] <= X)
+      assert.ok(mesh.positions[index*3+2] >= z && mesh.positions[index*3+2] <= Z)
+    }
+    n += count
+  }
+  assert.equal(n,original.length)
+})
+
+test('visibility reuses the GPU index buffer, has stable rebase coordinates and no stale culled triangles', () => {
+  const geometry = new BufferGeometry()
+  const raw = Uint32Array.of(1,2,3, 4,5,6, 7,8,9)
+  const blocks = new BlockWindow(geometry, raw, Float32Array.of(
+    4,-150,6,-148,0,3, 2,540,8,545,3,3, 1,162,7,165,6,3,
+  ))
+  const view = new StreetView(), root = new Group(), camera = new PerspectiveCamera(55,1,.1,1400)
+  camera.position.set(100,3,200)
+  camera.lookAt(100,3,0)
+  root.position.set(100,0,200)
+  root.scale.setScalar(1.002)
+  const refresh = () => {
+    view.update(camera,.006)
+    view.inTile(root)
+    blocks.update(view)
+    return Array.from(geometry.index.array.subarray(0, geometry.drawRange.count))
+  }
+  assert.deepEqual(refresh(),[1,2,3])
+  const { index } = geometry
+  const revision = index.version
+  root.position.x -= 2011
+  camera.position.x -= 2011
+  assert.deepEqual(refresh(),[1,2,3])
+  assert.equal(index.version, revision)
+  camera.lookAt(camera.position.x,3,500)
+  assert.deepEqual(refresh(),[7,8,9])
+  assert.ok(view.includes(0,-47,5,Infinity,true)) // Nearby casters still shadow the road.
+  assert.equal(view.includes(0,-47,5,Infinity,false),false)
+  camera.position.z = 1720
+  assert.deepEqual(refresh(),[])
+  camera.position.y = 4000
+  assert.deepEqual(refresh(),Array.from(raw))
+  assert.equal(geometry.index,index)
+  geometry.dispose()
+})
+
+test('crossings need a same-height junction with sufficient unobstructed space on both sides', () => {
+  assert.deepEqual(clearRuns([[0,.3],[.5,1]],[[.2,.4],[.7,.9]]),[[.2,.3],[.7,.9]])
+  function block(layer) {
+    const builder = new TileBuilder(260)
+    const road = {class:'primary',width:13,lanes:4}
+    builder.road([{x:0,z:130},{x:260,z:130}],road)
+    builder.road([{x:130,z:0},{x:130,z:260}],{...road,layer,bridge:layer!==0})
+    return builder.finish({z:15,x:4,y:1},'live')
+  }
+  const flat = block(0), raised = block(1)
+  assert.ok(flat.furniture.crossings.length >= 8)
+  assert.equal(raised.furniture.crossings.length,0)
+  assert.ok(flat.meshes.roads.roadInfo.some((v,i)=>i%3===2 && v===1))
+  assert.deepEqual(block(0).furniture,flat.furniture)
+  assert.equal(flat.centerlines.length,2)
+})
+
+test('adaptive quality ignores hitches, steps down on sustained load, then restores the parked view', () => {
+  const budget = new ResolutionBudget()
+  const feed = (frames,ms,moving=true) => { for(let i=0;i<frames;i++) budget.track(ms/1000,moving) }
+  feed(180,16)
+  feed(1,300)
+  feed(1,2000)
+  feed(180,16)
+  assert.equal(budget.scale,1)
+  budget.reset()
+  feed(30,46)
+  assert.equal(budget.scale,.86)
+  feed(12,46)
+  assert.equal(budget.scale,.86)
+  feed(200,47)
+  assert.equal(budget.scale,.62)
+  feed(360,15)
+  assert.ok(budget.scale>.62 && budget.scale<1)
+  feed(140,16,false)
+  assert.equal(budget.scale,1)
+  assert.equal(pixelRatio('high',390,844,3,1,8192),1.5)
+  assert.equal(pixelRatio('fast',390,844,3,1,8192),1.25)
+  for (const mode of ['fast','high']) {
+    const r = pixelRatio(mode,5120,2880,3,1,4096)
+    assert.ok(r*5120<=4096 && r*r*5120*2880<=(mode==='high'?4194304:1638400)+.001)
+  }
+})
+
+test('portrait orbit fits both mirrors and camera-relative spring stays locked through a live spawn correction', () => {
+  const camera = new PerspectiveCamera(56,390/844,.1,500)
+  const rig = new CameraRig(camera), car = new Vector3(0,.34,0)
+  rig.follow(car,0,0,true)
+  rig.orbit(Math.PI/2,0)
+  for(let i=0;i<60;i++) rig.follow(car,0,.02)
+  camera.updateMatrixWorld()
+  for (const end of [-2.42,2.42]) {
+    const screen = new Vector3(.97,1.18,end).project(camera)
+    assert.ok(Math.abs(screen.x)<.98 && Math.abs(screen.y)<.97)
+  }
+  car.set(35,.34,-31)
+  rig.follow(car,1.5,.01)
+  camera.updateMatrixWorld()
+  assert.ok(car.clone().project(camera).lengthSq()<1.2)
+  rig.follow(car,1.5,.04,false,8)
+  assert.equal(rig.canOrbit,false)
+  const before = camera.position.clone()
+  rig.orbit(4,2)
+  rig.follow(car,1.5,0,false,8)
+  assert.ok(camera.position.distanceTo(before)<1e-8)
+})
+
+test('sightline protects only the follow rig and stays in the same place on camera rebases', () => {
+  const camera = new PerspectiveCamera(56,1,.1,1000)
+  const rig = new CameraRig(camera), car = new Vector3(2048,.36,99)
+  const cut = new Sightline()
+  for (const [mode,enabled] of [['chase',1],['cockpit',0],['tiltshift',2]]) {
+    rig.setMode(mode)
+    rig.follow(car,.8,0,true)
+    cut.update(camera,car.x,car.y,car.z)
+    assert.equal(cut.target.value.w, enabled)
+    const old = cut.target.value.clone()
+    rig.shift(-2040,78)
+    car.x-=2040
+    car.z+=78
+    cut.update(camera,car.x,car.y,car.z)
+    assert.ok(cut.target.value.clone().sub(old).length()<1e-8)
+  }
+})
+
+test('wet road mirror reuses its target, has a true reflected pose and restores GL state even on failure', () => {
+  const mirror = new StreetMirror(true)
+  const main = new PerspectiveCamera(60,1.5,.1,1500)
+  main.position.set(3,3.2,-5)
+  main.lookAt(2,1,0)
+  const world = new Scene()
+  const old = {}
+  let active = old, draws = 0, freed = 0, fail = false
+  const gl = {domElement:{width:3200,height:1800},autoClear:false,
+    getRenderTarget:()=>active, setRenderTarget:target=>{active=target},
+    render(scene,reflected) {
+      draws++
+      assert.equal(scene,world)
+      assert.notEqual(active,old)
+      assert.ok(active.width<=800 && active.height<=364)
+      assert.equal(reflected.position.y,-2.5)
+      assert.equal(reflected.layers.mask,2)
+      if(fail) throw Error('interrupted')
+    },
+  }
+  const draw = () => mirror.render(gl,world,main,.35,1,true)
+  const texture = draw()
+  texture.renderTarget.addEventListener('dispose',()=>freed++)
+  assert.equal(draw(),texture)
+  assert.equal(draws,1)
+  main.position.x+=2
+  assert.equal(draw(),texture)
+  assert.equal(draws,2)
+  mirror.invalidate()
+  fail=true
+  assert.throws(draw,/interrupted/)
+  assert.equal(active,old)
+  assert.equal(gl.autoClear,false)
+  mirror.dispose()
+  mirror.dispose()
+  assert.equal(freed,1)
+})
+
+test('language preference and bilingual city names keep provider values untouched', () => {
+  assert.equal(initialLanguage('zh-Hans-CN'), 'zh')
+  assert.equal(initialLanguage('en','zh'), 'zh')
+  assert.equal(initialLanguage('zh-HK','en'), 'en')
+  assert.equal(initialLanguage('fr-FR','unknown'), 'en')
+  assert.equal(translate('zh','Tokyo · Shibuya'),'东京 · 涩谷')
+  assert.equal(translate('zh','Radio name'),'Radio name')
+  assert.equal(translate('en','Clear key'),'Clear')
+})
+
+test('a vector-only city uses the same public geometry, clipped footprints and courtyard holes', async () => {
+  const build = planOnly => {
+    const b=new TileBuilder(500,undefined,planOnly)
+    const rect = (x,z,a) => [{x,z},{x:x+a,z},{x:x+a,z:z+a},{x,z:z+a}]
+    b.building([rect(-20,40,140),rect(50,90,24).reverse()],48)
+    b.area('park',[rect(10,290,80)])
+    b.area('water',[rect(110,410,105)])
+    b.road([{x:130,z:-8},{x:230,z:510}],{class:'primary',width:12,oneWay:-1})
+    return b.finish({z:15,x:5,y:6},'live')
+  }
+  const normal=build(false), flat=build(true)
+  assert.deepEqual(flat.centerlines,normal.centerlines)
+  assert.deepEqual(flat.plan,normal.plan)
+  assert.deepEqual(flat.meshes,{})
+  const kinds=[]
+  for(let i=0;i<flat.plan.length;) {
+    const count=flat.plan[i++],kind=flat.plan[i++]
+    if(kind===48 && kinds.length) assert.ok(count<0)
+    kinds.push(kind)
+    for(let j=0;j<Math.abs(count)*2;j++) {
+      const value=flat.plan[i++]/8
+      assert.ok(value>=0 && value<=500)
+    }
+  }
+  assert.deepEqual(kinds,[48,48,-2,-1])
+})
+
+test('map point picking round-trips on wide and tall screens and formats real distance', async () => {
+  const { screenPoint, mapPoint, distanceLabel } = await load('ui/atlas')
+  for(const scale of [.12,.6,1,5]) {
+    const view={x:-2060,z:170,scale,bearing:0}
+    for(const [w,h] of [[320,480],[910,270],[1050,810]]) {
+      const p={x:view.x-43.5,z:view.z+17.5}
+      const q=screenPoint(p,view,w,h), result=mapPoint(q.x,q.y,view,w,h)
+      assert.ok(Math.hypot(result.x-p.x,result.z-p.z)<1e-8)
+    }
+  }
+  assert.equal(distanceLabel(142),'142 m')
+  assert.equal(distanceLabel(1437),'1.44 km')
+})
+
+test('packed worker meshes preserve UVs, shading and topology with a single transferable per array', async () => {
+  const { tileBuffers } = await load('map/tileMemory')
+  function tile(compact) {
+    const builder = new TileBuilder(256,undefined,false,compact)
+    builder.building([[{x:13,z:65},{x:58,z:57},{x:66,z:81},{x:21,z:89}]],52)
+    builder.road([{x:11,z:118},{x:240,z:139}],{class:'primary',width:9.3,lanes:3})
+    builder.area('park',[[{x:11,z:153},{x:140,z:153},{x:111,z:212}]])
+    return builder.finish({z:15,x:2,y:3},'live')
+  }
+  const a=tile(false), b=tile(true)
+  const count=data=>tileBuffers(data).reduce((total,x)=>total+x.byteLength,0)
+  assert.ok(count(b)<count(a)*.78)
+  for (const [key,batch] of Object.entries(b.meshes)) {
+    const raw=a.meshes[key]
+    assert.deepEqual(batch.positions,raw.positions)
+    assert.deepEqual(batch.uvs,raw.uvs)
+    assert.deepEqual(batch.indices,raw.indices)
+    assert.deepEqual(batch.roadInfo,raw.roadInfo)
+    assert.ok(batch.normals instanceof Int8Array)
+    assert.ok(batch.colors instanceof Uint8Array)
+    assert.ok(batch.normals.every((n,i)=>Math.abs(n/127-raw.normals[i])<.004))
+    assert.ok(batch.colors.every((c,i)=>Math.abs(c/255-raw.colors[i])<.002))
+  }
+  const buffers=tileBuffers(b)
+  assert.equal(buffers.length,new Set(buffers).size)
+  const received=structuredClone(b,{transfer:buffers})
+  assert.equal(count(b),0)
+  assert.deepEqual(a.centerlines,received.centerlines)
+  assert.deepEqual(a.plan,received.plan)
+})
+
+test('warm CPU rim evicts old dense tiles first, never the visible window or the forecast', async () => {
+  const { limitRim } = await load('map/tileMemory')
+  const cell=(lastUse,size)=>({lastUse,data:{plan:new Int16Array(size),meshes:{},centerlines:[]}})
+  const cells=new Map([['behind',cell(12,5)],['city',cell(2,100)],['old',cell(5,4)],
+    ['ahead',cell(3,30)],['small',cell(3,2)],['new',cell(13,5)]])
+  const wanted=new Set(['city','ahead'])
+  assert.equal(limitRim(cells,wanted,24),24)
+  assert.deepEqual([...cells.keys()],['behind','city','ahead','small','new'])
+  assert.equal(limitRim(cells,wanted,0),0)
+  assert.deepEqual([...cells.keys()],['city','ahead'])
+})
+
+test('standard controller handles deadzones, analog pedals, edge commands and focus loss', async () => {
+  const { GamepadInput } = await load('vehicle/gamepad')
+  const input = new GamepadInput()
+  const pad = {connected:true,index:1,buttons:Array.from({length:16},()=>({value:0,pressed:false})),axes:[.13],mapping:''}
+  const commands=[]
+  const sample=(active=true)=>input.sample([null,pad],active,name=>commands.push(name))
+  assert.equal(sample(),undefined)
+  pad.mapping='standard'
+  assert.equal(sample().steering,0)
+  pad.buttons[7].value=.52
+  pad.axes[0]=-.6
+  assert.ok(Math.abs(sample().pedal-.5)<.01)
+  assert.ok(sample().steering<-.35 && sample().steering>-.5)
+  pad.buttons[3].pressed=pad.buttons[2].pressed=pad.buttons[0].pressed=true
+  assert.ok(sample().handbrake && sample().boost)
+  assert.deepEqual(commands,['camera'])
+  pad.buttons[9].pressed=true
+  assert.equal(sample(false),undefined)
+  assert.equal(sample().pedal,0)
+  assert.deepEqual(commands,['camera'])
+  pad.buttons[7].value=0
+  pad.buttons[9].pressed=false
+  sample()
+  pad.buttons[6].value=1
+  pad.buttons[9].pressed=true
+  assert.equal(sample().pedal,-1)
+  pad.buttons[1].pressed=true
+  sample()
+  assert.deepEqual(commands,['camera','pause','recenter'])
+  pad.connected=false
+  assert.equal(sample(),undefined)
+})
+
+test('wheel mist is bounded, follows rebases, settles and releases its point batch', async () => {
+  const { TireSpray } = await load('visuals/spray')
+  const scene=new Scene(), trail=new TireSpray(scene), p=new Vector3(2010,.35,2200)
+  const { geometry,material } = trail.points
+  const {position,variation} = geometry.attributes
+  const bytes=position.array.byteLength
+  trail.update(.03,p,0,0,0,false)
+  assert.ok(!trail.points.visible)
+  for(let i=0;i<200;i++) {
+    p.z-=1
+    trail.update(1/30,p,0,30,.7,false)
+  }
+  assert.ok(trail.points.visible)
+  assert.equal(position.array.byteLength,bytes)
+  assert.ok(position.array.every(Number.isFinite))
+  let count=0
+  for (let i=0;i<position.count;i++) if (variation.getY(i)>0) count++
+  assert.ok(count>65 && count<=position.count)
+  const old=position.array.slice()
+  trail.shift(-p.x,-p.z)
+  for(let i=0;i<position.count;i++) if(variation.getY(i)>0) {
+    assert.ok(Math.abs(old[3*i]-p.x-position.getX(i))<.0005)
+    assert.ok(Math.abs(old[3*i+2]-p.z-position.getZ(i))<.0005)
+  }
+  p.set(0,.35,0)
+  for(let i=0;i<14;i++)trail.update(.05,p,0,0,1,true)
+  assert.ok(!trail.points.visible)
+  const released=[]
+  for (const item of [geometry,material]) item.addEventListener('dispose',()=>released.push(item))
+  trail.dispose()
+  assert.equal(released.length,2)
+  assert.equal(scene.children.length,0)
+})
+
+test('glass reflections use the closest real walls across azimuth wrap, rebase and detach', async () => {
+  const { CityStrip } = await load('visuals/cityStrip')
+  const strip = new CityStrip()
+  const root=new Group()
+  const plan=Int16Array.of(4,50,80,-80,96,-80,96,80,80,80, // east wall at 10 m
+    4,16,48,-40,53,-40,53,40,48,40, // nearer at 6 m
+    4,24,-160,-80,-144,-80,-144,80,-160,80, // west at 18 m
+    4,-1,-80,24,80,24,80,56,-80,56) // water
+  const cells=[{root,data:{plan}}]
+  const position=new Vector3()
+  strip.update(true,position,5,cells)
+  const image=strip.texture.image
+  const data=image.data, width=image.width
+  assert.equal(data[0],6)
+  assert.equal(data[1],16)
+  assert.ok(Math.abs(data[4*(width-1)]-6)<.01)
+  assert.equal(data[width*2],18)
+  assert.equal(data[width],0)
+  const before=strip.texture.version
+  position.x=.4
+  strip.update(true,position,5,cells)
+  assert.equal(strip.texture.version,before)
+  root.position.set(-2010,0,22)
+  position.copy(root.position)
+  strip.update(true,position,5,cells)
+  assert.equal(data[0],6)
+  strip.update(true,position,6,[])
+  assert.ok(data.every(n=>n===0))
+  strip.update(false,position,7,cells)
+  assert.ok(data.every(n=>n===0))
+  strip.update(true,position,7,cells)
+  assert.equal(data[1],16)
+  let released=false
+  strip.texture.addEventListener('dispose',()=>released=true)
+  strip.dispose()
+  assert.ok(released)
+})
+
+test('AI signals match orientation and deck, release on green and rebuild on a tile shift', async () => {
+  const { Crossings }=await load('map/crossings')
+  const roads = new Crossings(), root = new Group()
+  root.position.set(100,0,-120)
+  root.scale.set(1.01,1,1.01)
+  const cells=[{root,data:{furniture:{crossings:Float32Array.of(
+    10,-6,0,.35, // eastbound, positive local Z is the street
+    6,10,-Math.PI/2,.35, // southbound
+  )}}}]
+  const east=()=>roads.stop(root.position.x,root.position.z,1,0,.35,12,8)
+  const south=()=>roads.stop(root.position.x,root.position.z,0,1,.35,12,8)
+  roads.advance(0,cells)
+  assert.equal(east(),Infinity)
+  assert.ok(Math.abs(south()-6.23)<.001)
+  assert.equal(roads.stop(100,-120,0,1,.40,12,8),Infinity)
+  assert.equal(roads.stop(100,-120,0,-1,.35,12,8),Infinity)
+  assert.equal(roads.stop(115,-120,0,1,.35,12,8),Infinity)
+  for(let i=0;i<122;i++) roads.advance(.1,cells)
+  assert.ok(Number.isFinite(east()))
+  assert.equal(roads.stop(104,-120,1,0,.35,12,10),Infinity) // too close to stop on amber
+  for(let i=0;i<45;i++) roads.advance(.1,cells)
+  assert.equal(south(),Infinity)
+  assert.ok(Math.abs(east()-6.23)<.001)
+  roads.invalidate()
+  root.position.x-=2050
+  roads.advance(0,cells)
+  assert.ok(Math.abs(east()-6.23)<.001)
+  roads.invalidate()
+  roads.advance(0,[])
+  assert.equal(east(),Infinity)
+})
+
+test('shared pedestrian draw includes umbrella panels only while raining', async () => {
+  const { pedestrians }=await load('visuals/pedestrians')
+  const people=pedestrians()
+  const dry=people.geometry.drawRange.count
+  assert.ok(dry>0 && dry<people.geometry.attributes.position.count)
+  people.setRain(true)
+  assert.equal(people.geometry.drawRange.count,Infinity)
+  assert.ok(people.geometry.attributes.joint.array.slice(dry).every(id=>id===8))
+  people.setRain(false)
+  assert.equal(people.geometry.drawRange.count,dry)
+  people.geometry.dispose()
+  people.material.dispose()
+})

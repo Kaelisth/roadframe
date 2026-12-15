@@ -1,7 +1,11 @@
 import {
-  Color, type ColorRepresentation, MeshLambertMaterial, MeshStandardMaterial, Vector3,
+  Color, type ColorRepresentation, Matrix4, type Texture, MeshLambertMaterial, MeshStandardMaterial, Vector3,
 } from 'three'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
+import type { GroundLight } from './groundLight'
+import { makeShopfronts, type Streetscape } from './shopfronts'
+import type { Sightline } from './sightline'
+import { finishFacades } from './facades'
 import { asphaltMaps } from './asphalt'
 import type { Quality } from './quality'
 import { GROUND_COLOR } from '../core/palette'
@@ -46,20 +50,24 @@ float rfDepression(vec2 p) {
   float shore = rfPavingNoise(p+3.6, 8192.0);
   return low*.65 + middle*.26 + shore*.09;
 }
+// A new impact has zero radius and a dissipating pair of ripples. Keep
+// the outer ring inside its cell, then overlap a second, offset lattice.
+vec2 rfRipple(vec2 p, float seconds) {
+  vec2 cell = mod(floor(p),8192.);
+  float seed = rfPavingHash(cell);
+  float tick = seconds + seed;
+  float age = fract(tick);
+  float beat = mod(floor(tick),64.);
+  vec2 centre = vec2(rfPavingHash(cell+beat),rfPavingHash(cell+42.+beat));
+  vec2 v = fract(p)-mix(vec2(.31),vec2(.69),centre);
+  float r = length(v);
+  float wave = r-.23*age-.018;
+  float fade = smoothstep(0.,.09,age)*(1.-smoothstep(.45,1.,age));
+  float ring = exp2(-wave*wave*1370.);
+  float inner = exp2(-(wave+.055)*(wave+.055)*1510.);
+  return v/max(.026,r)*(ring-.72*inner)*fade;
+}
 #endif
-`
-
-const facadeVarying = 'varying vec2 vFacadeUV; varying vec2 vFacadeSurface;'
-const facadeFunctions = `
-float rfHash(vec2 p) {
-  vec3 v = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
-  v += dot(v, v.yzx + 33.33);
-  return fract((v.x + v.y) * v.z);
-}
-// Analytic antialiasing keeps thin window frames quiet as the camera moves.
-float rfBand(float p, float lo, float hi, float aa) {
-  return smoothstep(lo-aa, lo+aa, p) * (1.0-smoothstep(hi-aa, hi+aa, p));
-}
 `
 
 export class TileMaterials {
@@ -67,16 +75,24 @@ export class TileMaterials {
   readonly roads: MeshStandardMaterial
   readonly surfaces = new MeshLambertMaterial({ vertexColors: true })
   private readonly night = { value: 1 }
+  private region: Streetscape = 'jp'
+  private readonly storefronts = { value: makeShopfronts(this.region) }
+  private readonly cityStyle = { value: 0 }
   private readonly wetness = { value: 0 }
+  private readonly rainPhase = { value: -1 }
   private readonly ground = { value: new Color(0x425675) }
   private readonly sourceGround = { value: new Color(GROUND_COLOR) }
+  private fast = false
   private readonly maps: ReturnType<typeof asphaltMaps>
   private readonly roadChart = { value: new Vector3(0, 0, 1) }
+  private readonly reflection = { value: null as Texture | null }
+  private readonly projection = { value: new Matrix4() }
+  private readonly hasMirror = { value: false }
   private readonly tailLeft = { value: new Vector3() }
   private readonly tailRight = { value: new Vector3() }
   private readonly tailStrength = { value: 0 }
 
-  constructor(maxAnisotropy: number) {
+  constructor(maxAnisotropy: number, light?: GroundLight, sightline?: Sightline) {
     this.maps = asphaltMaps(maxAnisotropy)
     this.roads = new MeshStandardMaterial({ vertexColors: true, map: this.maps.color, normalMap: this.maps.normal })
     this.buildings.name = 'City facades'
@@ -86,76 +102,25 @@ export class TileMaterials {
     this.setWetness(0)
 
     const building = this.buildings
+    building.customProgramCacheKey = () => this.fast ? 'facade-fast' : 'facade-high'
     building.onBeforeCompile = shader => {
+      if (this.fast) shader.fragmentShader = '#define RF_FAST 1\n' + shader.fragmentShader
       shader.uniforms.uNightFactor = this.night
       shader.uniforms.uGroundTint = this.ground
       shader.uniforms.uSourceGround = this.sourceGround
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\n' + facadeVarying)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vFacadeUV = uv;
-          vFacadeSurface = vec2(normal.y, position.y);`)
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>
-          ${facadeVarying}
-          uniform float uNightFactor;
-          uniform vec3 uGroundTint;
-          uniform vec3 uSourceGround;
-          ${facadeFunctions}`)
-        .replace('#include <color_fragment>', `#include <color_fragment>
-          float pane = 0.0;
-          vec3 interior = vec3(0.0);
-          if (vFacadeUV.y < 0.) {
-            // Folded copings, plant enclosures and antenna panels have a solid finish.
-            diffuseColor.rgb *= vec3(.72,.77,.81);
-          } else if (abs(vFacadeSurface.x) < 0.5) {
-            vec2 grid = vFacadeUV / vec2(2.8, 3.4);
-            vec2 room = floor(grid), coord = fract(grid);
-            vec2 aa = clamp(fwidth(grid)*0.72, vec2(.008), vec2(.22));
-            // Ratios cancel the baked vertical AO. A whole building therefore keeps
-            // the same glazing system across heights, orientations and tile cuts.
-            vec2 finish = floor(180.0 * vColor.rb / max(vColor.g, 0.001) + 0.5);
-            float wing = rfHash(finish);
-            float ribbon = step(.33, wing) * (1.0-step(.63, wing));
-            float punched = step(.63, wing);
-            float frame = .095 - .058 * ribbon + .12 * punched;
-            float bottom = .20 + .17 * ribbon + .04 * punched;
-            float top = .79 - .10 * ribbon;
-            float lobby = (1.0 - step(1.0, grid.y)) * step(.30,wing);
-            bottom = mix(bottom, .07, lobby);
-            pane = rfBand(coord.x, frame, 1.0-frame, aa.x) * rfBand(coord.y, bottom, top, aa.y);
-            float cornice = rfBand(coord.y, .90, .98, aa.y);
-            float light = rfHash(room + 15.3);
-            float suite = rfHash(vec2(floor(room.x/(2.0+2.0*ribbon)),room.y));
-            float occupied = smoothstep(.69, .76, suite) * smoothstep(.06, .34, light);
-            float floorTone = rfHash(vec2(floor(room.x/10.0),room.y));
-            float power = occupied * (.34 + .9 * floorTone) + .19 * step(.82,light);
-            power = max(power, lobby*(.27 + .32*floorTone));
-            float mullionShade = 1.0 - .43*rfBand(coord.x, .47, .52, aa.x);
-            float shade = mix(.49,1.0,smoothstep(bottom,top,coord.y)) * mullionShade;
-            float warm = smoothstep(.17, .58, rfHash(vec2(floor(room.x/7.0),floor(room.y/2.0))+4.2));
-            vec3 lamp = mix(vec3(.94,1.85,2.48),vec3(3.1,1.58,.63),warm);
-            interior = lamp * (power * shade);
-            vec3 cladding = mix(vec3(.22,.28,.35), vec3(.52,.46,.39), wing);
-            cladding *= mix(1.0, .82, uNightFactor);
-            vec3 glass = mix(vec3(.032,.061,.092),vec3(.075,.148,.185),suite);
-            diffuseColor.rgb *= mix(cladding * (1.0 + .30 * cornice), glass, pane);
-          } else if (vFacadeSurface.y < 0.0) {
-            // The baked AO skirt carries a prelit base tint from the worker.
-            diffuseColor.rgb *= uGroundTint / uSourceGround;
-          } else {
-            // A continuous height tint avoids precision noise on flat roofs.
-            float roofTone = .5 + .5 * sin(vFacadeSurface.y * .69);
-            diffuseColor.rgb *= mix(vec3(.16,.20,.25),vec3(.29,.32,.36),roofTone)
-              * mix(1.0,.68,uNightFactor);
-          }`)
-        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = mix(roughnessFactor, .32, pane);`)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          totalEmissiveRadiance += interior * pane * mix(.012,1.0,uNightFactor);`)
+      shader.uniforms.uStorefronts = this.storefronts
+      shader.uniforms.uCityStyle = this.cityStyle
+      finishFacades(shader)
+      sightline?.apply(shader, true)
     }
 
     this.roads.onBeforeCompile = shader => {
       shader.uniforms.uWetness = this.wetness
+      shader.uniforms.uRainPhase = this.rainPhase
+      shader.uniforms.uCityStyle = this.cityStyle
+      shader.uniforms.uCityMirror = this.reflection
+      shader.uniforms.uCityProjection = this.projection
+      shader.uniforms.uHasMirror = this.hasMirror
       shader.uniforms.uRoadChart = this.roadChart
       shader.uniforms.uNightFactor = this.night
       shader.uniforms.uTailLeft = this.tailLeft
@@ -173,10 +138,13 @@ export class TileMaterials {
           #endif`)
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform float uWetness;
+          uniform float uWetness, uCityStyle;
           #ifdef USE_NORMALMAP
+            uniform sampler2D uCityMirror;
+            uniform mat4 uCityProjection;
+            uniform bool uHasMirror;
             uniform vec3 uRoadChart, uTailLeft, uTailRight;
-            uniform float uTailStrength, uNightFactor;
+            uniform float uTailStrength, uNightFactor, uRainPhase;
           #endif
           ${roadVaryings}
           ${basinNoise}`)
@@ -186,7 +154,23 @@ export class TileMaterials {
           float wheelWear = 0.0;
           float edgeAO = 0.0;
           float water = 0.0;
+          vec2 ripple = vec2(0.);
           float outside = max(-vRoad.x, vRoad.x-vRoad.y);
+          float metalDetail = 0.;
+          float edgeSoft = max(.006, fwidth(vRoad.x)*.6);
+          float alongSoft = max(.007, fwidth(vRoadDistance)*.62);
+          vec3 aggregate = texture2D(map, vMapUv).rgb;
+          if (vRoad.w > .5 && vRoad.w < 1.5) {
+            // Thermoplastic road paint wears through to the dark binder.
+            float chalk = smoothstep(.23,.46,aggregate.g + .042*sin(vRoadDistance*18.2));
+            diffuseColor.rgb *= .53+.36*chalk;
+          }
+          if (vRoad.w > 1.5 && vRoad.w < 2.5 && outside <= .31) {
+            float cut = abs(fract(vRoadDistance/1.04+.5)-.5);
+            float joint = 1.-smoothstep(.003,.017+alongSoft,cut);
+            diffuseColor.rgb *= (.34 + .48*aggregate.g) *
+              (1.-.57*joint*(1.-smoothstep(.04,.32,alongSoft)));
+          }
           if (vRoad.w > 1.5 && vRoad.w < 2.5 && outside > .31) {
             // Running bond pavers. Metric UVs keep the stagger continuous
             // around bends and through a child tile clip on both quality paths.
@@ -198,11 +182,19 @@ export class TileMaterials {
             float fade = 1.-smoothstep(.12,.75,max(aa.x,aa.y));
             vec2 slab = mod(floor(paving),256.);
             float variant = fract(dot(slab,vec2(.217,.139))+dot(slab,slab)*.0137);
-            diffuseColor.rgb *= mix(.91,(.89+.11*variant)*mix(.55,1.,seam.x*seam.y),fade);
+            diffuseColor.rgb *= mix(.84,(.72+.23*variant)*mix(.29,1.,seam.x*seam.y),fade);
+            diffuseColor.rgb *= vec3(.64,.60,.56)*(.64+.81*aggregate.g);
+            // Ribbed tactile guide strips on Japanese pavements.
+            if (uCityStyle == 0. && vRoad.z >= 2.) {
+              float warning = 1.-smoothstep(.155-edgeSoft,.155+edgeSoft,abs(outside-1.28));
+              float rib = abs(fract((outside-1.28)*13.)-.5);
+              float stripe = 1.-smoothstep(.11,.23+edgeSoft*11.,rib);
+              vec3 ochre = vec3(.434,.281,.068) * (1.-stripe*.26*fade);
+              diffuseColor.rgb = mix(diffuseColor.rgb,ochre*(.58+aggregate.g),warning);
+            }
           }
           if (asphalt) {
-            vec3 aggregate = texture2D(map, vMapUv).rgb;
-            diffuseColor.rgb *= aggregate;
+            diffuseColor.rgb *= aggregate * (.6+aggregate.g);
             grain = clamp((aggregate.g - .20) * 3.0, 0.0, 1.0);
             float width = max(vRoad.y, 1.0);
             float lane = width / max(vRoad.z, 1.0);
@@ -215,12 +207,47 @@ export class TileMaterials {
             #ifdef USE_NORMALMAP
               if (uWetness > 0.0) {
                 float depth = rfDepression(vRoadWorld.xz * uRoadChart.z + uRoadChart.xy) + .04*wheelWear + .045*edgeAO;
-                float level = 1.04 - .58*uWetness;
+                float level = 1.075 - .558*uWetness;
                 float bank = .032 + min(.10, fwidth(depth));
                 water = smoothstep(level-bank,level+bank,depth) * smoothstep(.04,.45,uWetness);
+                if (uRainPhase >= 0. && water > .05) {
+                  float proximity = 1.-smoothstep(9.,24.,length(cameraPosition-vRoadWorld));
+                  if (proximity > 0.) {
+                    vec2 p = vRoadWorld.xz*uRoadChart.z + uRoadChart.xy;
+                    vec2 waves = rfRipple(p,uRainPhase) + .67*rfRipple(2.*p+.37,uRainPhase+3.7);
+                    ripple = waves * (water * proximity);
+                  }
+                }
               }
             #endif
-            diffuseColor.rgb *= (1.0-.115*wheelWear) * (1.0-.30*edgeAO);
+            diffuseColor.rgb *= (1.0-.21*wheelWear) * (1.0-.41*edgeAO);
+            #ifdef USE_NORMALMAP
+              // Recessed grate slots, maintenance covers and a narrow concrete gutter.
+              if (fromEdge < .39) {
+                float g = 1.-smoothstep(.18-edgeSoft,.19+edgeSoft,fromEdge);
+                diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.117,.115,.11)*(.54+aggregate.g),g);
+                float drain = abs(mod(vRoadDistance + (vRoad.x<lane ? 6. : 0.),19.)-9.5);
+                if (drain < .53 && fromEdge < .24) {
+                  float ribs = abs(fract(vRoadDistance*13.2)-.5);
+                  float slot = (1.-smoothstep(.18,.32,ribs))*step(.035,fromEdge)*step(fromEdge,.155);
+                  float shade = 1.-smoothstep(.06,.22,alongSoft);
+                  float mask = (1.-smoothstep(.41,.41+alongSoft,drain))*g*shade;
+                  diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.097,.092,.092)*(1.-slot*.92),mask);
+                  metalDetail = mask;
+                }
+              }
+              vec2 cap = vec2(vRoad.x-lane*.53, mod(vRoadDistance+11.2,28.)-14.);
+              float d = length(cap);
+              if (d < .45) {
+                float aa = min(.12,edgeSoft+alongSoft);
+                float mask = (1.-smoothstep(.32-aa,.335+aa,d))*(1.-smoothstep(.075,.12,aa));
+                float circle = 1.-smoothstep(.006,.018+aa,abs(d-.282));
+                vec2 dimple = fract(vec2(cap.x+cap.y,cap.x-cap.y)*22.)-.5;
+                float pattern = smoothstep(.18,.36,length(dimple))*(1.-smoothstep(.22,.265,d));
+                diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.065,.059,.046)*(.58+.4*pattern+.88*circle),mask);
+                metalDetail = mask;
+              }
+            #endif
             // Wet binder darkens under a continuous film, polished tracks and
             // pooled water retain less diffuse response than the exposed chips.
             diffuseColor.rgb *= mix(1.0, .73, uWetness) * mix(1.0,.51,water);
@@ -229,18 +256,21 @@ export class TileMaterials {
           if (asphalt) {
             float film = smoothstep(0.0,.76,uWetness);
             float exposed = roughnessFactor + (grain-.5)*mix(.09,.082,film);
-            roughnessFactor = mix(exposed - .037*wheelWear, .06, water);
+            roughnessFactor = mix(mix(exposed - .049*wheelWear, .065, water),.39,metalDetail);
           } else if (vRoad.w > 2.5) roughnessFactor = .31 - .08*uWetness;
           else if (vRoad.w > 1.5) roughnessFactor = .79 - .11*uWetness;
           else roughnessFactor = .73 - .31*uWetness;`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-          metalnessFactor = vRoad.w > 2.5 ? .76 : .018;`)
+          metalnessFactor = vRoad.w > 2.5 ? .76 : .018 + .53*metalDetail;`)
         .replace('#include <normal_fragment_maps>', `
           #ifdef USE_NORMALMAP_TANGENTSPACE
             if (asphalt) {
               vec3 detail = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
               detail.xy *= normalScale * (1.0-.23*uWetness) * (1.0-.23*wheelWear) * (1.0-.988*water);
               normal = normalize(tbn * detail);
+              if (uRainPhase >= 0.) {
+                normal = normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*.021);
+              }
             }
           #endif`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>
@@ -256,6 +286,33 @@ export class TileMaterials {
           #endif`)
         .replace('#include <opaque_fragment>', `
           #ifdef USE_NORMALMAP
+            if (uHasMirror && vRoad.w < 1.5) {
+              // Reproject the reflected scene onto the lane. Flecks of aggregate
+              // broaden its footprint. Water pools retain a much tighter image.
+              vec4 clip = uCityProjection * vec4(vRoadWorld,1.);
+              vec2 uv = .5 + .5*clip.xy/max(.025,clip.w);
+              vec2 margin = min(uv,1.-uv);
+              float fade = smoothstep(.005,.065,min(margin.x,margin.y));
+              vec3 eye = cameraPosition-vRoadWorld;
+              float grazing = 1.-max(0.,normalize(eye).y);
+              float facing = .069 + .59*pow(grazing, 3.8);
+              vec2 bump = texture2D(normalMap,vNormalMapUv*.43).xy-.5;
+              vec2 noiseUV = vRoadWorld.xz*uRoadChart.z + uRoadChart.xy;
+              float swell = rfPavingNoise(noiseUV * 2.,16384.)-.5;
+              vec2 blur = vec2(.029,.139)*mix(1.24,.18,water);
+              uv += blur*(bump+.09*swell)+vec2(.006,.016)*ripple;
+              vec3 reflected = texture2D(uCityMirror,uv).rgb*.40;
+              vec2 cone = blur*vec2(.16,.18);
+              reflected += texture2D(uCityMirror,uv+cone).rgb*.23;
+              reflected += texture2D(uCityMirror,uv-cone).rgb*.23;
+              reflected += texture2D(uCityMirror,uv+vec2(-cone.x,cone.y*2.2)).rgb*.14;
+              float wetArea = mix(.22+.12*wheelWear,.862,water)*(1.-.76*metalDetail);
+              float power = uWetness * wetArea * facing * fade * (asphalt ? 1. : .48);
+              // The projected image replaces the distant environment on the
+              // wet film, while direct headlight and solar specular remain.
+              outgoingLight -= min(outgoingLight,reflectedLight.indirectSpecular)*fade*wetArea;
+              outgoingLight = mix(outgoingLight,reflected, min(.75,power*1.33));
+            }
             vec3 centre = .5 * (uTailLeft + uTailRight);
             vec3 offset = centre-vRoadWorld;
             if (asphalt && uWetness > .01 && uTailStrength > .0 &&
@@ -270,12 +327,33 @@ export class TileMaterials {
               vec2 gap = sampleXZ-mix(uTailLeft.xz,uTailRight.xz,along);
               float blur = .055 + t * mix(.23,.052,water);
               float reflection = exp2(-dot(gap,gap)/(blur*blur)) * (1.-smoothstep(3.,8.,t));
-              float energy = mix(.12,.95,water) * uWetness * uTailStrength * mix(.30,1.,uNightFactor);
-              outgoingLight += vec3(3.6,.060,.017) * reflection * energy;
+              float energy = mix(.11,.72,water) * uWetness * uTailStrength * mix(.30,1.,uNightFactor);
+              // The reflector is recessed in the rear fascia. From ahead and
+              // the side, retain the true body reflection but hide its red lobe.
+              vec2 rear = vec2(-bar.y,bar.x) / max(.01,length(bar));
+              vec2 eyeToBar = cameraPosition.xz - centre.xz;
+              float visible = smoothstep(-.1,.68,dot(eyeToBar,rear)/max(.01,length(eyeToBar)));
+              outgoingLight += vec3(3.6,.060,.017) * reflection * energy * visible;
             }
           #endif
           #include <opaque_fragment>`)
+      light?.apply(shader,'vRoad.w < 1.5 ? .44 : 1.')
     }
+  }
+
+  setRegion(country: string, city?: string) {
+    const next = country === 'JP' ? 'jp' : country === 'US' ? 'us' : country === 'FR' ? 'fr' : 'world'
+    this.cityStyle.value = next==='jp' ? 0 : next==='fr' ? 1 : city==='new-york' ? 3 : 2
+    if (this.region === next) return
+    this.storefronts.value?.dispose()
+    this.storefronts.value = makeShopfronts(next)
+    this.region = next
+  }
+
+  setStreetReflection(map: Texture | null, projection?: Matrix4) {
+    this.reflection.value = map
+    this.hasMirror.value = !!map
+    if (projection) this.projection.value.copy(projection)
   }
 
   setCarReflection(left: Vector3, right: Vector3, strength: number) {
@@ -296,6 +374,8 @@ export class TileMaterials {
     if (this.roads.normalMap === normal) return
     // Three caches these two program variants. Fast removes the whole noise
     // block, tangent frame and normal fetch at compile time.
+    this.fast = quality === 'fast'
+    this.buildings.needsUpdate = true
     this.roads.normalMap = normal
     this.roads.needsUpdate = true
   }
@@ -311,6 +391,11 @@ export class TileMaterials {
     if (ground !== undefined) this.ground.value.set(ground)
   }
 
+  advanceRain(dt: number, raining: boolean) {
+    this.rainPhase.value = raining ?
+      (Math.max(0,this.rainPhase.value) + Math.min(.1,Math.max(0,dt))*1.55) % 64 : -1
+  }
+
   setWetness(value: number) {
     const wet = clamp01(value)
     this.wetness.value = wet
@@ -319,6 +404,7 @@ export class TileMaterials {
   }
 
   dispose() {
+    this.storefronts.value?.dispose()
     this.maps.color.dispose()
     this.maps.normal.dispose()
     this.buildings.dispose()

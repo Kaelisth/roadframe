@@ -1,0 +1,123 @@
+import { DESTINATIONS } from '../core/cities'
+
+export type Language = 'en' | 'zh'
+const preference = 'roadframe.ui.language'
+
+const zh: Record<string, string> = {
+  Tokyo: '东京', Shibuya: '涩谷', Japan: '日本', 'San Francisco': '旧金山', 'Financial District': '金融区',
+  'New York': '纽约', Manhattan: '曼哈顿', 'United States': '美国', Paris: '巴黎', 'Arc de Triomphe': '凯旋门',
+  France: '法国', 'Custom location': '自定义地点', Coordinates: '坐标', 'Change destination': '更改目的地',
+  'Time of day': '时段', night: '深夜', dusk: '黄昏', day: '白天', 'Wet road': '湿路',
+  Gamepad:'标准手柄', 'Left stick':'左摇杆',
+  'Drive controls': '驾驶控制', 'Switch camera (C)': '切换视角 (C)', 'Unmute sound (M)': '开启声音 (M)',
+  'Mute sound (M)': '静音 (M)', 'Pause simulation': '暂停驾驶', 'Resume simulation': '继续驾驶', Resume: '继续',
+  'Display and help': '显示与帮助', 'Show telemetry (H)': '显示遥测 (H)', 'Hide telemetry (H)': '隐藏遥测 (H)',
+  'Driving controls (?)': '操作指南 (?)', 'Hide HUD (P)': '隐藏界面 (P)', 'Enter fullscreen': '进入全屏',
+  'Exit fullscreen': '退出全屏', 'Local map': '小地图', 'Instrument cluster': '仪表盘', Gear: '挡位',
+  'Roads near your car, facing the direction of travel': '前进方向朝上的周边路线图',
+  'Keyboard controls': '键盘操作', Drive: '驾驶', Boost: '加速', Drift: '漂移',
+  'Touch driving controls': '触屏操作', 'Steer left': '左转', 'Steer right': '右转',
+  'Brake or reverse': '刹车或倒车', Accelerate: '油门', 'High speed': '高速模式', Handbrake: '手刹',
+  'Photorealistic imagery attribution': '实景影像署名', '3D imagery': '三维影像',
+  'Drive settings': '驾驶设置', 'Close drive settings': '关闭驾驶设置', Destination: '目的地',
+  'Custom coordinates': '自定义坐标', 'Go to destination': '前往目的地', Go: '前往', Latitude: '纬度', Longitude: '经度',
+  'Drive on': '通行方向', 'Right side': '靠右行驶', 'Left side': '靠左行驶',
+  'Paint finish': '车漆', ember: '熔岩橙', alpine: '冰川白', riviera: '湖湾青', garnet: '石榴红', graphite: '石墨灰',
+  Camera: '视角', Chase: '跟车', Cockpit: '驾驶舱', 'Tilt-shift': '移轴', Weather: '天气',
+  'Sync current weather at your location': '同步车辆所在位置的天气', 'Live weather': '同步当地天气',
+  'Syncing…': '同步中…', Synced: '已同步', Clear: '晴朗', Rain: '雨天', Fog: '雾天',
+  'Master sound': '主音量', 'Unmute sound': '开启声音', 'Mute sound': '静音', Muted: '已静音', 'Sound on': '已开启',
+  'Local FM': '当地电台', 'Off air': '已关闭', 'Tuning…': '调频中…', 'Radio unavailable': '电台暂不可用',
+  'Turn on Local FM': '开启当地电台', 'Turn off Local FM': '关闭当地电台', 'Next station': '切换电台',
+  'Visuals & 3D Tiles': '画面与三维瓦片', Quality: '画质', High: '精致', Fast: '流畅',
+  'Cinematic Post': '电影感后处理', 'High only': '仅精致模式', On: '开', Off: '关', Loading: '加载中',
+  'Real 3D Buildings': '实景 3D 建筑', 'Google Maps API key': 'Google Maps API 密钥', Apply: '应用',
+  'Clear key': '清除', 'Uses your Google Maps quota. Key stays in this tab.': '会使用你的 Google Maps 配额。密钥仅保留在本标签页内存中。',
+  'Loading local 3D imagery…': '正在加载本地三维影像…', 'Google imagery active · OSM roads': '已开启 Google 影像与 OSM 道路',
+  '3D Tiles unavailable — using procedural city': '实景暂不可用，已恢复程序化城市',
+  'Data providers': '数据来源', 'Weather by Open-Meteo': '天气由 Open-Meteo 提供',
+  Telemetry: '遥测', 'Draw calls': '绘制调用', Triangles: '三角面', Geometries: '几何体', 'Tile stream': '瓦片流',
+  'Loaded tiles / active window': '已加载瓦片 / 当前窗口', 'Road constraint': '道路约束', 'Current road': '当前道路',
+  Searching: '查找中', 'No nearby road': '附近没有道路', Layer: '层级', Structure: '结构', 'Edge slide': '贴边滑行',
+  'Toggle centerlines and corridor limits (B)': '显示或隐藏道路中心线及边界 (B)', 'Road boundaries': '道路边界',
+  'Recenter on road (R)': '回正到道路 (R)', 'Data source': '数据源', Connecting: '连接中', 'Map source': '地图来源',
+  Auto: '自动', Mock: '模拟', 'OSM Live': 'OSM 实景路网', 'Mock Fallback': '模拟路网',
+  'Try OpenFreeMap with automatic fallback': '使用 OpenFreeMap，失败后自动切换', 'Use deterministic offline tiles': '使用本地模拟瓦片',
+  motorway: '高速公路', trunk: '快速路', primary: '主干道', secondary: '次干道', tertiary: '支路', minor: '街道',
+  service: '服务道路', Surface: '地面', bridge: '桥梁', tunnel: '隧道', ford: '涉水段', Active: '滑行中', Inactive: '未触发',
+  'Against one-way traffic': '单行路逆向行驶', 'One-way traffic': '单向通行',
+  'Driving controls': '操作指南', 'Close controls': '关闭指南', 'Accelerate / reverse': '油门 / 刹车与倒车',
+  'Steer left / right': '左转 / 右转', or: '或', 'Handbrake / drift': '手刹 / 漂移', 'Recenter on road': '回到道路中心',
+  'Cycle camera': '切换视角', 'Orbit while parked': '停车时环视', 'Drag the scene': '拖动画面',
+  'Mute / unmute': '静音 / 开启声音', 'Toggle telemetry': '显示遥测', 'Cycle lighting': '切换时段',
+  'Hide / show HUD': '隐藏 / 显示界面', 'Pause / resume': '暂停 / 继续', 'Return to departure point': '回到出发点',
+  'Returned to departure point': '已回到出发点', 'Fullscreen is unavailable in this view': '当前窗口暂不支持全屏',
+  'No roads here. Try another location or switch to Mock.': '附近没有公共道路。请更换目的地或切换到模拟路网。',
+  'City map': '城市地图', 'City map (G)': '城市地图 (G)', 'Close map': '关闭地图', 'Zoom in': '放大', 'Zoom out': '缩小',
+  'Center on car': '回到车辆', 'Tap a street to pin it': '点选一条街道做标记', 'Drag to pan': '拖动平移地图',
+  'Straight-line distance': '直线距离', 'Remove waypoint': '清除标记', 'Waypoint': '目的地标记', 'Landmark':'城市地标',
+  'North-up map. Tap a street to set a waypoint.': '上北下南。点按道路设置标记。', 'Map mode': '地图驾驶模式', 'Map mode · WebGL 2 unavailable':'地图模式 · 未检测到 WebGL 2',
+  'Shibuya 109':'涩谷 109', 'Empire State Building':'帝国大厦', 'Transamerica Pyramid':'泛美金字塔',
+  'Three-dimensional city driving view': '三维城市驾驶画面',
+}
+for (const { city, district } of DESTINATIONS) zh[`${city} · ${district}`] = `${zh[city]} · ${zh[district]}`
+for (const time of ['night', 'dusk', 'day']) {
+  zh[`${time} lighting`] = zh[time]
+  zh[`${time} lighting (T)`] = `${zh[time]} (T)`
+}
+
+export function initialLanguage(locale: string, saved?: string | null): Language {
+  return saved === 'zh' || saved === 'en' ? saved : /^zh(?:-|$)/i.test(locale) ? 'zh' : 'en'
+}
+
+export function readLanguage() {
+  let saved: string | null = null
+  try { saved = sessionStorage.getItem(preference) } catch { /* Sandboxed previews may not allow storage. */ }
+  return initialLanguage(navigator.language, saved)
+}
+
+export function translate(language: Language, text: string) {
+  if (language !== 'zh') return text === 'Clear key' ? 'Clear' : text
+  return zh[text] ?? zh[text.toLowerCase()] ?? text
+}
+
+/** Bind only text that was part of our original template. Never inspect typed
+ * values, selected stations or provider credits when switching languages. */
+export function bindLanguage(root: HTMLElement, signal: AbortSignal, onChange: () => void) {
+  let language = readLanguage()
+  const t = (text: string) => translate(language, text)
+  const toggle = root.querySelector<HTMLButtonElement>('[data-action=language]')!
+  const apply: (() => void)[] = []
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement?.closest('[data-field], [data-mute-text], .rf-setting-switch')) continue
+    const original = node.textContent ?? ''
+    const key = original.trim()
+    if (!key || translate('zh', key) === key) continue
+    const text = node
+    apply.push(() => { text.textContent = original.replace(key, t(key)) })
+  }
+  for (const element of root.querySelectorAll('[aria-label], [title]')) {
+    for (const attr of ['title', 'aria-label']) {
+      const key = element.getAttribute(attr)
+      if (key && translate('zh', key) !== key) apply.push(() => element.setAttribute(attr, t(key)))
+    }
+  }
+
+  function refresh() {
+    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en'
+    document.title = language === 'zh' ? 'Roadframe · 城市驾驶模拟器' : 'Roadframe · City Driving Simulator'
+    document.getElementById('world')?.setAttribute('aria-label', t('Three-dimensional city driving view'))
+    for (const update of apply) update()
+    toggle.textContent = language === 'zh' ? 'English' : '中文'
+    toggle.lang = language === 'zh' ? 'en' : 'zh-CN'
+  }
+  toggle.addEventListener('click', () => {
+    language = language === 'zh' ? 'en' : 'zh'
+    try { sessionStorage.setItem(preference, language) } catch { /* Switching still works in memory. */ }
+    refresh()
+    onChange()
+  }, { signal })
+  refresh()
+  return { t, get chinese() { return language === 'zh' } }
+}

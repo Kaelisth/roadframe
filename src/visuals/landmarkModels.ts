@@ -2,6 +2,7 @@ import {
   BoxGeometry, BufferGeometry, Color, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute,
   Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Shape, SphereGeometry, Vector3,
 } from 'three'
+import { finishMonument, tokyoDisplay } from './landmarkFinish'
 import type { LandmarkSite } from '../map/landmarkFootprints'
 
 type Finish = 'masonry' | 'metal' | 'light'
@@ -12,6 +13,7 @@ const tau = Math.PI * 2
  * Construction primitives are CPU-only and never reach the renderer. */
 class Model {
   private readonly batches = new Map<Finish, { p: number[]; n: number[]; c: number[]; i: number[] }>()
+  private readonly ledUV: number[] = []
   private readonly cube = new BoxGeometry(1,1,1)
   private readonly palette = new Map<number, Color>()
 
@@ -21,6 +23,7 @@ class Model {
     let rgb = this.palette.get(tint)
     if (!rgb) this.palette.set(tint, rgb = new Color(tint))
     const position = shape.getAttribute('position'), normal = shape.getAttribute('normal')
+    const uv = shape.getAttribute('printUV')
     const offset = b.p.length / 3, cos = Math.cos(yaw), sin = Math.sin(yaw)
     for (let j = 0; j < position.count; j++) {
       const u = position.getX(j)*w, v = position.getZ(j)*d
@@ -29,6 +32,7 @@ class Model {
       // Only cubes use nonuniform scale; their source normals lie on the axes.
       b.n.push(nx*cos + nz*sin, normal.getY(j), -nx*sin + nz*cos)
       b.c.push(rgb.r, rgb.g, rgb.b)
+      if (finish==='light') this.ledUV.push(uv ? uv.getX(j) : .934, uv ? uv.getY(j) : .135)
     }
     const idx = shape.index
     for (let j = 0; j < (idx?.count ?? position.count); j++) b.i.push(offset + (idx ? idx.getX(j) : j))
@@ -59,26 +63,34 @@ class Model {
     this.cube.dispose()
     const root = new Group()
     root.name = 'Landmark · ' + site.id
+    const night = { value:1 }
+    const display = site.id === 'tokyo' ? tokyoDisplay() : null
     let emit: MeshBasicMaterial | undefined
     for (const [kind, b] of this.batches) {
       const geometry = new BufferGeometry()
       geometry.setAttribute('position', new Float32BufferAttribute(b.p, 3))
       geometry.setAttribute('normal', new Float32BufferAttribute(b.n, 3))
       geometry.setAttribute('color', new Float32BufferAttribute(b.c, 3))
+      if (display && kind==='light') geometry.setAttribute('uv',new Float32BufferAttribute(this.ledUV,2))
       geometry.setIndex(b.i)
       geometry.rotateY(site.yaw).translate(site.east, 0, site.south)
       geometry.computeBoundingSphere()
-      const material = kind === 'light' ? (emit = new MeshBasicMaterial({ vertexColors: true }))
+      const material = kind === 'light' ? (emit = new MeshBasicMaterial({ vertexColors: true, map:display }))
         : new MeshStandardMaterial({ vertexColors: true, roughness: kind === 'metal' ? .35 : .78, metalness: kind === 'metal' ? .53 : .05 })
+      if (material instanceof MeshStandardMaterial) finishMonument(material,site,kind==='masonry',night)
       const mesh = new Mesh(geometry, material)
       mesh.name = site.name + ' · ' + kind
       root.add(mesh)
     }
     return {
       root,
-      lighting(factor: number) { emit?.color.setScalar(.68 + 3.5 * factor) },
+      lighting(factor: number) {
+        night.value = factor
+        emit?.color.setScalar(display ? .88 + 1.16 * factor : .68 + 3.5 * factor)
+      },
       dispose() {
         root.removeFromParent()
+        display?.dispose()
         for (const child of root.children as Mesh<BufferGeometry, MeshStandardMaterial | MeshBasicMaterial>[]) {
           child.geometry.dispose()
           child.material.dispose()
@@ -204,17 +216,26 @@ function tokyo(m: Model) {
   m.drum(x,34.2,z,10.72,10.72,1.55,40,0xdbb8b0,'metal')
   m.drum(x,37.3,z,9.75,9.75,5.8,40,0x402b3e,'metal')
   for (const y of [34.85,40.12]) m.drum(x,y,z,9.98,9.98,.34,40,salmon,'light')
-  // Three-dimensional blade lettering follows the curve and faces the crossing.
-  const segments = [[0,1.35,1.24,.28],[.64,.68,.23,1.25],[.64,-.68,.23,1.25],
-    [0,-1.35,1.24,.28],[-.64,-.68,.23,1.25],[-.64,.68,.23,1.25],[0,0,1.24,.26]]
-  const digits = [[1,2],[0,1,2,3,4,5],[0,1,2,3,5,6]]
-  for (let i=0;i<digits.length;i++) {
-    const a=.98 + (i-1)*.205
-    for (const segment of digits[i]) {
-      const [u,v,w,h] = segments[segment]
-      m.box(x+9.85*Math.sin(a)+u*Math.cos(a),37.55+v,z+9.85*Math.cos(a)-u*Math.sin(a),w,h,.22,salmon,'light',a)
+  // Continuous radius panels, split UVs at the fascia, and a narrow metal
+  // reveal. Both printed surfaces share the existing luminous batch.
+  function screen(radius: number, cy: number, height: number, start: number, arc: number, fascia: boolean) {
+    const wrap = new CylinderGeometry(radius,radius,height,48,1,true,start,arc).translate(x,cy,z)
+    const uv = wrap.getAttribute('uv')
+    for (let j=0; j<uv.count; j++) {
+      const u=uv.getX(j), v=uv.getY(j)
+      uv.setXY(j,fascia ? .014+.755*u : .006+.988*u, fascia ? .006+.249*v : .284+.708*v)
     }
+    wrap.setAttribute('printUV',uv)
+    m.add(wrap,fascia ? 0xffffff : 0xe6dfde,'light')
   }
+  screen(9.87,37.47,4.78,.12,1.54,true)
+  screen(9.87,37.47,4.78,.12+Math.PI,1.54,true)
+  screen(10.57,18.07,20.52,-.395,2.84,false)
+  for (const angle of [-.414,2.464]) {
+    m.box(x+Math.sin(angle)*10.56,18,z+Math.cos(angle)*10.56,.34,20.66,.29,steel,'metal',angle)
+  }
+  for (const y of [7.66,28.47,4.85]) m.drum(x,y,z,10.68,10.68,.17,48,0xff8175,'light')
+  m.box(-8.39,4.22,10.92,19.8,.17,.43,0xffbe86,'light')
   // Entrance canopy and revolving shopfronts under the curved glass facade.
   m.drum(x,4.55,z,10.85,10.85,.53,40,0x948783,'metal')
   m.box(-7,1.9,10.57,20.5,3.6,.3,glass,'metal')

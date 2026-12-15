@@ -45,7 +45,7 @@ function footprintNoise(hashX: number, hashZ: number): number {
 }
 
 /** Decode a native tile, or overzoom its native parent into the requested tile. */
-export function buildLive(job: TileJob): TileData {
+export function buildLive(job: TileJob, compact = false): TileData {
   if (!job.bytes?.byteLength) throw new Error('Empty MVT response')
   const tile = new VectorTile(new Pbf(new Uint8Array(job.bytes)))
   if (Object.keys(tile.layers).length === 0) throw new Error('MVT response has no layers')
@@ -54,7 +54,7 @@ export function buildLive(job: TileJob): TileData {
   if (factor < 1) throw new Error('Source tile must contain its display tile')
   const childX = ((job.id.x % factor) + factor) % factor
   const childY = job.id.y % factor
-  const builder = new TileBuilder(job.size, job.id)
+  const builder = new TileBuilder(job.size, job.id, job.planOnly, compact)
   for (const name of ['building', 'transportation', 'landcover', 'park', 'water'] as const) {
     const layer = tile.layers[name]
     if (!layer) continue
@@ -101,8 +101,8 @@ export function buildLive(job: TileJob): TileData {
   return builder.finish(job.id, 'live')
 }
 
-export function buildMock(job: TileJob): TileData {
-  const builder = new TileBuilder(job.size, job.id)
+export function buildMock(job: TileJob, compact = false): TileData {
+  const builder = new TileBuilder(job.size, job.id, job.planOnly, compact)
   generateMock(builder, job.id.x, job.id.y, job.id.z, job.size)
   return builder.finish(job.id, 'mock')
 }

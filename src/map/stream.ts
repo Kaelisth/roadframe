@@ -1,6 +1,12 @@
 import * as THREE from 'three'
+import { Crossings } from './crossings'
+import { limitRim, rimBudget } from './tileMemory'
+import { StreetView, TileVisibility } from './visibility'
 import { TileMaterials } from '../visuals/materials'
 import { StreetFurniture } from '../visuals/streetFurniture'
+import { Sightline } from '../visuals/sightline'
+import type { CityStrip } from '../visuals/cityStrip'
+import type { GroundLight } from '../visuals/groundLight'
 import type { Quality } from '../visuals/quality'
 import { WorkerPool } from '../workers/client'
 import { ZOOM, type LocalFrame } from '../core/geo'
@@ -57,6 +63,9 @@ function httpUrl(path: string, base: string): string {
 }
 
 async function fetchSource(signal: AbortSignal): Promise<TileSource> {
+  // A custom server may be available on the local network even in offline mode.
+  if (TILEJSON_URL === DEFAULT_TILEJSON && typeof navigator !== 'undefined' && navigator.onLine === false)
+    throw new Error('Offline')
   const endpoint = httpUrl(TILEJSON_URL, document.baseURI || DEFAULT_TILEJSON)
   const { data, baseUrl } = await request(endpoint, signal, async res => ({ data: await res.json(), baseUrl: res.url || endpoint }))
   const template = data.tiles?.find((value: unknown) => typeof value === 'string' && ['{z}', '{x}', '{y}'].every(key => value.includes(key)))
@@ -141,9 +150,12 @@ interface Cell {
   active: boolean
   data?: TileData
   root?: THREE.Group
+  visibility?: TileVisibility
   mock?: AbortController
   live?: AbortController
   liveRevision?: number
+  lastUse: number
+  byteLength?: number
   retryAt: number
 }
 
@@ -175,10 +187,17 @@ function distance(a: TileId, b: TileId): number {
  * hysteresis rim holds CPU data, including the predicted forward window. */
 export class TileStream {
   private pool = new WorkerPool()
+  private readonly view = new StreetView()
+  // Own caster programs so a hot reload can release them without losing the
+  // context. Three r180 keeps its default opaque depth material private.
+  private readonly depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
   private readonly native = new NativeTiles()
-  private readonly materials: TileMaterials
-  private readonly furniture = new StreetFurniture()
+  private readonly materials?: TileMaterials
+  readonly crossings = new Crossings()
+  readonly sightline = new Sightline()
+  private readonly furniture?: StreetFurniture
   private readonly cells = new Map<string, Cell>()
+  private readonly rimLimit = rimBudget()
   private readonly listeners = new Set<(event: CenterlineEvent) => void>()
   private current: TileId
   private windowKey = ''
@@ -193,9 +212,13 @@ export class TileStream {
   private checkAt = 0
   private disposed = false
 
-  constructor(private scene: THREE.Scene, private frame: LocalFrame, maxAnisotropy = 1) {
-    this.materials = new TileMaterials(maxAnisotropy)
-    this.materials.setRoadFrame(frame)
+  constructor(private scene: THREE.Scene, private frame: LocalFrame, maxAnisotropy = 1,
+    private light?: GroundLight, private readonly planOnly = false) {
+    if (!planOnly) {
+      this.furniture = new StreetFurniture(this.sightline)
+      this.materials = new TileMaterials(maxAnisotropy, light, this.sightline)
+      this.materials?.setRoadFrame(frame)
+    }
     this.current = frame.tileAt(0, 0)
     this.update(0, 0, 0, 0)
   }
@@ -227,13 +250,15 @@ export class TileStream {
         if (!cell.data || distance(cell.id, this.current) > 2) this.cells.delete(id)
       }
     }
+    limitRim(this.cells, wanted, this.rimLimit)
     for (const tile of [...core, ...predicted]) {
       const id = tileKey(tile)
       let cell = this.cells.get(id)
       if (!cell) {
-        cell = { id: tile, active: visible.has(id), retryAt: 0 }
+        cell = { id: tile, active: visible.has(id), retryAt: 0, lastUse: now }
         this.cells.set(id, cell)
       }
+      cell.lastUse = now
       if (cell.active && cell.data && !cell.root) this.attach(cell, cell.data)
       const priority = cell.active ? distance(tile, this.current) : 8
       if (!cell.mock && (!cell.data || (this.mode === 'mock' && cell.data.source !== 'mock'))) this.requestMock(cell, priority)
@@ -260,7 +285,7 @@ export class TileStream {
   private requestMock(cell: Cell, priority: number): void {
     const controller = new AbortController()
     cell.mock = controller
-    const job = { id: cell.id, size: this.frame.tileGroundSize(cell.id), source: 'mock' as const }
+    const job = { id: cell.id, planOnly: this.planOnly, size: this.frame.tileGroundSize(cell.id), source: 'mock' as const }
     void this.pool.run(job, controller.signal, priority).then(data => {
       if (controller.signal.aborted) return
       // A faster live response takes precedence over the bootstrap placeholder.
@@ -276,8 +301,10 @@ export class TileStream {
     cell.live = controller
     const sourceId = parentTile(cell.id, source.nativeZoom)
     void this.native.read(tileUrl(source, sourceId), controller.signal).then(bytes => {
-      const job = { id: cell.id, size: this.frame.tileGroundSize(cell.id), source: 'live' as const, sourceId, bytes }
-      return this.pool.run(job, controller.signal, priority + 2)
+      const job = { id: cell.id, planOnly: this.planOnly, size: this.frame.tileGroundSize(cell.id), source: 'live' as const, sourceId, bytes }
+      // Once bytes are available, decode the actual home square before
+      // building additional placeholder blocks. Keep speculative work last.
+      return this.pool.run(job, controller.signal, priority - .25)
     }).then(data => {
       if (controller.signal.aborted) return
       this.install(cell, data)
@@ -327,42 +354,70 @@ export class TileStream {
     this.pool = new WorkerPool()
     this.current = this.frame.tileAt(0, 0)
     this.windowKey = ''
-    this.materials.setRoadFrame(this.frame)
+    this.materials?.setRoadFrame(this.frame)
   }
 
   private install(cell: Cell, data: TileData): void {
     this.detach(cell)
     cell.data = data
+    cell.byteLength = undefined
     if (cell.active) this.attach(cell, data)
   }
 
   private attach(cell: Cell, data: TileData): void {
     const root = new THREE.Group()
     root.name = `tile-${tileKey(cell.id)}`
-    for (const name of groups) {
-      const batch = data.meshes[name]
-      if (!batch?.indices.length) continue
-      const geometry = new THREE.BufferGeometry()
-      geometry.setAttribute('position', new THREE.BufferAttribute(batch.positions, 3))
-      geometry.setAttribute('normal', new THREE.BufferAttribute(batch.normals, 3))
-      geometry.setAttribute('color', new THREE.BufferAttribute(batch.colors, 3))
-      if (batch.uvs) geometry.setAttribute('uv', new THREE.BufferAttribute(batch.uvs, 2))
-      if (batch.roadInfo) geometry.setAttribute('roadInfo', new THREE.BufferAttribute(batch.roadInfo, 3))
-      geometry.setIndex(new THREE.BufferAttribute(batch.indices, 1))
-      const mesh = new THREE.Mesh(geometry, this.materials.forGroup(name))
-      mesh.name = name
-      root.add(mesh)
-    }
-    this.furniture.attach(root, data.furniture, this.quality)
-    if (!this.buildingsVisible) this.showBuildingObjects(root, false)
+    if (this.materials && this.furniture) this.attachScenery(cell, data, root, this.materials, this.furniture)
     cell.root = root
     this.position(cell)
     this.scene.add(root)
     for (const notify of this.listeners) notify({ type: 'load', tile: cell.id, source: data.source, lines: data.centerlines })
   }
 
+  private attachScenery(cell: Cell, data: TileData, root: THREE.Group, materials: TileMaterials, furniture: StreetFurniture) {
+    const visibility = new TileVisibility(this.frame.tileGroundSize(cell.id))
+    for (const name of groups) {
+      const batch = data.meshes[name]
+      if (!batch?.indices.length) continue
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.BufferAttribute(batch.positions, 3))
+      geometry.setAttribute('normal', new THREE.BufferAttribute(batch.normals, 3, batch.normals instanceof Int8Array))
+      geometry.setAttribute('color', new THREE.BufferAttribute(batch.colors, 3, batch.colors instanceof Uint8Array))
+      if (batch.facade) geometry.setAttribute('wallProfile', new THREE.BufferAttribute(batch.facade, 4))
+      if (batch.uvs) geometry.setAttribute('uv', new THREE.BufferAttribute(batch.uvs, 2))
+      if (batch.roadInfo) geometry.setAttribute('roadInfo', new THREE.BufferAttribute(batch.roadInfo, 3))
+      visibility.index(geometry, batch, name === 'buildings')
+      const mesh = new THREE.Mesh(geometry, materials.forGroup(name))
+      mesh.name = name
+      mesh.receiveShadow = true
+      if (name === 'buildings') mesh.layers.enable(1)
+      root.add(mesh)
+    }
+    furniture.attach(root, data.furniture, this.quality)
+    if (!this.buildingsVisible) this.showBuildingObjects(root, false)
+    for (const object of root.children) {
+      if (object instanceof THREE.InstancedMesh) object.layers.enable(1)
+      // Keep Three's per-material cutout variant for the tree canopy. It is
+      // disposed with its alpha-tested source material in StreetFurniture.
+      if (object instanceof THREE.Mesh && object.name !== 'Street trees') object.customDepthMaterial = this.depth
+    }
+    visibility.furniture(root)
+    cell.visibility = visibility
+    this.view.invalidate()
+    this.crossings.invalidate()
+    this.light?.invalidate()
+  }
+
+  /** Yield just the active window. The map caches paths by tile payload,
+   * so a live replacement cannot retain stale geometry under the same key. */
+  *activeTiles(): IterableIterator<Readonly<TileData>> {
+    for (const cell of this.cells.values()) if (cell.root && cell.data) yield cell.data
+  }
+
   private detach(cell: Cell): void {
     if (!cell.root) return
+    this.light?.invalidate()
+    this.crossings.invalidate()
     cell.root.removeFromParent()
     for (const child of cell.root.children) {
       if (child instanceof THREE.InstancedMesh) child.dispose()
@@ -370,6 +425,7 @@ export class TileStream {
     }
     cell.root.clear()
     cell.root = undefined
+    cell.visibility = undefined
     for (const notify of this.listeners) notify({ type: 'unload', tile: cell.id })
   }
 
@@ -380,9 +436,15 @@ export class TileStream {
     cell.root.scale.set(scale, 1, scale)
   }
 
+  advanceStreetLife(dt: number, raining = false) {
+    this.crossings.advance(dt,this.cells.values())
+    this.furniture?.advance(dt,raining,this.crossings.seconds)
+    this.materials?.advanceRain(dt,raining)
+  }
+
   setNightFactor(value: number, ground?: THREE.ColorRepresentation): void {
-    this.materials.setNightFactor(value, ground)
-    this.furniture.setNightFactor(value)
+    this.materials?.setNightFactor(value, ground)
+    this.furniture?.setNightFactor(value)
   }
 
   /** Signs and obstruction lights belong to the procedural facades and rooftops. */
@@ -396,29 +458,52 @@ export class TileStream {
 
   setBuildingsVisible(visible: boolean): void {
     if (this.disposed || visible === this.buildingsVisible) return
+    this.light?.invalidate()
     this.buildingsVisible = visible
     for (const cell of this.cells.values()) {
       if (cell.root) this.showBuildingObjects(cell.root, visible)
     }
   }
 
-  setWetness(value: number): void { this.materials.setWetness(value) }
+  setRegion(country: string, city?: string) { this.materials?.setRegion(country,city) }
+
+  setStreetReflection(map: THREE.Texture | null, projection?: THREE.Matrix4) {
+    this.materials?.setStreetReflection(map, projection)
+  }
+
+  setWetness(value: number): void { this.materials?.setWetness(value) }
+
+  reflectStreet(strip: CityStrip, position: THREE.Vector3, revision: number) {
+    strip.update(this.quality === 'high' && this.buildingsVisible, position, revision, this.cells.values())
+  }
 
   setCarReflection(left: THREE.Vector3, right: THREE.Vector3, strength: number) {
-    this.materials.setCarReflection(left, right, strength)
+    this.materials?.setCarReflection(left, right, strength)
   }
 
   setQuality(quality: Quality): void {
     if (this.disposed || this.quality === quality) return
     this.quality = quality
-    this.materials.setQuality(quality)
+    this.view.invalidate()
+    this.materials?.setQuality(quality)
     for (const cell of this.cells.values()) {
-      if (cell.root) this.furniture.setQuality(cell.root, quality)
+      if (cell.root) this.furniture?.setQuality(cell.root, quality)
+    }
+  }
+
+  prepareView(camera: THREE.PerspectiveCamera, density: number) {
+    this.light?.update(camera.position.x,camera.position.z,this.cells.values(),this.buildingsVisible,
+      this.quality==='high' && camera.position.y<36)
+    if (!this.view.update(camera, density)) return
+    for (const cell of this.cells.values()) {
+      if (cell.root) cell.visibility?.update(this.view,cell.root)
     }
   }
 
   rebase(): void {
-    this.materials.setRoadFrame(this.frame)
+    this.crossings.invalidate()
+    this.view.invalidate()
+    this.materials?.setRoadFrame(this.frame)
     for (const cell of this.cells.values()) this.position(cell)
   }
 
@@ -446,7 +531,8 @@ export class TileStream {
     this.listeners.clear()
     this.cells.clear()
     this.pool.dispose()
-    this.furniture.dispose()
-    this.materials.dispose()
+    this.depth.dispose()
+    this.furniture?.dispose()
+    this.materials?.dispose()
   }
 }

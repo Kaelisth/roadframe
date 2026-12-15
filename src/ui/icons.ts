@@ -1,4 +1,11 @@
 const paths = {
+  camera: '<path d="M3 9a2 2 0 0 1 2-2h2.3l1.6-2.5h6.2L16.8 7H19a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><circle cx="12" cy="13" r="3.7"/>',
+  car: '<path d="M3 11 5.9 5H18l3 6v7H3zm0 0h18M6 14.5h2m8 0h2M5 18v2m14-2v2"/>',
+  pedal: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 6v12m4-12v12"/>',
+  pedalBrake: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M7 9v6m5-6v6m5-6v6"/>',
+  steer: '<circle cx="12" cy="12" r="9"/><path d="M3 11c6-3 12-3 18 0M4 14c5 0 6 3 6 6m10-6c-5 0-6 3-6 6m-2-7h.1"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  photo: '<path d="M3 8V4h4m10 0h4v4m0 8v4h-4m-10 0H3v-4M3 15l6-6 5 5 3-3 4 4"/><circle cx="15.5" cy="7" r=".8"/>',
   settings: '<path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
   sync: '<path d="M20 6v5h-5M4 18v-5h5"/><path d="M6.5 7a7 7 0 0 1 12.2 1.5M5.3 15.5A7 7 0 0 0 17.5 17"/>',
   speaker: '<path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',

@@ -62,3 +62,20 @@ test('cinematic passes precede ACES output, resize with DPR, and release all res
   output.dispose()
   composer.dispose()
 })
+
+test('the bloom bright extractor rejects non-finite HDR input before the blur pyramid', async () => {
+  const { protectHighlights } = await server.ssrLoadModule('/src/visuals/cinematicPass.ts')
+  const { UnrealBloomPass } = await import('three/addons/postprocessing/UnrealBloomPass.js')
+  const bloom = new UnrealBloomPass()
+  try {
+    protectHighlights(bloom)
+    const shader = bloom.materialHighPassFilter.fragmentShader
+    const extraction = shader.indexOf('luminance(')
+    assert.ok(extraction > shader.indexOf('texture2D('))
+    assert.match(shader.slice(0,extraction), /isnan\(\s*texel\s*\)/)
+    assert.match(shader.slice(0,extraction), /isinf\(\s*texel\s*\)/)
+    assert.match(shader.slice(0,extraction), /clamp\(\s*texel/)
+  } finally {
+    bloom.dispose()
+  }
+})

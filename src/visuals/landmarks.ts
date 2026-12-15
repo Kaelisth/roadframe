@@ -1,4 +1,4 @@
-import type { Scene } from 'three'
+import { Mesh, MeshDepthMaterial, RGBADepthPacking, type Scene } from 'three'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
 import { landmarkSites, type LandmarkSite } from '../map/landmarkFootprints'
 import { buildLandmark } from './landmarkModels'
@@ -7,6 +7,7 @@ import { buildLandmark } from './landmarkModels'
  * and destroying the same GPU mesh every frame at the edge of the city. */
 export class Landmarks {
   private anchors: { site: LandmarkSite; x: number; z: number; scale: number }[] = []
+  private readonly depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking })
   private active?: ReturnType<typeof buildLandmark>
   private activeSite?: LandmarkSite
   private night = 1
@@ -59,13 +60,20 @@ export class Landmarks {
       this.active = buildLandmark(anchor.site)
       this.active.root.position.set(anchor.x, 0, anchor.z)
       this.active.root.scale.set(anchor.scale, 1, anchor.scale)
+      this.active.root.traverse(part => {
+        part.layers.enable(1)
+        if (part instanceof Mesh) part.customDepthMaterial = this.depth
+        part.castShadow = part.receiveShadow = true
+      })
       this.active.lighting(this.night)
       this.scene.add(this.active.root)
     }
   }
 
   dispose() {
+    if (this.disposed) return
     this.disposed = true
+    this.depth.dispose()
     this.active?.dispose()
     this.active = undefined
     this.activeSite = undefined

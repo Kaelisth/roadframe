@@ -250,3 +250,74 @@ test('switching sources while driving keeps a still-supported bridge layer', () 
   assert.equal(walls.currentLayer, 1)
   index.dispose()
 })
+
+test('a parked driver acquires the real street nearest the requested coordinates, not the mock offset', () => {
+  const { road, load, simulate, tile, stream } = fixture()
+  load([road([[-50,32],[50,32]])])
+  const { index, walls, pose, run } = simulate(0,0)
+  near(pose.z,32)
+  stream.emit({type:'unload', tile})
+  const shibuya = road([[3,12],[3,-12]], {oneWay:1})
+  load([road([[-50,32],[50,32]]), shibuya], 'live')
+  run(0,0,230)
+  assert.equal(walls.road.line, shibuya)
+  near(pose.x,3)
+  near(pose.z,0)
+  near(Math.cos(pose.heading),1)
+  index.dispose()
+})
+
+test('on a two-way access spur spawn faces the connected street, respecting one-way overrides', () => {
+  for (const oneWay of [0,1,-1]) {
+    const { road, load, simulate } = fixture()
+    load([road([[-25,0],[6,0]],{roadClass:'service',oneWay}),
+      road([[-25,-80],[-25,80]]),road([[6,-60],[6,60]],{layer:1})], 'live')
+    const { index, pose } = simulate(0,0)
+    near(Math.sin(pose.heading),oneWay === 1 ? 1 : -1)
+    index.dispose()
+  }
+})
+
+test('a neutral steering input glides through both corners of a wide junction without losing forward speed', () => {
+  const f = fixture()
+  f.load([f.road([[-90,0],[0,0]],{width:22}), f.road([[0,0],[90,0]],{width:22}),
+    f.road([[0,-60],[0,0]],{width:15}), f.road([[0,0],[0,60]],{width:15})])
+  const {run, pose, index, walls} = f.simulate(-45,0)
+  const edge = walls.road.width*.5 - halfWidth
+  pose.z=edge-.002
+  for (let i=0;i<330;i++) {
+    run(33.28,.45,1)
+    assert.ok(pose.vx>33 && Math.abs(pose.vz)<.46)
+    assert.ok(pose.z<=edge+.001)
+  }
+  assert.ok(pose.x>45)
+  index.dispose()
+})
+
+test('the offline grid leaves a continuous launch corridor past each city landmark', async () => {
+  const { buildMock } = await server.ssrLoadModule('/src/workers/decode.ts')
+  const { DESTINATIONS } = await server.ssrLoadModule('/src/core/cities.ts')
+  for (const city of DESTINATIONS) {
+    const stream = new ResidentRoads()
+    const frame = new LocalFrame(city.lon,city.lat)
+    const base = frame.tileAt(0,0)
+    for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++) {
+      const tile={...base,x:base.x+i,y:base.y+j}
+      const data = buildMock({id:tile,size:frame.tileGroundSize(tile),planOnly:true})
+      assert.equal(Object.keys(data.meshes).length,0)
+      assert.ok(data.plan.length>0)
+      stream.emit({type:'load',source:'mock',tile,lines:data.centerlines})
+    }
+    const index = new RoadIndex(stream,frame), wall = new RoadConstraint(index,halfWidth)
+    const pose=wall.step({x:0,z:0,heading:-Math.PI/2,vx:0,vz:0},0)
+    const {heading,x,z}=pose
+    for (let n=0;n<420;n++) {
+      const velocity=120/3.6
+      const next=wall.step({...pose,vx:velocity*Math.sin(heading),vz:-velocity*Math.cos(heading)},.05)
+      assert.ok(Math.hypot(next.vx,next.vz)>33,city.id)
+      Object.assign(pose,next)
+    }
+    near(Math.hypot(x-pose.x,z-pose.z),700,.05)
+    index.dispose()
+  }
+})

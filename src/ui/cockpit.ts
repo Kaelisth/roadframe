@@ -1,4 +1,7 @@
 import type { CameraMode } from '../core/cameraRig'
+import { Cabin } from './interior'
+import { engineNote } from '../audio/engineAudio'
+import type { LightingPreset } from '../visuals/atmosphere'
 import './cockpit.css'
 
 type Context = CanvasRenderingContext2D
@@ -11,29 +14,41 @@ export function wiperAngle(seconds: number) {
   return .16 + 1.9 * (.5 - .5 * Math.cos(TAU * beat))
 }
 
+/** Reuse a single bead sprite. The dark rim stays legible against daylight,
+ * and the inverted sky glint reads over dark road and street lights. */
 function dropSprite() {
   const canvas = document.createElement('canvas')
-  canvas.width = 30
-  canvas.height = 40
+  canvas.width = 48
+  canvas.height = 64
   const g = canvas.getContext('2d')!
-  const bead = g.createRadialGradient(9, 9, 0, 16, 21, 17)
-  bead.addColorStop(0, 'rgba(218,234,249,.35)')
-  bead.addColorStop(.48, 'rgba(118,150,184,.06)')
-  bead.addColorStop(.83, 'rgba(16,28,44,.30)')
-  bead.addColorStop(1, 'rgba(151,179,204,.05)')
+  g.beginPath()
+  g.moveTo(24, 5)
+  g.bezierCurveTo(37, 10, 47, 35, 40, 49)
+  g.bezierCurveTo(34, 62, 11, 61, 6, 45)
+  g.bezierCurveTo(2, 31, 15, 4, 24, 5)
+  g.closePath()
+  const bead = g.createLinearGradient(22, 8, 26, 57)
+  bead.addColorStop(0, 'rgba(140,184,223,.22)')
+  bead.addColorStop(.37, 'rgba(2,11,24,.42)')
+  bead.addColorStop(.55, 'rgba(51,69,78,.10)')
+  bead.addColorStop(.78, 'rgba(184,211,239,.34)')
+  bead.addColorStop(1, 'rgba(226,240,255,.8)')
   g.fillStyle = bead
-  g.beginPath()
-  g.moveTo(17, 2)
-  g.bezierCurveTo(18, 12, 30, 23, 24, 31)
-  g.bezierCurveTo(19, 40, 3, 36, 4, 26)
-  g.bezierCurveTo(4, 18, 13, 10, 17, 2)
   g.fill()
-  g.strokeStyle = 'rgba(235,245,255,.78)'
-  g.lineWidth = 1.7
-  g.beginPath()
-  g.moveTo(7, 24)
-  g.quadraticCurveTo(9, 19, 12, 17)
+  g.lineWidth = 2.5
+  g.strokeStyle = 'rgba(7,15,31,.39)'
   g.stroke()
+  g.beginPath()
+  g.moveTo(11, 31)
+  g.quadraticCurveTo(13, 18, 21, 16)
+  g.lineWidth = 4
+  g.lineCap = 'round'
+  g.strokeStyle = 'rgba(245,251,255,.94)'
+  g.stroke()
+  g.beginPath()
+  g.arc(33, 45, 3, 0, TAU)
+  g.fillStyle = '#fff5e1'
+  g.fill()
   return canvas
 }
 
@@ -69,92 +84,13 @@ function windshieldFrame(g: Context, w: number, h: number) {
   g.fillRect(0, 0, w, h*.20)
 }
 
-/** Drawn in a metric-independent instrument space so the wheel stays circular on portrait screens. */
-function dashboard(g: Context, w: number, h: number, wheelX: number, radius: number, kmh: number, reverse: boolean) {
-  const sill = h*.848
-  const dash = g.createLinearGradient(0,sill,0,h)
-  dash.addColorStop(0,'#333c46')
-  dash.addColorStop(.20,'#252c35')
-  dash.addColorStop(.70,'#141a21')
-  dash.addColorStop(1,'#0d1117')
-  g.fillStyle = dash
-  g.beginPath()
-  g.moveTo(0,sill+h*.025)
-  g.bezierCurveTo(w*.24,sill-h*.015,w*.71,sill-h*.015,w,sill+h*.025)
-  g.lineTo(w,h); g.lineTo(0,h); g.closePath(); g.fill()
-  // A stitched shoulder and long defrost vent keep the top of the dash low.
-  g.strokeStyle = '#a88e7b'
-  g.lineWidth = 1
-  g.setLineDash([3,4])
-  g.beginPath(); g.moveTo(0,sill+h*.051)
-  g.quadraticCurveTo(w*.52,sill+h*.009,w,sill+h*.051); g.stroke()
-  g.setLineDash([])
-  g.lineCap = 'round'
-  for (const side of [-1,1]) {
-    const ventX = wheelX + side * radius * 1.54
-    segment(g,ventX-radius*.31,sill+h*.020,ventX+radius*.31,sill+h*.020,3.6,'#10151c')
-  }
-
-  const cy = h + radius*.04
-  g.save()
-  g.translate(wheelX,cy)
-  g.scale(radius, radius)
-  const hood = g.createLinearGradient(0,-1.22,0,-.43)
-  hood.addColorStop(0,'#515b66'); hood.addColorStop(.14,'#313b47'); hood.addColorStop(.38,'#151b24'); hood.addColorStop(1,'#0c1016')
-  g.fillStyle = hood
-  g.beginPath(); g.moveTo(-1.22,-.23); g.quadraticCurveTo(-1.14,-1.19,-.54,-1.20)
-  g.quadraticCurveTo(0,-1.27,.54,-1.20); g.quadraticCurveTo(1.10,-1.12,1.22,-.23); g.closePath(); g.fill()
-  const glass = g.createLinearGradient(0,-1.1,0,-.38)
-  glass.addColorStop(0,'#131923'); glass.addColorStop(1,'#222c35')
-  g.fillStyle = glass
-  g.beginPath(); g.moveTo(-1.02,-.28); g.quadraticCurveTo(-.92,-1.00,-.48,-1.04)
-  g.quadraticCurveTo(.06,-1.10,.48,-1.04); g.quadraticCurveTo(.95,-.98,1.02,-.28); g.fill()
-  // A restrained 0–120 band and a digital readout inside the binnacle.
-  for (let i = 0; i <= 23; i++) {
-    const x = (i - 11.5) * .058
-    const y = -.88 + x*x*.18
-    segment(g,x,y,x+.014,y+.04,.018,i*120/23 <= kmh ? '#f4a16e' : '#45505a')
-  }
-  g.textAlign = 'center'
-  g.fillStyle = '#f4f4e9'
-  g.font = '600 .35px ui-monospace, Consolas, monospace'
-  g.fillText(String(kmh),0,-.46)
-  g.font = '500 .088px ui-monospace, Consolas, monospace'
-  g.fillStyle = '#adbdc8'
-  g.fillText('km/h', 0,-.32)
-  g.fillStyle = '#eba273'
-  g.font = '600 .13px ui-monospace, Consolas, monospace'
-  g.fillText(reverse ? 'R' : 'D',.54,-.48)
-  g.restore()
-}
-
-function wheel(g: Context, x: number, y: number, r: number, steering: number) {
-  g.save()
-  g.translate(x,y); g.rotate(steering*.86); g.scale(r,r)
-  g.lineCap = 'round'
-  const rim = g.createLinearGradient(-1,-1,.6,.36)
-  rim.addColorStop(0,'#515963'); rim.addColorStop(.3,'#303944'); rim.addColorStop(.55,'#1d252f'); rim.addColorStop(1,'#141a22')
-  g.beginPath(); g.arc(0,0,.97,0,TAU); g.strokeStyle='#090d12'; g.lineWidth=.190; g.stroke()
-  g.strokeStyle=rim; g.lineWidth=.142; g.stroke()
-  g.beginPath(); g.arc(0,0,.93,Math.PI*1.08,Math.PI*1.92)
-  g.strokeStyle='#68717b';g.lineWidth=.008;g.setLineDash([.035,.038]);g.stroke();g.setLineDash([])
-  for (const side of [-1,1]) {
-    segment(g,side*.94,-.06,side*.32,.14,.14,'#151b23')
-    segment(g,side*.93,-.095,side*.31,.10,.028,'#79838a')
-  }
-  g.fillStyle='#25303a'
-  g.beginPath();g.roundRect(-.39,-.18,.78,.47,.16);g.fill()
-  segment(g,-.115,-.007,.115,-.007,.019,'#b5bdc4')
-  segment(g,-.058,.049,.058,.049,.014,'#e37d4b')
-  segment(g,0,-1.015,0,-.916,.047,'#ef9562')
-  g.restore()
-}
-
 export class CockpitOverlay {
   private readonly layer = document.createElement('div')
   private readonly glass = document.createElement('canvas')
   private readonly ctx: Context
   private readonly sprite = dropSprite()
+  private readonly cabin = new Cabin()
+  private gear = 0
   private readonly drops: Drop[] = []
   private readonly resize: ResizeObserver
   private mode: CameraMode = 'chase'
@@ -182,6 +118,7 @@ export class CockpitOverlay {
   setMode(mode: CameraMode) {
     if (this.mode === mode) return
     if (this.mode === 'cockpit') {
+      this.cabin.dispose()
       this.glass.width = this.glass.height = 0
       this.drops.length = 0
       this.rainy = false
@@ -200,7 +137,7 @@ export class CockpitOverlay {
   }
 
   private newDrop(initial: boolean): Drop {
-    const radius = .0023 + .0054 * this.random() ** 1.6
+    const radius = .0029 + .0068 * this.random() ** 2
     return { x: this.random(), y: initial ? this.random()*.87 : this.random()*.75-.1,
       radius, velocity: radius * (1 + this.random() * 1.8) }
   }
@@ -209,14 +146,14 @@ export class CockpitOverlay {
     if (!this.rainy) {
       this.elapsed = 0
       this.drops.length = 0
-      const count = Math.min(150,Math.max(45,Math.round(w*h / 4200)))
+      const count = Math.min(230,Math.max(75,Math.round(w*h / 3600)))
       for (let i=0; i<count; i++) this.drops.push(this.newDrop(true))
     }
     const prev = wiperAngle(this.elapsed)
     this.elapsed += dt
     const angle = wiperAngle(this.elapsed)
-    const arm = Math.min(h*.67,w*.46)
-    const baseY = h*.852
+    const arm = Math.min(h*.67,w*(w<h ? .78 : .46))
+    const baseY = h - Math.min(h*.241,w*.354)*(w<h ? 1.19 : .95)
     const floor = Math.min(prev,angle)-.025, ceiling = Math.max(prev,angle)+.025
     const g = this.ctx
     for (let i=0; i<this.drops.length; i++) {
@@ -234,14 +171,15 @@ export class CockpitOverlay {
         // A freshly cleared bead returns as a tiny deposit, then grows.
         if (dt > 0) {
           const newDrop = this.newDrop(false)
-          newDrop.radius *= .45
+          newDrop.radius *= .56
           this.drops[i] = newDrop
         }
         continue
       }
-      drop.radius = Math.min(.0075, drop.radius + dt*.00019)
-      const size = drop.radius*Math.min(w,h)
-      g.drawImage(this.sprite,x-size,y-size,2*size,2.7*size)
+      drop.radius = Math.min(.0098, drop.radius + dt*.00034)
+      const size = drop.radius*Math.max(460,Math.min(w,h,920))
+      const stretch = 1 + Math.min(.65, drop.velocity*22)
+      g.drawImage(this.sprite,x-size,y-size*stretch,2*size,2*size*stretch)
     }
     g.lineCap = 'round'
     for (const mount of [.18,.61]) {
@@ -253,14 +191,17 @@ export class CockpitOverlay {
     }
   }
 
-  update(dt: number, steering: number, speed: number, raining: boolean, driveSide: 1 | -1 = 1) {
+  update(dt: number, steering: number, speed: number, raining: boolean, driveSide: 1 | -1 = 1, throttle = 0, preset: LightingPreset = 'night') {
     if (this.mode !== 'cockpit') return
     // Cap the translucent windshield's redraw rate separately from WebGL.
     // Carry sub-frame time so wiper speed stays the same at 30, 60 and 120 Hz.
     this.rainStep = raining ? this.rainStep + Math.min(.12,Math.max(0,dt)) : 0
     if (!this.dirty && raining && this.rainy && dt > 0 && this.rainStep < 1/30) return
     const kmh = Math.round(Math.abs(speed)*3.6)
-    const gauge = `${kmh}/${speed<-.1}/${driveSide}`
+    const note = engineNote(speed,throttle,this.gear)
+    this.gear = note.gear
+    const label = speed<-.1 ? 'R' : speed<.1 && !throttle ? 'N' : String(note.gear+1)
+    const gauge = `${kmh}/${label}/${Math.round(note.rpm/25)}/${driveSide}/${preset}`
     if (!this.dirty && gauge === this.lastGauge && steering === this.lastSteer &&
         raining === this.rainy && (!raining || dt === 0)) return
     const w = this.world.clientWidth, h = this.world.clientHeight
@@ -278,16 +219,14 @@ export class CockpitOverlay {
     if (raining) this.windshield(w,h,this.rainStep,speed)
     this.rainStep = 0
     this.rainy = raining
-    const r = Math.min(h*.227,w*.23)
-    const wheelX = w*(.5 + .035*driveSide)
-    dashboard(g,w,h,wheelX,r,kmh,speed < -.1)
-    wheel(g,wheelX,h-r*.12,r,steering)
+    this.cabin.draw(g,w,h,driveSide,preset,steering,kmh,label,note.rpm)
     this.lastGauge = gauge
     this.lastSteer = steering
   }
 
   dispose() {
     this.resize.disconnect()
+    this.cabin.dispose()
     this.layer.remove()
     this.drops.length = 0
     this.glass.width = this.glass.height = 0

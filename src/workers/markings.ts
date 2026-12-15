@@ -1,0 +1,97 @@
+import { facet, type FacetBatch, type FacetVertex } from './facets'
+import type { FurnitureSampler } from './furniture'
+import type { Point } from './clipping'
+
+export type Section = {
+  a: Point; b: Point; miterA: Point; miterB: Point
+  width: number; lanes: number; deck: number; layer: number; owner: number; ordinal: number; last: boolean
+  distance: number; length: number; curb: boolean; rail: boolean; sidewalk: boolean
+  paint: boolean
+}
+export interface RoadBatch extends FacetBatch {
+  setFinish(width: number, lanes: number, kind: number): void
+}
+export type Interval = [number, number]
+
+/** Both setbacks of a crossing must have clear shoulders. A parallel merge,
+ * ramp or elevated deck alone never creates a pedestrian crossing. */
+export function clearRuns(left: Interval[], right: Interval[]) {
+  const spans: Interval[] = []
+  for (const a of left) for (const b of right) {
+    const lo = Math.max(a[0],b[0]), hi = Math.min(a[1],b[1])
+    if (lo < hi) spans.push([lo, hi])
+  }
+  return spans
+}
+
+function at(s: Section, side: number, d: number, height: number): FacetVertex {
+  const t = d/s.length, a = 1-t
+  return {
+    x: a*s.a.x+t*s.b.x + side*(a*s.miterA.x+t*s.miterB.x),
+    z: a*s.a.z+t*s.b.z + side*(a*s.miterA.z+t*s.miterB.z),
+    y: s.deck+height, u:s.width/2+side, v:s.distance+d,
+  }
+}
+
+export function paintRoad(batch: RoadBatch, s: Section, left: Interval[], right: Interval[],
+  atGrade: readonly Interval[], span: number, furniture: FurnitureSampler) {
+  if (!s.paint) return
+  const half = s.width * .5
+  batch.setFinish(s.width,s.lanes,1)
+  // Lay the marking onto the same pair of mitered edge vectors as the deck.
+  // Keep every patch in local metres until the last tile cut.
+  function patch(lo: number, hi: number, x0: number, x1: number, tint: number, y=.008) {
+    if (hi-lo < .025) return
+    const a = at(s,x0,lo,y), b = at(s,x1,lo,y), c = at(s,x1,hi,y), d = at(s,x0,hi,y)
+    if ((b.z-a.z)*(d.x-a.x) < (b.x-a.x)*(d.z-a.z)) return
+    facet(batch,[a,b,c,d],tint,span)
+  }
+  for (const side of [-1,1]) for (const [start,end] of side<0 ? left : right) {
+    const x = (half-.29)*side
+    patch(start*s.length,end*s.length,x-.059,x+.059,0xc7c8bf,.006)
+  }
+  const bars = Math.max(4,Math.round((s.width-1)/.825))
+  const pitch = (s.width-1)/bars
+  const distance = Math.min(4.15, s.width*.46)
+  function crossing(lo: number, hi: number, start: boolean) {
+    for (let i=0; i<bars; i++) {
+      const x = -half+.5+(i+.5)*pitch
+      patch(lo,hi,x-pitch*.264,x+pitch*.264,0xdbdad0)
+    }
+    const side = start ? 1 : -1
+    const base = at(s,side*(half+.86),start ? hi : lo,0)
+    const yaw = Math.atan2((s.b.z-s.a.z)*side,(s.a.x-s.b.x)*side)
+    furniture.crossing(base.x,base.z,yaw,s.deck)
+    const stop = start ? hi+1.27 : lo-1.27
+    patch(stop-.16,stop+.16,-half+.43,half-.43,0xcacac1)
+  }
+  const clear = clearRuns(left,right)
+  for (const [a,b] of clear) {
+    let from = a*s.length, to = b*s.length
+    if (atGrade.length && s.sidewalk && s.width>=6.6) {
+      // Crossing approach lengths vary with the actual width and angle of the
+      // other arm. No bands in occupied intersections or across tile seams.
+      if (a>1e-6 && to-from>=distance+4.8 && atGrade.some(cut=>cut[1]===a)) {
+        crossing(from+1.2,from+1.2+distance,true)
+        from += 3.6+distance
+      }
+      if (b<.999999 && to-from>=distance+4.8 && atGrade.some(cut=>cut[0]===b)) {
+        crossing(to-1.2-distance,to-1.2,false)
+        to -= 3.6+distance
+      }
+    }
+    if (s.sidewalk && s.layer===0) for (const side of [-1,1]) {
+      const x = (half+1.21)*side
+      if (to-from>=8) furniture.promenade(at(s,x,from,0),at(s,x,to,0),s.deck)
+    }
+    if (s.lanes < 2) continue
+    const laneWidth = s.width/s.lanes
+    const period = s.rail ? 13 : 11
+    for (let lane=1;lane<s.lanes;lane++) {
+      const x = laneWidth*lane-half
+      for (let d=Math.floor((s.distance+from)/period)*period-s.distance;d<to;d+=period) {
+        patch(Math.max(from,d),Math.min(to,d+period*.36),x-.085,x+.085,0xf2efe3)
+      }
+    }
+  }
+}

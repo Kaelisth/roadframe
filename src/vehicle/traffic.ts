@@ -1,15 +1,16 @@
 import {
-  BoxGeometry, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute,
-  InstancedMesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, type Scene,
+  AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute,
+  InstancedMesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, type Scene,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { Crossings } from '../map/crossings'
 import type { RoadHit, RoadIndex } from '../map/roadIndex'
 import type { DriveSide } from '../core/cities'
 import { roadSurfaceY } from '../map/roadSurface'
 
 const COUNT = 20
 const JOIN = 0.6 // metres, including MVT quantisation on a shared road node
-const palette = ['#8db4cc', '#ff8c4a', '#e1cbb5', '#65ada1', '#cd7375', '#9e97c5', '#b6bdc5']
+const palette = ['#ecf2ff', '#325884', '#232732', '#adb7c2', '#c33821', '#f6ebd8', '#49656e', '#e1a341']
 type Direction = 1 | -1
 type Point = [number, number, number]
 
@@ -25,16 +26,23 @@ function painted(source: BufferGeometry, hex: string) {
 }
 
 function ring(w: number, y: number, front: number, rear: number, b: number): Point[] {
-  return [[-w, y, front+b], [-w, y, rear-b], [-w+b, y, rear], [w-b, y, rear],
-    [w, y, rear-b], [w, y, front+b], [w-b, y, front], [-w+b, y, front]]
+  const section: Point[] = []
+  for (const [sx,sz] of [[-1,1],[1,1],[1,-1],[-1,-1]]) {
+    const end = sz<0 ? front : rear
+    for (let i=0;i<=3;i++) {
+      const angle = Math.PI/6*(sx*sz < 0 ? i : 3-i)
+      section.push([sx*(w-b+b*Math.cos(angle)), y, end+sz*b*(Math.sin(angle)-1)])
+    }
+  }
+  return section
 }
 
-function shell(bottom: Point[], top: Point[], color: string) {
+function shell(bottom: Point[], top: Point[], color: string, cap=false) {
   const p: number[] = []
   for (let i = 0; i < top.length; i++) {
     const j = (i + 1) % top.length
     p.push(...bottom[i], ...bottom[j], ...top[j], ...bottom[i], ...top[j], ...top[i])
-    if (i > 0 && j > i) p.push(...top[0], ...top[i], ...top[j])
+    if (cap && i > 0 && j > i) p.push(...top[0], ...top[i], ...top[j])
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(p, 3))
@@ -49,28 +57,133 @@ function merged(parts: BufferGeometry[]) {
 }
 
 function bodyGeometry() {
-  const waist = ring(.92, .67, -2.13, 2.02, .18)
-  const shoulder = ring(.86, .92, -2.0, 1.97, .19)
-  const roof = ring(.65, 1.44, -.61, 1.12, .12)
+  const sill = ring(.819,.185,-2.065,2.06,.16)
+  const belt = ring(.885,.62,-2.18,2.122,.242)
+  const shoulder = ring(.866,.812,-2.12,2.095,.296)
+  const hood = ring(.806,.913,-1.51,1.86,.22)
+  const canopy = ring(.802,.921,-1.16,1.632,.138)
+  const roof = ring(.65,1.425,-.464,1.042,.124)
   const parts = [
-    shell(ring(.85, .30, -2.02, 2, .23), waist, '#9eacb8'),
-    shell(waist, shoulder, '#f0f2f6'),
-    shell(ring(.80, .93, -1.18, 1.60, .17), roof, '#364552'),
-    shell(roof, ring(.64, 1.47, -.60, 1.11, .12), '#c4d0db'),
+    shell(ring(.952,.012,-2.22,2.16,.38), ring(.914,.016,-2.17,2.14,.38),'#08090c',true),
+    shell(sill,ring(.866,.285,-2.135,2.107,.183),'#191d25'),
+    shell(ring(.866,.283,-2.135,2.107,.183),belt,'#d2d5db'),
+    shell(belt,shoulder,'#ffffff'),
+    shell(shoulder,hood,'#ffffff'),
+    shell(hood,canopy,'#ffffff'),
+    shell(canopy,roof,'#192b39'),
+    shell(roof,ring(.603,1.461,-.407,1.026,.141),'#fdfdfd',true),
   ]
-  for (const x of [-.85, .85]) {
-    for (const z of [-1.24, 1.20]) {
-      const tire = new CylinderGeometry(.32, .32, .18, 8).rotateZ(Math.PI / 2).translate(x, .32, z)
-      parts.push(painted(tire, '#26323b'))
+  function trim(w: number,h: number,d: number,x: number,y: number,z: number,hex: string, roll=0) {
+    parts.push(painted(new BoxGeometry(w,h,d).rotateZ(roll).translate(x,y,z),hex))
+  }
+  trim(1.125,.213,.081,0,.465,-2.156,'#0b101b')
+  trim(1.35,.074,.042,0,.671,-2.171,'#171f26')
+  trim(.082,.061,.042,0,.677,-2.182,'#b2bec7')
+  trim(.42,.126,.028,0,.475,-2.205,'#b9bcc1')
+  trim(.311,.048,.011,0,.481,-2.219,'#4b5057')
+  for (const h of [.405,.456,.509]) trim(1.06,.013,.015,0,h,-2.195,'#515660')
+  trim(1.51,.039,.115,0,.253,-2.102,'#0b1118')
+  trim(1.42,.145,.034,0,.713,2.119,'#240f19')
+  trim(1.26,.014,.061,0,.796,2.112,'#aab3ba')
+  trim(.495,.165,.028,0,.486,2.122,'#161926')
+  trim(.428,.126,.026,0,.489,2.144,'#b9bec4')
+  trim(.294,.049,.014,0,.498,2.158,'#484f5a')
+  trim(1.59,.092,.12,0,.248,2.058,'#101721')
+  for (const side of [-1,1]) {
+    trim(.082,.546,.086,side*.734,1.165,.19,'#151d25',side*.29)
+    trim(.48,.137,.093,side*.492,.732,-2.139,'#151a21',side*.077)
+    trim(.149,.151,.07,side*.684,.433,-2.139,'#1c2227')
+    trim(.123,.028,.067,side*.681,.382,-2.147,'#a4abbd')
+    trim(.037,.041,1.686,side*.87,.342,.006,'#272c30')
+    for (const z of [.008,1.086]) trim(.041,.034,.171,side*.883,.758,z,'#929eaa')
+    trim(.055,.103,.196,side*.858,.874,-.837,'#111418')
+    trim(.042,.029,2.38,side*.797,.939,.234,'#858f97')
+    trim(.194,.115,.194,side*.926,.94,-.83,'#232735')
+    trim(.155,.074,.054,side*.929,.94,-.739,'#68778c')
+    trim(.18,.066,.061,side*.55,.241,2.10,'#797f83')
+    trim(.196,.039,.08,side*.614,.365,2.086,'#5d1f26')
+    trim(.086,.493,.055,side*.744,1.159,.875,'#18222d',side*.286)
+    for (const z of [-1.322,1.328]) {
+      const tyre = new CylinderGeometry(.336,.336,.202,12).rotateZ(Math.PI/2)
+        .translate(side*.813,.336,z)
+      const rim = new CylinderGeometry(.224,.224,.022,10).rotateZ(Math.PI/2)
+        .translate(side*.916,.336,z)
+      parts.push(painted(tyre,'#12151a'),painted(rim,'#788591'))
+      const blades: number[] = []
+      for (let i=0; i<5; i++) {
+        const angle = i*Math.PI*.4
+        for (const [r,a] of [[.06,angle],[.195,angle-side*.364],[.195,angle+side*.36]]) {
+          blades.push(side*.93,.336 + Math.cos(a)*r,z+Math.sin(a)*r)
+        }
+      }
+      const wheel = new BufferGeometry()
+      wheel.setAttribute('position',new Float32BufferAttribute(blades,3))
+      wheel.computeVertexNormals()
+      parts.push(painted(wheel,'#343943'))
     }
   }
   return merged(parts)
 }
 
 function lamps(front: boolean) {
-  return merged([-1, 1].map(side =>
-    new BoxGeometry(front ? .44 : .51, .105, .09)
-      .translate(side * .60, .76, front ? -2.11 : 2.015)))
+  const parts: BufferGeometry[] = [-1,1].flatMap(s => [
+    new BoxGeometry(.444,.035,.034).rotateZ(s*.08).translate(s*.494,.758,front?-2.189:2.135),
+    new BoxGeometry(.056,.041,.218).rotateY(s*(front ? .58 : -.58)).translate(s*.76,.775,front?-2.094:2.039),
+    new BoxGeometry(.195,.035,.037).translate(s*.533,.708,front?-2.19:2.139),
+  ])
+  if (!front) parts.push(new BoxGeometry(.33,.035,.034).translate(0,1.354,1.15))
+  // Light footprints share the front and rear lamp draws. No city-wide
+  // spotlights, shadow cameras or extra per-vehicle render targets.
+  parts.push(new PlaneGeometry(front ? 8.2 : 3.5,front ? 13 : 3.8)
+    .rotateX(-Math.PI/2).translate(0,.028,front ? -8.66 : 4.06))
+  return merged(parts)
+}
+
+function fleetLights() {
+  const lens = new MeshBasicMaterial({transparent:true,depthWrite:false,blending:AdditiveBlending})
+  lens.onBeforeCompile = shader => {
+    const field = 'varying vec3 vLampFootprint;'
+    shader.vertexShader = shader.vertexShader.replace('#include <common>','#include <common>\n'+field)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float heightScale = length(instanceMatrix[1].xyz)/max(.0001,length(instanceMatrix[0].xyz));
+        if (heightScale>1.085 && position.y>1.) transformed.z+=.32;
+        vLampFootprint=vec3(position.xz,0.);
+        if (position.y<.1) {
+          vLampFootprint.z = cameraPosition.y > instanceMatrix[3].y+.06 ? 1. : -1.;
+        }`)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>','#include <common>\n'+field)
+      .replace('#include <opaque_fragment>', `
+        if (vLampFootprint.z<0.) discard;
+        if (vLampFootprint.z>.5) {
+          bool front=vLampFootprint.y<0.;
+          float along=abs(vLampFootprint.y)-2.16;
+          float width=front ? .42+.178*along : .51+.163*along;
+          float side=(abs(vLampFootprint.x)-.608)/width;
+          float spread=exp2(-side*side*2.17);
+          float fade=front ? smoothstep(.85,3.4,along)*(1.-smoothstep(4.3,12.7,along)) :
+                             smoothstep(.0,.81,along)*(1.-smoothstep(.84,3.65,along));
+          diffuseColor.a *= fade*spread*(front ? .038 : .015)*smoothstep(1.,2.4,max3(outgoingLight));
+        }
+        #include <opaque_fragment>`)
+  }
+  return lens
+}
+
+function fleetPaint() {
+  const paint = new MeshStandardMaterial({ vertexColors:true, roughness:.32, metalness:.38 })
+  paint.name = 'Traffic · enamel and detailing'
+  paint.onBeforeCompile = shader => {
+    // Only the enamel takes the instance tint. Glass, rubber, number plates
+    // and brightwork retain their own finish in the same draw.
+    shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+      if (color.r < .62) vColor.rgb = color.rgb;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      float variant = length(instanceMatrix[1].xyz)/max(.0001,length(instanceMatrix[0].xyz));
+      if (variant > 1.085 && position.y > 1. && position.z > .8) {
+        transformed.z += smoothstep(.92,1.38,position.y)*.32;
+      }`)
+  }
+  return paint
 }
 
 interface Route {
@@ -86,6 +199,7 @@ interface Route {
 
 interface Driver {
   cruise: number
+  speed: number
   paint: Color
   route?: Route
   x: number
@@ -94,6 +208,7 @@ interface Driver {
   yaw: number
   presence: number
   retry: number
+  braking: boolean
 }
 
 function yawOf(hit: RoadHit, direction: Direction) {
@@ -103,11 +218,11 @@ function yawOf(hit: RoadHit, direction: Direction) {
 /** Global instancing for the entire resident window. Routing retains the source
  * line's identity so a newly loaded tile cannot inherit the previous route. */
 export class Traffic {
-  private readonly bodies = new InstancedMesh(bodyGeometry(), new MeshStandardMaterial({
-    vertexColors: true, roughness: .42, metalness: .36,
-  }), COUNT)
-  private readonly fronts = new InstancedMesh(lamps(true), new MeshBasicMaterial(), COUNT)
-  private readonly rears = new InstancedMesh(lamps(false), new MeshBasicMaterial(), COUNT)
+  private readonly bodies = new InstancedMesh(bodyGeometry(),fleetPaint(),COUNT)
+  private readonly running = new Color(1,1,1)
+  private readonly stop = new Color(3,3,3)
+  private readonly fronts = new InstancedMesh(lamps(true), fleetLights(), COUNT)
+  private readonly rears = new InstancedMesh(lamps(false), fleetLights(), COUNT)
   private readonly batches = [this.bodies, this.fronts, this.rears]
   private readonly pose = new Object3D()
   private readonly drivers: Driver[] = []
@@ -119,19 +234,21 @@ export class Traffic {
   private poolZ = Infinity
   private driveSide: DriveSide = 1
 
-  constructor(scene: Scene, private readonly index: RoadIndex) {
+  constructor(scene: Scene, private readonly index: RoadIndex, private readonly lights?: Crossings) {
     this.bodies.name = 'Traffic bodies'
     this.fronts.name = 'Traffic headlights'
     this.rears.name = 'Traffic taillights'
     for (const mesh of this.batches) {
       mesh.count = 0
       mesh.frustumCulled = false
+      mesh.layers.enable(1)
+      mesh.receiveShadow = true
       mesh.instanceMatrix.setUsage(DynamicDrawUsage)
       scene.add(mesh)
     }
     for (let i = 0; i < COUNT; i++) {
-      this.drivers.push({ cruise: 6.5 + this.random() * 6, paint: new Color(palette[i % palette.length]),
-        x: 0, y: 0, z: 0, yaw: 0, retry: 0, presence: 0 })
+      this.drivers.push({ speed: 0, cruise: 6.5 + this.random() * 6, paint: new Color(palette[i % palette.length]),
+        x: 0, y: 0, z: 0, yaw: 0, retry: 0, presence: 0, braking: false })
     }
     this.setNightFactor(1)
   }
@@ -139,7 +256,7 @@ export class Traffic {
   setNightFactor(value: number) {
     const n = Math.max(0, Math.min(1, value))
     this.fronts.material.color.set('#d7edff').multiplyScalar(.82 + 3.5 * n)
-    this.rears.material.color.set('#ff4334').multiplyScalar(1.3 + 6 * n)
+    this.rears.material.color.set('#ff2824').multiplyScalar(1.09 + 3.33 * n)
   }
 
   setDriveSide(side: DriveSide) {
@@ -185,6 +302,7 @@ export class Traffic {
           Math.hypot(px - other.x, pz - other.z) < 9)) continue
       driver.x = px
       driver.z = pz
+      driver.speed = driver.cruise
       driver.yaw = yawOf(s, direction)
       driver.route = { hit: s, direction, t, enterT: t, lateralX: offset.x, lateralZ: offset.z, enterYaw: driver.yaw }
       return
@@ -225,18 +343,37 @@ export class Traffic {
     return next
   }
 
-  private drive(driver: Driver, dt: number) {
+  private drive(driver: Driver, dt: number, x: number, z: number, layer?: number) {
     let route = driver.route!
     const current = this.index.resolve(route.hit.key, driver.x, driver.z)
     if (!current || current.line !== route.hit.line) { driver.route = undefined; return }
     route.hit = current
-    let distance = driver.cruise * dt
+    const stop = this.lights?.stop(driver.x,driver.z,current.tx*route.direction,current.tz*route.direction,
+      roadSurfaceY(current.line.roadClass,current.line.layer),current.width,driver.speed) ?? Infinity
+    // Ease back up to the route speed after waiting behind a light or a queue.
+    const rate = Math.min(driver.cruise,driver.speed+3.5*dt,Math.sqrt(stop*7.5),stop*1.75)
+    let distance = rate * dt
+    if (layer === current.line.layer) {
+      const dx = x-driver.x, dz = z-driver.z
+      const range = (dx*current.tx+dz*current.tz)*route.direction
+      const lateral = Math.abs(dx*current.tz-dz*current.tx)
+      // Leave a parked player room to orbit and a moving player a braking
+      // interval. Opposing traffic can still pass in the other lane.
+      if (range>0 && range<20 && lateral<2.45) {
+        distance *= Math.min(1,Math.max(0,(range-11.5)/6))
+      }
+    }
     // Preserve a short headway when two routes merge into the same lane.
     for (const other of this.drivers) {
       const leader = other.route
       if (!leader || leader === route || leader.hit.key !== current.key || leader.direction !== route.direction) continue
       const ahead = (leader.t - route.t) * route.direction * current.length
       if (ahead > 0) distance = Math.min(distance, Math.max(0, ahead - 5.3))
+    }
+    if (dt>0) {
+      const speed=distance/dt
+      driver.braking = speed < .4 || speed < driver.speed-.005
+      driver.speed = speed
     }
     for (let hop = 0; hop < 8; hop++) {
       const left = (route.direction === 1 ? 1-route.t : route.t) * route.hit.length
@@ -260,7 +397,7 @@ export class Traffic {
     driver.yaw = route.enterYaw + Math.atan2(Math.sin(yaw), Math.cos(yaw)) * u
   }
 
-  update(delta: number, playerX: number, playerZ: number) {
+  update(delta: number, playerX: number, playerZ: number, layer?: number, eye?: {x:number;y:number;z:number}) {
     const dt = Math.min(.1, Math.max(0, delta))
     if (this.index.revision !== this.revision || Math.hypot(playerX-this.poolX, playerZ-this.poolZ) > 45) {
       this.refreshPool(playerX, playerZ)
@@ -277,18 +414,28 @@ export class Traffic {
         if (Math.hypot(driver.x - playerX, driver.z - playerZ) > 400 && this.nearbyRoads) {
           driver.route = undefined
         } else {
-          this.drive(driver, dt)
+          this.drive(driver, dt, playerX, playerZ, layer)
         }
       }
       driver.presence = Math.max(0, Math.min(1, driver.presence + (driver.route ? 1 : -1) * dt * 3))
       if (!driver.presence) continue
       // A short scale ease hides replacement of a removed road before a new spawn.
       const scale = driver.presence * driver.presence * (3 - 2 * driver.presence)
+      if (eye && eye.y < 10) {
+        const dx = driver.x - eye.x, dz = driver.z - eye.z
+        // Fast overtakes can send a chase camera through another vehicle.
+        // Exclude a car wholly behind the focal point while it covers the lens.
+        const ex = playerX-eye.x, ez = playerZ-eye.z
+        const t = Math.max(0, Math.min(.78, (dx*ex+dz*ez)/Math.max(.1,ex*ex+ez*ez)))
+        if ((dx-t*ex)**2+(dz-t*ez)**2 < 2.75**2) continue
+      }
       this.pose.position.set(driver.x, driver.y, driver.z)
       this.pose.rotation.y = driver.yaw
-      this.pose.scale.setScalar(scale)
+      const wagon = i%4 === 1
+      this.pose.scale.set(scale,scale*(wagon ? 1.12 : 1),scale*(wagon ? 1.04 : i%4 === 3 ? .94 : 1))
       this.pose.updateMatrix()
       this.bodies.setColorAt(row, driver.paint)
+      this.rears.setColorAt(row, driver.braking ? this.stop : this.running)
       for (const mesh of this.batches) mesh.setMatrixAt(row, this.pose.matrix)
       row++
     }
@@ -297,6 +444,12 @@ export class Traffic {
       mesh.instanceMatrix.needsUpdate = true
     }
     if (this.bodies.instanceColor) this.bodies.instanceColor.needsUpdate = true
+    if (this.rears.instanceColor) this.rears.instanceColor.needsUpdate = true
+  }
+
+  /** Map rendering never touches the instance matrices or mutates a route. */
+  visitDrivers(draw: (x: number, z: number, yaw: number, alpha: number) => void) {
+    for (const car of this.drivers) if (car.presence > 0) draw(car.x, car.z, -car.yaw, car.presence)
   }
 
   /** Driver fractions stay tile-local. Translate silhouettes fading from a

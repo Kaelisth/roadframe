@@ -8,21 +8,21 @@ export type WeatherKind = 'clear' | 'rain' | 'fog'
 
 export const atmospheres = {
   night: {
-    background: 0x293951, ground: 0x425675, fogDensity: 0.0041,
-    sky: 0x9ab8e9, bounce: 0x635d83, skyIntensity: 0.92,
-    sun: 0xb3d3ff, sunIntensity: 1.22, sunPosition: [42, 55, -55],
-    exposure: 1.04, environmentIntensity: 0.48, nightFactor: 1, bloomStrength: 0.33,
+    background: 0x344d6b, ground: 0x60646b, fogDensity: 0.00485,
+    sky: 0x9ebbea, bounce: 0x50627b, skyIntensity: 0.88,
+    sun: 0xb3d3ff, sunIntensity: 1.37, sunPosition: [42, 55, -55],
+    exposure: 1.065, environmentIntensity: 0.39, nightFactor: 1, bloomStrength: 0.30,
   },
   dusk: {
-    background: 0xa88e95, ground: 0x807979, fogDensity: 0.00355,
+    background: 0xe5a288, ground: 0x767473, fogDensity: 0.00355,
     sky: 0xa6bde4, bounce: 0x937789, skyIntensity: 1.22,
-    sun: 0xffb279, sunIntensity: 2.65, sunPosition: [-75, 24, -48],
+    sun: 0xffb279, sunIntensity: 3.75, sunPosition: [-75, 24, -48],
     exposure: 1.02, environmentIntensity: 0.65, nightFactor: 0.52, bloomStrength: 0.31,
   },
   day: {
-    background: 0xb4cad9, ground: 0xa2a8ab, fogDensity: 0.0035,
-    sky: 0xe2eeff, bounce: 0xb6afaa, skyIntensity: 1.45,
-    sun: 0xffe5c3, sunIntensity: 2.35, sunPosition: [45, 75, -40],
+    background: 0xb0ccdf, ground: 0x989794, fogDensity: 0.0035,
+    sky: 0xe2eeff, bounce: 0xb6afaa, skyIntensity: 1.23,
+    sun: 0xffe5c3, sunIntensity: 3.55, sunPosition: [45, 75, -40],
     exposure: 0.96, environmentIntensity: 0.8, nightFactor: 0, bloomStrength: 0.10,
   },
 } as const

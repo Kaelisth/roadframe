@@ -84,7 +84,7 @@ export class PavingClearance {
     }
   }
 
-  emit(batch:FacetBatch, quad:FacetVertex[], roads:PavingMask[]) {
+  emit(batch:FacetBatch, quad:FacetVertex[], roads:PavingMask[], inner:number, joinA:number, joinB:number) {
     const obstructions=new Set(roads)
     const box=bounds(quad)
     this.cells(box,key=>{
@@ -106,6 +106,17 @@ export class PavingClearance {
       if (clean.length < 3) continue
       if (signedArea(clean)>0) clean.reverse()
       facet(batch,clean,0xbec1ba,this.span)
+      // Close the outside and the cut ends down to the plaza. Do not cap
+      // miters between consecutive sections or the side backed by the kerb.
+      for (let i=0; i<clean.length; i++) {
+        const a = clean[i], b = clean[(i+1)%clean.length]
+        if (Math.abs(a.u-inner)<epsilon && Math.abs(b.u-inner)<epsilon) continue
+        if (Math.abs(a.v-b.v)<epsilon && (Math.abs(a.v-joinA)<epsilon || Math.abs(a.v-joinB)<epsilon)) continue
+        // A partition can share an edge with a neighbouring patch. Both sides
+        // are already filled there, even after clipping a concave obstruction.
+        if (patches.length>1 && patches.some(other=>other!==p && other.includes(a) && other.includes(b))) continue
+        facet(batch,[a,{...a,y:-.08},{...b,y:-.08},b],0x898b89,this.span)
+      }
     }
   }
 

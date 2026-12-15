@@ -1,233 +1,142 @@
 import {
-  BoxGeometry, BufferGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, Group,
-  InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, MeshStandardMaterial, Object3D,
-  Quaternion, SpotLight, Vector3,
+  DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
+  MeshStandardMaterial, Object3D, SpotLight, Vector3,
 } from 'three'
+import { CityStrip } from '../visuals/cityStrip'
+import { AXLES, makeBodywork, tailStrip, wheelGeometry, WHEEL_RADIUS } from './coachwork'
+export { WHEEL_RADIUS } from './coachwork'
 
-type Point = [number, number, number]
-const WHITE = '#ffffff'
-const tailStrip = { width: 1.51, y: .708, z: 2.15 } as const
-export const WHEEL_RADIUS = 0.38
-const AXLES = [-1.34, 1.33] as const
-
-/** Bake small static details into the buffers for their finish. */
-class Panels {
-  private positions: number[] = []
-  private colors: number[] = []
-  private tint = new Color()
-
-  triangle(a: Point, b: Point, c: Point, color: string) {
-    this.positions.push(...a, ...b, ...c)
-    this.tint.set(color)
-    for (let i = 0; i < 3; i++) this.colors.push(this.tint.r, this.tint.g, this.tint.b)
-  }
-
-  quad(a: Point, b: Point, c: Point, d: Point, color: string) {
-    this.triangle(a, b, c, color)
-    this.triangle(a, c, d, color)
-  }
-
-  private append(geometry: BufferGeometry, color: string) {
-    const points = geometry.getAttribute('position')
-    const index = geometry.getIndex()
-    const count = index ? index.count : points.count
-    this.tint.set(color)
-    for (let i = 0; i < count; i++) {
-      const n = index ? index.getX(i) : i
-      this.positions.push(points.getX(n), points.getY(n), points.getZ(n))
-      this.colors.push(this.tint.r, this.tint.g, this.tint.b)
-    }
-    geometry.dispose()
-  }
-
-  box(x: number, y: number, z: number, w: number, h: number, d: number, color: string) {
-    this.append(new BoxGeometry(w, h, d).translate(x, y, z), color)
-  }
-
-  bar(a: Point, b: Point, height: number, depth: number, color: string) {
-    const start = new Vector3(...a), end = new Vector3(...b)
-    const axis = end.clone().sub(start)
-    const geo = new BoxGeometry(axis.length(), height, depth)
-    geo.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(1, 0, 0), axis.normalize()))
-    const mid = start.lerp(end, 0.5)
-    this.append(geo.translate(mid.x, mid.y, mid.z), color)
-  }
-
-  finish() {
-    const geometry = new BufferGeometry()
-    geometry.setAttribute('position', new Float32BufferAttribute(this.positions, 3))
-    geometry.setAttribute('color', new Float32BufferAttribute(this.colors, 3))
-    geometry.computeVertexNormals()
-    geometry.computeBoundingSphere()
-    return geometry
-  }
+export const finishes = {
+  ember: '#ff590f', alpine: '#c4d3df', riviera: '#00a5ad', garnet: '#b61936', graphite: '#434d5d',
 }
+export type Finish = keyof typeof finishes
 
-function bodywork(paint: Panels, trim: Panels) {
-  // Sections along the longitudinal axis shape both fender crowns and open wheel arches.
-  const sections: [number, number, number][] = [
-    [-2.16, .76, .53], [-1.96, .90, .60], [-1.77, .96, .73], [-1.61, .985, .83],
-    [-1.34, .997, .88], [-1.07, .98, .87], [-.91, .94, .835], [-.65, .91, .83],
-    [.43, .94, .83], [.88, .98, .86], [1.07, 1.0, .90], [1.33, 1.01, .93],
-    [1.59, 1.0, .91], [1.76, .98, .87], [1.98, .93, .85], [2.13, .81, .79],
-  ]
-  const orange = '#fa6228'
-  const colors = ['#222932', '#944025', '#d45123', orange, '#ff7a39', '#ff7a39', orange, '#d45123', '#944025']
-  const rings = sections.map(([z, w, y]) => {
-    const axleDistance = Math.min(...AXLES.map(axle => Math.abs(z - axle)))
-    const arch = axleDistance < .422 ? WHEEL_RADIUS + Math.sqrt(.422 ** 2 - axleDistance ** 2) : .205
-    return [
-      [-.94*w, arch, z], [.94*w, arch, z], [w, arch+.025, z],
-      [w, y-.065, z], [.86*w, y, z], [0, y+.025, z],
-      [-.86*w, y, z], [-w, y-.065, z], [-w, arch+.025, z],
-    ] satisfies Point[]
+// Fine shop lights would disappear in the low-frequency PMREM used by the city.
+// Sample a higher-frequency strip of window and luminaire reflections in the clear coat.
+function lacquer(strip: CityStrip, glass: boolean, night: {value:number}, travel: {value:number}) {
+  const material = new MeshPhysicalMaterial({
+    side: DoubleSide, vertexColors: true, color: glass ? '#1c2b38' : finishes.ember,
+    metalness: glass ? .24 : .53, roughness: glass ? .123 : .25,
+    clearcoat: 1, clearcoatRoughness: glass ? .045 : .104,
   })
-  for (let i = 1; i < rings.length; i++) {
-    const a = rings[i-1], b = rings[i]
-    for (let j = 0; j < a.length; j++) {
-      const k = (j + 1) % a.length
-      paint.quad(a[j], a[k], b[k], b[j], colors[j])
-    }
+  material.name = glass ? 'Smoked solar glass' : 'Pearlescent enamel'
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uCarNight = night
+    shader.uniforms.uTravel = travel
+    shader.uniforms.uGlass = { value: Number(glass) }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPanel;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPanel = position;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vPanel;
+        uniform float uCarNight, uTravel, uGlass;
+        float stripLight(float a, float centre, float spread) {
+          float d = (a - centre) / spread;
+          return exp2(-d*d);
+        }`)
+      .replace('#include <opaque_fragment>', `
+        vec3 ray = normalize(vViewPosition);
+        vec3 world = inverseTransformDirection(reflect(-ray, normal), viewMatrix);
+        float grazing = 1. - saturate(dot(normal,ray));
+        float fresnel = .065 + .42 * pow(grazing,3.) + uGlass*.046;
+        vec2 pano = vec2(atan(world.z, world.x)*.15915494+.5, world.y);
+        float phi = pano.x*6.283185;
+        float offset = vPanel.z*.034 + .052*sin(phi*4.) + .015*vPanel.x;
+        float h = pano.y + offset;
+        float x = pano.x*72. + vPanel.x*.76 + sin(phi)*sin(uTravel)*.34;
+        float floorNo = h*11.;
+        vec2 pane = fract(vec2(x,floorNo));
+        vec2 cell = floor(vec2(x,floorNo));
+        float hash = fract(sin(dot(cell,vec2(57.,91.)))*8641.);
+        float lit = smoothstep(.08,.21,pane.x)*(1.-smoothstep(.86,.98,pane.x)) *
+          smoothstep(.12,.3,pane.y)*(1.-smoothstep(.62,.85,pane.y));
+        lit *= smoothstep(.05,.19,h)*(1.-smoothstep(.48,.71,h))*smoothstep(.55,.88,hash);
+        lit *= 1.-smoothstep(.18,1.3,fwidth(x)+fwidth(floorNo));
+        float canopy = stripLight(h,.32+.12*cos(phi*3.),.052);
+        float rim = stripLight(h,.18,.04)*(.5+.5*sin(phi*11.));
+        float overhead = stripLight(world.y,.81+.08*cos(phi*2.),.028);
+        vec3 streak = vec3(.48,.76,1.0)*(1.7*canopy + .83*overhead)
+                    + vec3(1.,.64,.32)*rim*2.8;
+        streak += lit*mix(vec3(1.,.45,.17),vec3(.41,.83,1.),step(.75,hash))*2.75;
+        outgoingLight += streak*fresnel*(.5+.65*uCarNight);
+        outgoingLight += diffuseColor.rgb*(1.-uGlass)*(.19+.23*max(0.,-world.y))*uCarNight;
+        outgoingLight *= mix(.56,1.,smoothstep(.16,.63,vPanel.y));
+        // Rear demister in glass space. Analytic coverage survives pixel-size
+        // changes at grazing angles without subpixel geometry crossing the pane.
+        if (uGlass > .5 && vPanel.z > .66 && vPanel.z < 1.64 && abs(vPanel.x) < .59) {
+          float wire = (vPanel.z-.69)/.102;
+          float d = abs(fract(wire+.5)-.5);
+          float w = max(.006,fwidth(wire)*.5);
+          float coverage = (1.-smoothstep(.013-w,.013+w,d))*min(1.,.026/w);
+          outgoingLight = mix(outgoingLight,vec3(.050,.049,.041),coverage*.58);
+        }
+        #include <opaque_fragment>`)
+    strip.apply(shader)
   }
-  for (const [cap, front] of [[rings[0], true], [rings[rings.length-1], false]] as const) {
-    for (let j = 1; j < cap.length-1; j++) {
-      paint.triangle(cap[0], front ? cap[j+1] : cap[j], front ? cap[j] : cap[j+1], orange)
-    }
-  }
-
-  // Faceted fastback greenhouse. Its lower edge sits inside the shoulder sheet metal.
-  const lf: Point = [-.805,.84,-1.0], rf: Point = [.805,.84,-1.0]
-  const lt: Point = [-.625,1.25,-.39], rt: Point = [.625,1.25,-.39]
-  const lb: Point = [-.595,1.28,.42], rb: Point = [.595,1.28,.42]
-  const lr: Point = [-.83,.915,1.34], rr: Point = [.83,.915,1.34]
-  trim.quad(rf, lf, lt, rt, '#355164')
-  trim.quad(lr, rr, rb, lb, '#263d50')
-  trim.quad(lf, lr, lb, lt, '#293e4d')
-  trim.quad(rr, rf, rt, rb, '#293e4d')
-  paint.quad(lt, lb, rb, rt, '#f47738')
-  for (const side of [-1, 1]) {
-    const sidePoint = (p: Point): Point => [side * Math.abs(p[0]), p[1], p[2]]
-    paint.bar(sidePoint(lf), sidePoint(lt), .038, .051, orange)
-    paint.bar(sidePoint(lt), sidePoint(lb), .032, .045, orange)
-    paint.bar(sidePoint(lb), sidePoint(lr), .043, .09, orange)
-    trim.bar([side*.831,.87,.26], [side*.618,1.273,.14], .027, .058, '#111a25')
-    trim.bar([side*.933,.32,-.89], [side*.97,.31,.91], .09, .076, '#27313a')
-    trim.box(side*.927, .72, .21, .026, .022, .155, '#343a40')
-    trim.bar([side*.82,.875,-.63], [side*1.014,.929,-.69], .031, .041, '#191f28')
-    paint.box(side*1.039, .948, -.70, .162, .071, .15, orange)
-    trim.box(side*1.037, .951, -.619, .134, .044, .012, '#657e87')
-    trim.box(side*.50, .827, 2.025, .24, .042, .11, '#242b34')
-    trim.box(side*.58, .31, 2.12, .22, .062, .055, '#20242c')
-  }
-  trim.box(0,.338,-2.154,1.16,.115,.038,'#151d25')
-  trim.box(0,.237,-2.098,1.55,.047,.14,'#262e35')
-  trim.box(0,.681,2.129,1.53,.145,.033,'#252834')
-  trim.box(0,.703,2.145,1.55,.10,.016,'#8c1023')
-  trim.box(0,.475,2.136,.41,.118,.017,'#252c35')
-  trim.box(0,.477,2.146,.34,.078,.012,'#91a2ab')
-  for (const side of [-1,1]) {
-    for (const z of [-1.42,-1.35,-1.28]) {
-      trim.box(.50*side,.900,z,.23,.009,.025,'#34343a')
-    }
-  }
-  trim.box(0,.842,2.023,1.76,.044,.14,'#31313b')
-  trim.box(0,.31,2.102,.83,.124,.078,'#202631')
-  for (const x of [-.22,0,.22]) trim.box(x,.252,2.10,.035,.105,.19,'#2d3439')
+  return material
 }
 
-function lamps(front: Panels, rear: Panels) {
-  for (const side of [-1, 1]) {
-    front.bar([side*.35,.473,-2.166],[side*.69,.495,-2.166],.062,.026,WHITE)
-    front.bar([side*.69,.495,-2.166],[side*.90,.568,-1.966],.056,.034,WHITE)
-    rear.bar([side*.74,.707,2.151],[side*.88,.735,2.059],.05,.038,WHITE)
-  }
-  rear.box(0,tailStrip.y,tailStrip.z,tailStrip.width,.056,.027,WHITE)
-}
-
-function wheelGeometry() {
-  const wheel = new Panels()
-  const point = (axial: number, r: number, a: number): Point =>
-    [axial, r * Math.cos(a), r * Math.sin(a)]
-  const profile = [[-.12,.206],[-.121,.267],[-.108,.342],[-.078,WHEEL_RADIUS],[.078,WHEEL_RADIUS],
-    [.108,.342],[.121,.267],[.12,.206]]
-  const rings = ['#838c94','#252932','#292d34','#23252c','#292d34','#252932','#838c94']
-  const n = 20
-  for (let i = 0; i < n; i++) {
-    const a = i/n*Math.PI*2, b = (i+1)/n*Math.PI*2
-    for (let j = 1; j < profile.length; j++) {
-      const [x, r] = profile[j-1], [x1, r1] = profile[j]
-      wheel.quad(point(x,r,a), point(x,r,b), point(x1,r1,b), point(x1,r1,a), rings[j-1])
-    }
-    for (const sign of [-1, 1]) {
-      const center: Point = [sign*.116,0,0]
-      const a0 = sign*a, a1 = sign*b
-      wheel.triangle(center, point(sign*.116,.211,a0), point(sign*.116,.211,a1), '#2b3641')
-      if (i % 4 !== 0) continue
-      wheel.quad(point(sign*.123,.035,a0), point(sign*.123,.204,a0+sign*.12),
-        point(sign*.123,.20,a1+sign*.14), point(sign*.123,.042,a1), '#a5b0bc')
-    }
-  }
-  return wheel.finish()
-}
-
-/** A single draw animates the four identical wheels from their independent local pivot matrices. */
 export class Coupe {
   readonly body = new Group()
   readonly wheels = new Group()
-  private readonly paint = new MeshStandardMaterial({
-    vertexColors: true, roughness: .32, metalness: .46, emissive: '#391008', emissiveIntensity: .34,
-  })
-  private readonly glass = new MeshStandardMaterial({
-    vertexColors: true, roughness: .18, metalness: .32,
-  })
-  private readonly head = new MeshLambertMaterial({ color: 0x050709, emissive: '#e5f6ff' })
-  private readonly tail = new MeshLambertMaterial({ color: 0x260609, emissive: '#ff182e' })
-  private readonly wheelFinish = new MeshStandardMaterial({ vertexColors: true, roughness: .48, metalness: .25 })
-  private readonly beam = new SpotLight('#dceaff', 0, 66, Math.PI/6, .6, 2)
+  private readonly night = {value:1}
+  private readonly travel = {value:0}
+  readonly strip = new CityStrip()
+  private readonly paint = lacquer(this.strip,false, this.night, this.travel)
+  private readonly glass = lacquer(this.strip,true, this.night, this.travel)
+  private readonly trim = new MeshStandardMaterial({ side: DoubleSide, vertexColors:true, metalness:.28, roughness:.38 })
+  private readonly alloy = new MeshStandardMaterial({ side:DoubleSide, vertexColors:true, metalness:.62, roughness:.24 })
+  private readonly head = new MeshBasicMaterial({side:DoubleSide,vertexColors:true})
+  private readonly tail = new MeshBasicMaterial({side:DoubleSide,vertexColors:true})
+  private readonly wheelFinish = new MeshStandardMaterial({ side: DoubleSide, vertexColors:true, roughness:.46, metalness:.31 })
+  private readonly beam = new SpotLight('#e0eeff', 0, 54, Math.PI*.179, .77, 2)
   private readonly wheelBatch = new InstancedMesh(wheelGeometry(), this.wheelFinish, 4)
   private readonly pivots: { steer: Group; roll: Object3D; front: boolean }[] = []
   private readonly wheelMatrix = new Matrix4()
-  private night = 1
   private braking = false
   private lastSteer = NaN
   private lastSpin = NaN
 
   constructor() {
-    const paint = new Panels(), trim = new Panels(), front = new Panels(), rear = new Panels()
-    bodywork(paint, trim)
-    lamps(front, rear)
+    const parts = makeBodywork()
     this.body.name = 'Coupe · sprung body'
-    this.body.add(new Mesh(paint.finish(),this.paint), new Mesh(trim.finish(),this.glass),
-      new Mesh(front.finish(),this.head), new Mesh(rear.finish(),this.tail))
+    this.body.add(new Mesh(parts.paint,this.paint), new Mesh(parts.glass,this.glass),
+      new Mesh(parts.trim,this.trim), new Mesh(parts.metal,this.alloy),
+      new Mesh(parts.head,this.head), new Mesh(parts.rear,this.tail))
     this.wheels.name = 'Coupe · axles'
     this.wheelBatch.name = 'Coupe · four wheels'
     this.wheelBatch.instanceMatrix.setUsage(DynamicDrawUsage)
-    // All instances remain inside the same car-sized volume and always move together.
     this.wheelBatch.frustumCulled = false
     this.wheels.add(this.wheelBatch)
     for (const axle of AXLES) {
       for (const side of [-1,1]) {
         const steer = new Group(), roll = new Object3D()
-        // The steered tyre envelope still fits inside the 1.12 m mirror half-width.
-        steer.position.set(side*.84, WHEEL_RADIUS, axle)
+        steer.position.set(side*(axle<0 ? .839 : .877), WHEEL_RADIUS, axle)
         steer.add(roll)
         this.wheels.add(steer)
         this.pivots.push({ steer, roll, front: axle < 0 })
       }
     }
     this.beam.name = 'Coupe · dipped beam'
-    this.beam.position.set(0,.53,-2.07)
-    this.beam.target.position.set(0,-.72,-19)
+    this.beam.position.set(0,.58,-2.31)
+    this.beam.target.position.set(0,-1.05,-18)
     this.body.add(this.beam, this.beam.target)
+    for (const part of this.body.children) {
+      part.layers.enable(1)
+      part.receiveShadow = true
+    }
+    this.wheelBatch.layers.enable(1)
     this.setNightFactor(1)
     this.animateWheels(0,0)
   }
 
+  setFinish(finish: Finish) { this.paint.color.set(finishes[finish]) }
+
   setNightFactor(value: number) {
-    this.night = Math.min(1, Math.max(0, value))
-    // Vary intensity rather than visibility so Three retains the same light-count shader variant.
-    this.beam.intensity = 1500 * this.night ** 1.5
-    this.head.emissiveIntensity = 1.05 + 4.1 * this.night
+    const n = this.night.value = Math.min(1,Math.max(0,value))
+    this.beam.intensity = 448 * n**1.5
+    this.head.color.setRGB(1.4,1.68,1.93).multiplyScalar(.62+2.4*n)
     this.updateTail()
   }
 
@@ -237,7 +146,6 @@ export class Coupe {
     this.updateTail()
   }
 
-  /** The wet road uses the same light bar and sprung transform as the visible lens. */
   getTailLightSpan(left: Vector3, right: Vector3) {
     this.body.updateWorldMatrix(true, false)
     left.set(-tailStrip.width / 2, tailStrip.y, tailStrip.z).applyMatrix4(this.body.matrixWorld)
@@ -245,13 +153,14 @@ export class Coupe {
   }
 
   private updateTail() {
-    this.tail.emissiveIntensity = this.braking ? 15 : 1.5 + 4.3*this.night
+    this.tail.color.setRGB(1,.008,.013).multiplyScalar(this.braking ? 14 : 2.25 + 3*this.night.value)
   }
 
   animateWheels(steering: number, spin: number) {
     if (steering === this.lastSteer && spin === this.lastSpin) return
     this.lastSteer = steering
     this.lastSpin = spin
+    this.travel.value = -spin
     for (const [i, pivot] of this.pivots.entries()) {
       pivot.steer.rotation.y = pivot.front ? -steering*.46 : 0
       pivot.roll.rotation.x = spin
@@ -263,14 +172,16 @@ export class Coupe {
   }
 
   dispose() {
-    for (const part of this.body.children) if (part instanceof Mesh) part.geometry.dispose()
+    for (const part of this.body.children) {
+      if (part instanceof Mesh) {
+        part.geometry.dispose()
+        part.material.dispose()
+      }
+    }
     this.wheelBatch.dispose()
     this.wheelBatch.geometry.dispose()
     this.wheelFinish.dispose()
-    this.paint.dispose()
-    this.glass.dispose()
-    this.head.dispose()
-    this.tail.dispose()
     this.beam.dispose()
+    this.strip.dispose()
   }
 }

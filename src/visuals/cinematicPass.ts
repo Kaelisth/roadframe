@@ -1,8 +1,20 @@
 import { UnsignedByteType, type Texture, type WebGLRenderTarget } from 'three'
 import type { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import type { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
+
+/** A single NaN or half-float overflow can black out the entire image after
+ * five separable blur levels. Sanitize during extraction, before the first
+ * convolution. No extra render target, fullscreen pass or GPU readback. */
+export function protectHighlights(bloom: UnrealBloomPass) {
+  const extractor = bloom.materialHighPassFilter
+  extractor.fragmentShader = extractor.fragmentShader.replace('float v = luminance(', `
+    if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.);
+    texel = clamp(texel, 0., 256.);
+    float v = luminance(`)
+}
 
 const filmShader = {
   name: 'Roadframe cinematic',

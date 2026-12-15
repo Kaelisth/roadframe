@@ -1,4 +1,6 @@
 node_modules/
 dist/
+portable/
+__pycache__/
 .DS_Store
 *.local

@@ -1,5 +1,5 @@
 import type { TileFurniture } from '../map/types'
-import { signedArea, type Point } from './clipping'
+import { clipLine, signedArea, type Point } from './clipping'
 
 const CELL = 32
 type ClearanceTest = (p: Point, radius: number) => boolean
@@ -48,9 +48,12 @@ export function streetSeed(id: string) {
 /** Candidates follow the unclipped source line. The tile owning the fixture's
  * base accepts it after all roads, building footprints and water are known. */
 export class FurnitureSampler {
+  private readonly crossings: Placement[] = []
+  private readonly walks: {x:number,z:number,tx:number,tz:number,deck:number,length:number}[] = []
   private readonly lamps: Placement[] = []
   private readonly trees: Placement[] = []
   private readonly shrubs: Placement[] = []
+  private readonly frontages: number[] = []
   private readonly mounts: FacadeMount[] = []
   private readonly roofLights = new Map<string, {x: number; z: number; y: number}>()
   private readonly shopRoads = new Map<number, ShopRoad[]>()
@@ -107,6 +110,8 @@ export class FurnitureSampler {
       const dx = b.x - a.x, dz = b.z - a.z
       const length = Math.hypot(dx, dz)
       if (length < 4.5) continue
+      const segment = clipLine(a,b,this.span)
+      if (segment) this.frontages.push(segment[0].x,segment[0].z,segment[1].x,segment[1].z,Math.abs(seed+i)%241)
       const nx = sign * dz / length, nz = -sign * dx / length
       const divisions = Math.max(1, Math.floor(length / 28))
       for (let j = 0; j < divisions; j++) {
@@ -120,6 +125,54 @@ export class FurnitureSampler {
           hue: Math.floor(noise(i, j, seed + 11) * 6), priority: noise(i, j, seed + 13) })
       }
     }
+  }
+
+  crossing(x: number, z: number, yaw: number, deck: number) {
+    this.candidate(this.crossings,x,z,yaw,deck,noise(x*16,z*16,8021))
+  }
+
+  promenade(a: Point,b: Point,deck: number) {
+    const dx = b.x-a.x, dz = b.z-a.z, length = Math.hypot(dx,dz)
+    if (length<8) return
+    const count = Math.max(1,Math.round(length/17))
+    for (let i=0; i<count; i++) {
+      const t = (i+.5)/count, x = a.x + dx*t, z = a.z + dz*t
+      if (!this.owns(x,z)) continue
+      this.walks.push({ x,z,tx:dx/length,tz:dz/length,deck,length:Math.min(20,length/count-1.2) })
+    }
+  }
+
+  private packWalks(occupied: Map<number,{x:number;z:number;radius:number}[]>) {
+    const walks: number[] = []
+    const score = (p: Point) => noise(p.x*16,p.z*16,6011)
+    this.walks.sort((a,b) => score(a)-score(b))
+    for (const p of this.walks) {
+      // Intersections are removed by RoadEdges. Verify the complete walking
+      // span against the final set of obstacles, including later buildings.
+      let start = 0, longest = 0, end = 0
+      const count = Math.ceil(p.length/.6)
+      for (let i=0; i<=count; i++) {
+        const d=(i/count-.5)*p.length
+        const x=p.x+p.tx*d, z=p.z+p.tz*d
+        const col = Math.floor(x/CELL), row = Math.floor(z/CELL)
+        const obstacles = this.blockers.get(row*this.columns+col)
+        let blocked = !this.owns(x,z) || !!obstacles?.some(test => test({x,z},.41))
+        for (let r=Math.max(0,row-1); !blocked && r<=Math.min(row+1,this.columns-1); r++) {
+          for (let c=Math.max(0,col-1); !blocked && c<=Math.min(col+1,this.columns-1); c++) {
+            blocked = !!occupied.get(r*this.columns+c)?.some(q=>
+              (q.x-x)**2+(q.z-z)**2 < (q.radius < 1.5 ? 1.24 : .79)**2)
+          }
+        }
+        if (blocked) start=i+1
+        else if (i-start>longest) { longest=i-start; end=i }
+      }
+      const length=longest/count*p.length
+      if (length < 5.75) continue
+      const d=((end-longest*.5)/count-.5)*p.length
+      walks.push(p.x+p.tx*d,p.z+p.tz*d,Math.atan2(p.tx,p.tz),length,p.deck+.15)
+      if (walks.length===5*340) break
+    }
+    return Float32Array.from(walks)
   }
 
   beacon(point: Point, topY: number) {
@@ -286,7 +339,7 @@ export class FurnitureSampler {
       for (const p of list) {
         const col = Math.floor(p.x / CELL), row = Math.floor(p.z / CELL)
         const key = row * this.columns + col
-        const scale = list === this.lamps ? 1 : p.value
+        const scale = list === this.lamps || list === this.crossings ? 1 : p.value
         if (this.blockers.get(key)?.some(test => test(p, radius * scale))) continue
         const gap = spacingRadius * scale
         let crowded = false
@@ -307,10 +360,13 @@ export class FurnitureSampler {
       return Float32Array.from(values)
     }
     return {
+      crossings: pack(this.crossings,.48,3.5,224),
       lamps: pack(this.lamps, .32, 2, 192),
       trees: pack(this.trees, 2, 1.8, TREE_CAP),
       shrubs: pack(this.shrubs, .85, .60, SHRUB_CAP),
+      walks: this.packWalks(occupied),
       signs: this.packSigns(),
+      frontages: Float32Array.from(this.frontages),
       beacons: Float32Array.from([...this.roofLights.values()].sort((a,b) => b.y-a.y || a.x-b.x || a.z-b.z)
         .slice(0, 64).flatMap(p => [p.x, p.z, p.y])),
     }

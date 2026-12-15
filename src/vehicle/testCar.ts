@@ -2,7 +2,8 @@ import {
   CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3,
 } from 'three'
 import { roadSurfaceY } from '../map/roadSurface'
-import { Coupe, WHEEL_RADIUS } from './coupe'
+import { Coupe, WHEEL_RADIUS, type Finish } from './coupe'
+import type { AnalogDrive } from './gamepad'
 import type { RoadConstraint } from './roadConstraint'
 
 /** Half the widest body element, including the mirrors (in ground metres). */
@@ -21,20 +22,26 @@ const keyActions: Record<string, DriveAction> = {
 
 function makeShadow() {
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 64
+  canvas.width = 128
+  canvas.height = 216
   const ctx = canvas.getContext('2d')!
-  const shade = ctx.createRadialGradient(32,32,12,32,32,32)
-  shade.addColorStop(0,'rgba(31,39,31,0.58)')
-  shade.addColorStop(.65,'rgba(31,39,31,0.25)')
-  shade.addColorStop(1,'rgba(31,39,31,0)')
-  ctx.fillStyle = shade
-  ctx.fillRect(0,0,64,64)
+  const image = ctx.createImageData(canvas.width, canvas.height)
+  for (let row=0; row<canvas.height; row++) {
+    for (let col=0; col<canvas.width; col++) {
+      const x = Math.abs((col/canvas.width-.5)*3.5), z = Math.abs((row/canvas.height-.5)*6.2)
+      const d = Math.hypot(Math.max(0,x-.62),Math.max(0,z-1.66))
+      const contact = Math.exp(-((x-.87)**2/.035+(z-1.34)**2/.105))
+      const alpha = .84*Math.exp(-((d/.52)**2)) + .62*contact
+      image.data[4*(row*canvas.width+col)+3] = 255*alpha
+    }
+  }
+  ctx.putImageData(image,0,0)
   const geometry = new PlaneGeometry(3.5,6.2).rotateX(-Math.PI/2)
   const shadow = new Mesh(geometry, new MeshBasicMaterial({
     map: new CanvasTexture(canvas), transparent: true, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   }))
-  shadow.position.set(.12, SHADOW_LIFT, .16)
+  shadow.position.set(0, SHADOW_LIFT, 0)
   return shadow
 }
 
@@ -49,15 +56,20 @@ export class TestCar {
   private readonly shadow = makeShadow()
   private readonly keys = new Set<string>()
   private readonly touch = new Set<DriveAction>()
+  private analog?: AnalogDrive
   private steerInput = 0
   private wheelAngle = 0
   private serviceBrakeActive = false
   get steering(): number { return this.steerInput }
   get serviceBrake(): boolean { return this.serviceBrakeActive }
-  get handbrake(): boolean { return this.held('handbrake') }
+  get handbrake(): boolean { return this.held('handbrake') || !!this.analog?.handbrake }
   get braking(): boolean { return this.serviceBrake || this.handbrake }
   get throttle(): number {
-    return this.held('forward') !== this.held('backward') && !this.serviceBrake ? 1 : 0
+    return this.serviceBrake ? 0 : Math.abs(this.pedal)
+  }
+  private get pedal() {
+    const forward = this.held('forward'), reverse = this.held('backward')
+    return forward || reverse ? Number(forward) - Number(reverse) : this.analog?.pedal ?? 0
   }
   private rollRate = 0
   private pitchRate = 0
@@ -77,6 +89,10 @@ export class TestCar {
   }
   get position(): Vector3 { return this.mesh.position }
 
+  get reflections() { return this.coupe.strip }
+
+  setFinish(finish: Finish) { this.coupe.setFinish(finish) }
+
   setNightFactor(value: number) { this.coupe.setNightFactor(value) }
 
   setExteriorVisible(visible: boolean) {
@@ -91,7 +107,10 @@ export class TestCar {
     else this.touch.delete(action)
   }
 
+  setAnalog(input?: AnalogDrive) { this.analog = input }
+
   readonly clearInput = () => {
+    this.analog = undefined
     this.keys.clear()
     this.touch.clear()
     this.serviceBrakeActive = false
@@ -124,10 +143,11 @@ export class TestCar {
     const elapsed = Math.max(0, Math.min(dt, 0.05))
     const steps = Math.max(1, Math.ceil(elapsed * 120))
     const h = elapsed / steps
-    const throttle = Number(this.held('forward')) - Number(this.held('backward'))
-    const turn = Number(this.held('right')) - Number(this.held('left'))
-    const handbrake = this.held('handbrake')
-    const limit = this.held('boost') ? MAX_SPEED : CRUISE_SPEED
+    const throttle = this.pedal
+    const left = this.held('left'), right = this.held('right')
+    const turn = left || right ? Number(right) - Number(left) : this.analog?.steering ?? 0
+    const handbrake = this.handbrake
+    const limit = this.held('boost') || this.analog?.boost ? MAX_SPEED : CRUISE_SPEED
 
     for (let i = 0; i < steps; i++) {
       const oldX = this.vx, oldZ = this.vz
@@ -146,7 +166,7 @@ export class TestCar {
       this.serviceBrakeActive = longitudinal * throttle < 0
       if (throttle) {
         const target = throttle > 0 ? limit : -8
-        longitudinal = approach(longitudinal, target, (this.serviceBrakeActive ? 16 : 9.5) * h)
+        longitudinal = approach(longitudinal, target, (this.serviceBrakeActive ? 16 : 9.5) * Math.abs(throttle) * h)
       } else {
         longitudinal = approach(longitudinal, 0, (1.05 + 0.003 * longitudinal ** 2) * h)
       }
@@ -163,7 +183,7 @@ export class TestCar {
       let deck = roadSurfaceY('minor', 0)
       if (roads) {
         const step = roads.step({
-          x: this.position.x, z: this.position.z, heading: this.heading, vx: this.vx, vz: this.vz,
+          x: this.position.x, z: this.position.z, heading: this.heading, vx: this.vx, vz: this.vz, steering: this.steering,
         }, h)
         this.position.x = step.x
         this.position.z = step.z

@@ -9,9 +9,11 @@ const radius = WORLD_SIZE / (2 * Math.PI)
 const shibuyaLat = SPAWN.lat * Math.PI / 180
 const shibuyaU = (SPAWN.lon + 180) / 360
 const columns = 262144
-const avenueU = shibuyaU - 27 / (WORLD_SIZE * Math.cos(shibuyaLat))
+// Place 109 inside its block. Keeping both adjacent corridors clear lets
+// a stock offline car travel west from Shibuya without a forced detour.
+const avenueU = shibuyaU + 47 / (WORLD_SIZE * Math.cos(shibuyaLat))
 const blockDepth = 90
-const crossStreetOffset = 4
+const crossStreetOffset = 27
 
 type Rect = { west: number; north: number; east: number; south: number }
 type Street = { class: RoadClass; width: number; lanes: number }

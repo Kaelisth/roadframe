@@ -1,22 +1,15 @@
 import earcut from 'earcut'
+import type { FurnitureSampler } from './furniture'
 import { PavingClearance, mask, type PavingMask } from './paving'
 import type { Point } from './clipping'
-import { facet as face, type FacetVertex as Vertex, type FacetBatch } from './facets'
+import { facet as face, type FacetVertex as Vertex } from './facets'
+import { paintRoad, type RoadBatch, type Interval, type Section } from './markings'
 
-type Section = {
-  a: Point; b: Point; miterA: Point; miterB: Point
-  width: number; lanes: number; deck: number; layer: number; owner: number; ordinal: number
-  distance: number; length: number; curb: boolean; rail: boolean; sidewalk: boolean
-}
 type Profile = readonly [offset: number, height: number]
-type Interval = [number, number]
-interface RoadBatch extends FacetBatch {
-  setFinish(width: number, lanes: number, kind: number): void
-}
 
 const CELL = 48
 // Offsets are measured outwards from the paved shoulder, heights above its deck.
-const curb: Profile[] = [[0, .002], [.035, .15], [.31, .15], [.31, -.03]]
+const curb: Profile[] = [[0, .002], [.035, .15], [.31, .15], [.31, -.69]]
 const beam: Profile[] = [[.50, .46], [.40, .50], [.46, .61], [.39, .72], [.48, .76], [.51, .47]]
 
 // The pressed beam cross-section is concave. Triangulate its end plate
@@ -132,10 +125,15 @@ export class RoadEdges {
         if (s.owner !== other.owner && s.layer <= other.layer) candidates.add(other)
       }
     })
+    const atGrade: Interval[] = []
     const covered: Interval[] = []
     for (const other of candidates) {
       const hit = deckOverlap(a,b,other)
-      if (hit) covered.push(hit)
+      if (hit) {
+        covered.push(hit)
+        const sine = ((other.b.x-other.a.x)*(s.b.z-s.a.z)-(other.b.z-other.a.z)*(s.b.x-s.a.x)) / (s.length*other.length)
+        if (s.layer === other.layer && other.sidewalk && Math.abs(sine) > .29) atGrade.push(hit)
+      }
     }
     covered.sort((a,b) => a[0] - b[0])
     const runs: Interval[] = []
@@ -145,7 +143,7 @@ export class RoadEdges {
       start = Math.max(start,hi)
     }
     if (start < 1) runs.push([start,1])
-    return runs
+    return { runs, atGrade }
   }
 
   private walk(batch:RoadBatch, s:Section, side:number, lo:number, hi:number) {
@@ -169,13 +167,16 @@ export class RoadEdges {
       const r=vertex(other,-1,1,edge), t=vertex(other,1,1,edge)
       cuts.push(mask([p,q,t]),mask([q,r,t]))
     }
-    this.paving.emit(batch,side>0 ? [a,d,c,b] : [a,b,c,d],cuts)
+    this.paving.emit(batch,side>0 ? [a,d,c,b] : [a,b,c,d],cuts,
+      a.u, lo===0 && s.ordinal>0 ? a.v : NaN, hi===1 && !s.last ? b.v : NaN)
   }
 
-  emit(batch: RoadBatch) {
+  emit(batch: RoadBatch, furniture: FurnitureSampler) {
     for (const s of this.edges) {
+      const left = this.runs(s,-1), right = this.runs(s,1)
+      paintRoad(batch,s,left.runs,right.runs,left.atGrade.concat(right.atGrade),this.span,furniture)
       for (const side of [-1,1]) {
-        for (const [lo,hi] of this.runs(s,side)) {
+        for (const [lo,hi] of (side<0 ? left : right).runs) {
           if ((hi-lo)*s.length < .08) continue
           if (s.curb) {
             batch.setFinish(s.width,s.lanes,2)

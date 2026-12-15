@@ -27,7 +27,9 @@ def test_quality(url):
             page.add_init_script(path=Path(__file__).with_name("webgl-resources.js"))
             page.route("https://tiles.openfreemap.org/**", lambda route: route.fulfill(json={"tiles": []}))
             page.goto(url, wait_until="domcontentloaded")
+            page.keyboard.press("h")
             page.locator("[data-mode=mock]").click()
+            page.keyboard.press("h")
             page.wait_for_function("document.querySelector('[data-field=loadedTiles]')?.textContent === '9'")
             page.locator("[data-action=pause]").click()
             assert page.locator("[data-quality=high]").get_attribute("aria-pressed") == "true"
@@ -35,6 +37,7 @@ def test_quality(url):
 
             for preset in ["night", "dusk", "day"]:
                 page.locator(f"[data-preset={preset}]").click()
+                page.locator("[data-action=settings]").click()
                 for quality, ratio in [("fast", 1.25), ("high", 1.5)]:
                     button = page.locator(f"[data-quality={quality}]")
                     button.click()
@@ -43,6 +46,7 @@ def test_quality(url):
                     assert button.get_attribute("aria-pressed") == "true"
                     scale = page.evaluate("document.querySelector('#world').width / document.querySelector('#world').clientWidth")
                     assert abs(ratio - scale) < 0.01, (quality, ratio, scale)
+                page.locator('[data-action=settings-close]').click()
 
             # Compare pixels drawn to the canvas. HUD changes are outside the framebuffer.
             wet_road = page.locator("[data-action=wet]")

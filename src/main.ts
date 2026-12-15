@@ -1,4 +1,6 @@
-import { Vector3 } from 'three'
+import { Scene, Vector3 } from 'three'
+import { Startup, useMapMode } from './core/startup'
+import { AtlasPaint } from './ui/atlasPaint'
 import { LocalFrame } from './core/geo'
 import { DESTINATIONS, type Destination } from './core/cities'
 import { DrivingScene, type CameraMode } from './core/scene'
@@ -9,6 +11,8 @@ import { Landmarks } from './visuals/landmarks'
 import { RoadConstraint } from './vehicle/roadConstraint'
 import { RoadDebug } from './ui/roadDebug'
 import { CAR_HALF_WIDTH, TestCar, type DriveAction } from './vehicle/testCar'
+import { GamepadInput } from './vehicle/gamepad'
+import type { Finish } from './vehicle/coupe'
 import { Traffic } from './vehicle/traffic'
 import { atmospheres, type LightingPreset, type WeatherKind } from './visuals/atmosphere'
 import type { Quality } from './visuals/quality'
@@ -18,25 +22,33 @@ import { EngineAudio } from './audio/engineAudio'
 import { LocalRadio, type RadioState } from './audio/localRadio'
 import { LiveWeather } from './services/liveWeather'
 
-function start() {
+function start(boot: Startup) {
   const canvas = document.querySelector<HTMLCanvasElement>('#world')!
-  const view = new DrivingScene(canvas)
+  // A blocked GPU in an embedded browser should still leave a drivable city.
+  const context = useMapMode() ? null : canvas.getContext('webgl2', {alpha:true, powerPreference:'high-performance'})
+  const view = context ? new DrivingScene(canvas, context) : undefined
+  const scene = view?.scene ?? new Scene()
   const frame = new LocalFrame()
   const car = new TestCar()
-  view.scene.add(car.mesh)
-  const stream = new TileStream(view.scene, frame, view.renderer.capabilities.getMaxAnisotropy())
-  const landmarks = new Landmarks(view.scene, frame)
+  const controls = new GamepadInput()
+  scene.add(car.mesh)
+  const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view)
+  if (view) scene.onBeforeRender = (_, scene, camera) => {
+    if (camera === view.camera && scene.fog && 'density' in scene.fog) stream.prepareView(view.camera, scene.fog.density)
+  }
+  const landmarks = view && new Landmarks(scene, frame)
   const index = new RoadIndex(stream, frame)
   const constraint = new RoadConstraint(index, CAR_HALF_WIDTH)
-  const debug = new RoadDebug(view.scene, index, CAR_HALF_WIDTH)
-  const traffic = new Traffic(view.scene, index)
-  const cockpit = new CockpitOverlay(canvas)
+  const debug = new RoadDebug(scene, index, CAR_HALF_WIDTH)
+  const traffic = new Traffic(scene, index, stream.crossings)
+  const atlasPaint = new AtlasPaint(frame, stream, traffic)
+  const cockpit = view && new CockpitOverlay(canvas)
   const audio = new EngineAudio()
   const liveWeather = new LiveWeather()
   const touch: Record<string, DriveAction> = {
     KeyW: 'forward', KeyS: 'backward', KeyA: 'left', KeyD: 'right', ShiftLeft: 'boost', Space: 'handbrake',
   }
-  const vehicleAnchor = new Vector3()
+  let finish: Finish = 'ember'
   const tailLeft = new Vector3(), tailRight = new Vector3()
   let preset: LightingPreset = 'night'
   let quality: Quality = 'high'
@@ -48,8 +60,8 @@ function start() {
   let manualWeather: WeatherKind = 'clear'
   let weatherSync: 'manual' | 'syncing' | 'live' = 'manual'
   let weatherRevision = 0
-  let wet = false
-  let manualWet = false
+  let wet = true
+  let manualWet = true
   let wetEdit = 0
   let muted = true
   let driveAudioRequested = false
@@ -67,26 +79,34 @@ function start() {
   let frames = 0
   let lastTime = 0
   let animation = 0
+  let interrupted = false
 
-  const google = new Google3dTiles(view.scene, view.camera, view.renderer, frame, stream, state => {
+  const google = view && new Google3dTiles(scene, view.camera, view.renderer, frame, stream, state => {
     if (disposed) return
+    if (googleState.status !== state.status) view?.refreshScenery()
     googleState = state
-    landmarks.setEnabled(state.status !== 'ready')
+    landmarks?.setEnabled(state.status !== 'ready')
   })
   const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
     onTeleport: teleport,
-    onCinematic(enabled) {
-      cinematic = enabled
-      view.setCinematic(enabled)
+    onFinish(next) {
+      finish = next
+      car.setFinish(next)
+      view?.refreshScenery()
       drawHud()
     },
-    onGoogleApply(key) { void google.enable(key); drawHud() },
-    onGoogleDisable() { google.disable(); drawHud() },
+    onCinematic(enabled) {
+      cinematic = enabled
+      view?.setCinematic(enabled)
+      drawHud()
+    },
+    onGoogleApply(key) { void google?.enable(key); drawHud() },
+    onGoogleDisable() { google?.disable(); drawHud() },
     onCamera(next) {
       cameraMode = next
-      view.setCameraMode(next)
+      view?.setCameraMode(next)
       car.setExteriorVisible(next !== 'cockpit')
-      cockpit.setMode(next)
+      cockpit?.setMode(next)
       drawHud()
     },
     onWeather(kind) {
@@ -130,7 +150,7 @@ function start() {
       if (next === quality) return
       quality = next
       stream.setQuality(quality)
-      view.setQuality(quality)
+      view?.setQuality(quality)
       drawHud()
     },
     onWetness() {
@@ -155,19 +175,21 @@ function start() {
     onDrive(code, pressed) {
       if (touch[code] && !paused) car.setInput(touch[code], pressed)
     },
-  })
+  }, index, frame, atlasPaint, view ? undefined : canvas)
 
   function teleport(destination: Destination) {
     const refreshWeather = weatherSync !== 'manual'
     ++weatherRevision
     liveWeather.cancel()
+    hud.clearMap()
     city = destination
     frame.reset(city.lon, city.lat)
-    landmarks.rebase()
-    google.teleport()
+    stream.setRegion(city.countryCode,city.id)
+    landmarks?.rebase()
+    google?.teleport()
     stream.reset()
     car.reset()
-    landmarks.update(car.position.x, car.position.z)
+    landmarks?.update(car.position.x, car.position.z)
     constraint.reset()
     debug.invalidate()
     debug.update(0, 0)
@@ -177,7 +199,7 @@ function start() {
     applyWeather(manualWeather, manualWet)
     weatherSync = 'manual'
     updateStream()
-    view.follow(car.position, car.heading, 0, true, 0, city.driveSide)
+    view?.follow(car.position, car.heading, 0, true, 0, city.driveSide)
     lastTime = 0
     drawHud()
     if (refreshWeather) void syncWeather()
@@ -186,7 +208,7 @@ function start() {
   function applyWeather(kind: WeatherKind, wetRoad: boolean) {
     weather = kind
     wet = wetRoad
-    view.setWeather(kind)
+    view?.setWeather(kind)
     stream.setWetness(wet ? .85 : 0)
   }
 
@@ -207,9 +229,9 @@ function start() {
   function applyLighting(next: LightingPreset) {
     preset = next
     const light = atmospheres[next]
-    view.setPreset(next)
+    view?.setPreset(next)
     stream.setNightFactor(light.nightFactor, light.ground)
-    landmarks.setNightFactor(light.nightFactor)
+    landmarks?.setNightFactor(light.nightFactor)
     car.setNightFactor(light.nightFactor)
     traffic.setNightFactor(light.nightFactor)
   }
@@ -220,7 +242,7 @@ function start() {
   function drawHud() {
     const stats = stream.stats()
     const { lat, lon } = frame.toGeo(car.position.x, car.position.z)
-    const info = view.renderer.info
+    const info = view?.renderer.info
     const hit = constraint.road
     const road = hit ? {
       roadClass: hit.line.roadClass, layer: hit.line.layer, brunnel: hit.line.brunnel, oneWay: hit.line.oneWay,
@@ -229,54 +251,56 @@ function start() {
     hud.update({
       ...stats, source: stats.source === 'live' ? 'OSM Live' : 'Mock Fallback',
       road, sliding: constraint.sliding, boundaries: debug.enabled, preset, wet, quality,
-      cameraMode, weather, weatherSync, muted, radio: radioState, city, cinematic, google: googleState,
-      fps, triangles: info.render.triangles, drawCalls: info.render.calls, geometries: info.memory.geometries,
+      cameraMode, weather, weatherSync, muted, radio: radioState, city, finish, cinematic, google: googleState,
+      fps, triangles: info?.render.triangles ?? 0, drawCalls: info?.render.calls ?? 0, geometries: info?.memory.geometries ?? 0,
       latitude: lat, longitude: lon, speedKmh: Math.abs(car.speed) * 3.6,
       headingDeg: (car.heading * 180 / Math.PI + 360) % 360, paused,
     })
   }
 
   function tick(time: number) {
+    if (disposed || interrupted) return
     const duration = lastTime ? (time - lastTime) / 1000 : 0
     lastTime = time
     const dt = Math.min(duration, 0.1)
+    view?.adapt(duration,!paused && Math.abs(car.speed) > 1)
+    const gamepad = controls.read(hud.allowGamepad && !document.hidden && document.hasFocus(), hud.gamepad)
+    car.setAnalog(paused ? undefined : gamepad)
+    const wasPlaced = !!constraint.road
     car.update(paused ? 0 : dt, constraint)
     car.position.z = frame.clampLocalZ(car.position.z)
     const delta = frame.rebaseIfNeeded(car.position.x, car.position.z)
     if (delta) {
       car.position.x += delta.x
       car.position.z += delta.z
-      view.shift(delta.x, delta.z)
+      view?.shift(delta.x, delta.z)
       traffic.shift(delta.x, delta.z)
+      constraint.shift(delta.x,delta.z)
       stream.rebase()
-      landmarks.rebase()
-      google.rebase()
+      landmarks?.rebase()
+      google?.rebase()
       debug.invalidate()
     }
     updateStream()
-    traffic.update(paused ? 0 : dt, car.position.x, car.position.z)
     debug.update(car.position.x, car.position.z)
-    view.follow(car.position, car.heading, dt, false, car.speed, city.driveSide)
+    view?.follow(car.position, car.heading, dt, !wasPlaced && !!constraint.road, car.speed, city.driveSide, constraint.road?.width)
     const movingDt = paused ? 0 : dt
-    landmarks.update(car.position.x, car.position.z)
-    google.update(car.position)
-    view.updateWeather(movingDt)
-    cockpit.update(movingDt, car.steering, car.speed, weather === 'rain', city.driveSide)
+    stream.advanceStreetLife(movingDt, weather === 'rain')
+    traffic.update(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
+    landmarks?.update(car.position.x, car.position.z)
+    google?.update(car.position)
+    view?.updateWeather(movingDt)
+    view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && cameraMode === 'chase')
+    cockpit?.update(movingDt, car.steering, car.speed, weather === 'rain', city.driveSide, car.throttle, preset)
     audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden)
-    if (quality === 'high' && wet) {
+    if (view && cameraMode !== 'cockpit') stream.reflectStreet(car.reflections,car.position,index.revision)
+    if (view && quality === 'high' && wet) {
       car.getTailLightSpan(tailLeft, tailRight)
       stream.setCarReflection(tailLeft, tailRight, car.braking ? 1 : .4)
     }
-    view.render()
-    vehicleAnchor.copy(car.position)
-    vehicleAnchor.y += 1.8
-    vehicleAnchor.project(view.camera)
-    const onScreen = Math.abs(vehicleAnchor.x) < 0.95 && Math.abs(vehicleAnchor.y) < 0.9 && Math.abs(vehicleAnchor.z) < 1
-    hud.locateVehicle(
-      (vehicleAnchor.x + 1) * canvas.clientWidth / 2,
-      (1 - vehicleAnchor.y) * canvas.clientHeight / 2 + canvas.offsetTop,
-      cameraMode === 'chase' && onScreen && Math.abs(car.speed) < 2,
-    )
+    view?.render(stream, wet, index.revision, paused)
+    hud.instruments(time, car.position.x, car.position.z, car.heading, car.speed, car.throttle)
+    if (boot.waiting && index.readyAt(car.position.x,car.position.z)) boot.ready()
     elapsed += duration
     frames++
     if (elapsed >= 0.25) {
@@ -297,38 +321,69 @@ function start() {
       car.clearInput()
     }
   }
+  function onGraphicsLost(event: Event) {
+    event.preventDefault()
+    if (disposed || interrupted) return
+    interrupted = true
+    cancelAnimationFrame(animation)
+    car.clearInput()
+    radio.setMuted(true)
+    audio.update(0, 0, false, false, true)
+    boot.show('interrupted')
+  }
+  function onGraphicsRestored() {
+    if (disposed || !interrupted || !view) return
+    try {
+      // Three has already rebuilt its GL state when this listener runs.
+      view.restore()
+      stream.setStreetReflection(null)
+      car.clearInput()
+      radio.setMuted(muted)
+      lastTime = elapsed = frames = 0
+      interrupted = false
+      animation = requestAnimationFrame(tick)
+    } catch { boot.show('failed') }
+  }
+  if (view) {
+    canvas.addEventListener('webglcontextlost', onGraphicsLost)
+    canvas.addEventListener('webglcontextrestored', onGraphicsRestored)
+  }
   document.addEventListener('focusin', onFocus)
   document.addEventListener('visibilitychange', onVisibility)
   applyLighting(preset)
   stream.setWetness(wet ? 0.85 : 0)
-  view.follow(car.position, car.heading, 0, true)
+  view?.follow(car.position, car.heading, 0, true)
   drawHud()
   animation = requestAnimationFrame(tick)
 
   return (releaseContext: boolean) => {
     if (disposed) return
     disposed = true
+    canvas.removeEventListener('webglcontextlost', onGraphicsLost)
+    canvas.removeEventListener('webglcontextrestored', onGraphicsRestored)
+    boot.dispose()
     cancelAnimationFrame(animation)
     liveWeather.cancel()
     radio.dispose()
     void audio.dispose()
-    cockpit.dispose()
+    cockpit?.dispose()
     document.removeEventListener('focusin', onFocus)
     document.removeEventListener('visibilitychange', onVisibility)
-    google.dispose()
-    landmarks.dispose()
+    google?.dispose()
+    landmarks?.dispose()
     traffic.dispose()
     debug.dispose()
     index.dispose()
     stream.dispose()
     car.dispose()
-    view.dispose(releaseContext)
+    view?.dispose(releaseContext)
     hud.dispose()
   }
 }
 
+const boot = new Startup()
 try {
-  const stop = start()
+  const stop = start(boot)
   function dispose(releaseContext: boolean) {
     window.removeEventListener('pagehide', onPageHide)
     stop(releaseContext)
@@ -339,9 +394,6 @@ try {
   window.addEventListener('pagehide', onPageHide)
   if (import.meta.hot) import.meta.hot.dispose(() => dispose(false))
 } catch (error) {
-  const message = document.createElement('p')
-  message.className = 'startup-error'
-  message.textContent = 'Roadframe needs WebGL 2. Enable hardware acceleration in your browser, then reload.'
-  document.querySelector('#ui')!.replaceChildren(message)
+  boot.show('failed')
   console.error(error)
 }

@@ -89,3 +89,21 @@ test('puddle chart is fixed to the same ground after a rebase across the date li
   assert.equal(shader.uniforms.uTailStrength.value,1)
   materials.dispose()
 })
+
+test('rain impacts have a bounded clock, pause in place and never animate dry-weather puddles', () => {
+  const materials = new TileMaterials(1)
+  const shader = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader }
+  materials.roads.onBeforeCompile(shader)
+  const phase=shader.uniforms.uRainPhase
+  assert.equal(phase.value,-1)
+  materials.advanceRain(.05,true)
+  const first=phase.value
+  assert.ok(first>0 && first<1)
+  materials.advanceRain(0,true)
+  assert.equal(phase.value,first)
+  for (let i=0;i<10000;i++) materials.advanceRain(.05,true)
+  assert.ok(phase.value>=0 && phase.value<64)
+  materials.advanceRain(.01,false)
+  assert.equal(phase.value,-1)
+  materials.dispose()
+})

@@ -3,12 +3,42 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#171c26">
+    <meta name="theme-color" content="#101a2a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="apple-touch-icon" href="./app-192.png">
+    <link rel="manifest" href="./manifest.webmanifest">
     <meta name="description" content="Drive Tokyo, San Francisco, New York and Paris with streamed city streets, local weather and radio, or explore an offline city.">
     <link rel="icon" href="./roadframe.svg" type="image/svg+xml">
+    <style>
+      html { background:#0a111e }
+      #boot {
+        position:fixed; inset:0; z-index:8; margin:0; display:grid; align-content:center; justify-items:center;
+        background:radial-gradient(ellipse at 50% 65%,#16263b,#09111e 80%); color:#eff6ff;
+        font:500 13px/1.5 Inter,Arial,sans-serif; pointer-events:none; transition:opacity .32s ease;
+      }
+      #boot[data-ready] { opacity:0; visibility:hidden; transition:opacity .32s, visibility 0s .32s }
+      #boot b { display:flex; align-items:center; gap:10px; font:italic 800 31px/1 Barlow,Arial,sans-serif; letter-spacing:-1px }
+      #boot svg { width:48px; color:#ff712c }
+      #boot i { position:relative; overflow:hidden; display:block; background:#343f51; margin:24px 0 14px; width:221px; height:2px }
+      #boot i::before { content:""; display:block; width:35%; height:100%; background:#ff7d3b; animation:load-city 1.28s ease-in-out infinite }
+      #boot small { color:#aebed3; font-size:12px; text-align:center; max-width:min(78vw,345px) }
+      #boot a { margin-top:17px; pointer-events:auto; font-size:13px; color:#ffac77 }
+      #boot[data-ready] a { pointer-events:none }
+      @keyframes load-city { from {transform:translateX(-110%)} to {transform:translateX(310%)} }
+      @media (prefers-reduced-motion:reduce) { #boot i::before { animation:none; width:100% } #boot[data-ready] { transition:none } }
+    </style>
     <title>Roadframe · City Driving Simulator</title>
   </head>
   <body>
+    <div id="boot" role="status" aria-live="polite">
+      <b><svg viewBox="0 0 44 28" fill="currentColor" aria-hidden="true">
+        <path d="M0 26 14 2h7L7 26Z" opacity=".67"/><path d="M10 26 24 2h7L17 26Z" opacity=".85"/>
+        <path d="M20 26 34 2h9L29 26Z"/></svg>ROADFRAME</b>
+      <i></i><small>Loading city streets…</small>
+      <a href="?renderer=map" hidden>Open in map mode</a>
+      <noscript>Enable JavaScript to start driving.</noscript>
+    </div>
     <canvas id="world" aria-label="Three-dimensional city driving view"></canvas>
     <div id="ui"></div>
     <script type="module" src="/src/main.ts"></script>

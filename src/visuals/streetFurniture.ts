@@ -3,27 +3,14 @@ import {
   DoubleSide, Group, IcosahedronGeometry, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, Object3D,
   ShaderChunk, type Material,
 } from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { Sightline } from './sightline'
+import { crossingSignals } from './signals'
+import { pedestrians, coatColor } from './pedestrians'
+import { colored, merge } from './shapes'
 import type { TileData } from '../map/types'
 import { leafCards, leafTexture, plantTint } from './foliage'
 import type { Quality } from './quality'
 import { ShopSigns, shopColors } from './shopSigns'
-
-function colored(shape: BufferGeometry, color: Color) {
-  const geometry = shape.index ? shape.toNonIndexed() : shape
-  if (geometry !== shape) shape.dispose()
-  geometry.deleteAttribute('uv')
-  const colors = new Float32Array(geometry.getAttribute('position').count * 3)
-  for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i)
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  return geometry
-}
-
-function merge(parts: BufferGeometry[]) {
-  const geometry = mergeGeometries(parts)!
-  for (const part of parts) part.dispose()
-  return geometry
-}
 
 function lightPool() {
   const points: number[] = [], colors: number[] = []
@@ -51,6 +38,8 @@ export class StreetFurniture {
   private readonly light = new MeshBasicMaterial({
     vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false,
   })
+  private readonly people = pedestrians()
+  private readonly signals = crossingSignals()
   private readonly posts: BufferGeometry
   private readonly lamps: BufferGeometry
   private readonly fastTrees: BufferGeometry
@@ -64,7 +53,7 @@ export class StreetFurniture {
     map: this.leafMap, vertexColors: true, side: DoubleSide, alphaTest: .34,
   })
 
-  constructor() {
+  constructor(sightline?: Sightline) {
     this.solid.name = 'Street furniture'
     this.light.name = 'Lamp lenses and pools'
     const charcoal = new Color(0x697789)
@@ -113,8 +102,26 @@ export class StreetFurniture {
       shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>',
         ShaderChunk.fog_fragment.replace('mix( gl_FragColor.rgb, fogColor, fogFactor )', 'gl_FragColor.rgb * (1.0 - fogFactor)'))
     }
+    if (sightline) {
+      for (const material of [this.solid, this.foliage, this.signs.material, this.people.material, this.signals.material]) {
+        // Preserve the pre-existing program key when composing shader hooks.
+        const key = material.customProgramCacheKey()
+        const finish = material.onBeforeCompile.bind(material)
+        material.customProgramCacheKey = () => key + '-sight'
+        material.onBeforeCompile = (shader, renderer) => {
+          finish(shader, renderer)
+          sightline.apply(shader)
+        }
+      }
+    }
     this.warningLight.name = 'Rooftop obstruction lenses'
     this.setNightFactor(1)
+  }
+
+  advance(dt: number, rainy=false, clock=0) {
+    this.people.time.value += dt
+    this.people.setRain(rainy)
+    this.signals.seconds.value = clock
   }
 
   setNightFactor(value: number) {
@@ -150,6 +157,32 @@ export class StreetFurniture {
       heads.computeBoundingSphere()
     }
     const tint = new Color()
+    if (data.crossings?.length) {
+      const p=data.crossings
+      const mesh=add('Signal gantries',this.signals.geometry,this.signals.material,p.length/4)
+      for (let j=0;j<p.length;j+=4) {
+        pose.position.set(p[j],p[j+3],p[j+1])
+        pose.rotation.y=p[j+2]
+        pose.updateMatrix()
+        mesh.setMatrixAt(j/4,pose.matrix)
+      }
+      mesh.computeBoundingSphere()
+    }
+    if (data.walks?.length) {
+      const p=data.walks
+      const mesh=add('Pedestrians',this.people.geometry,this.people.material,p.length/5)
+      for (let j=0;j<p.length;j+=5) {
+        pose.position.set(p[j],p[j+4],p[j+1])
+        pose.rotation.y=p[j+2]
+        pose.scale.set(1,1,p[j+3])
+        pose.updateMatrix()
+        mesh.setMatrixAt(j/5,pose.matrix)
+        mesh.setColorAt(j/5,tint.setHex(coatColor(p[j],p[j+1])))
+      }
+      mesh.visible=quality==='high'
+      mesh.computeBoundingSphere()
+      pose.scale.setScalar(1)
+    }
     if (data.signs?.length) {
       const values = data.signs
       const mesh = add('Storefront signs', this.signs.geometry, this.signs.material, values.length / 6)
@@ -191,7 +224,10 @@ export class StreetFurniture {
     }
     const high = quality === 'high'
     if (trees.length) {
-      plant('Street trees', trees, high ? this.highTrees : this.fastTrees, high ? this.foliage : this.solid, false)
+      const treesMesh = plant('Street trees', trees, high ? this.highTrees : this.fastTrees, high ? this.foliage : this.solid, false)
+      // Cover both crowns while all original transforms are available.
+      // A later quality change may only have a compacted prefix in the GPU data.
+      if (treesMesh.boundingSphere) treesMesh.boundingSphere.radius += 3
     }
     if (data.shrubs?.length) {
       const mesh = plant('Street shrubs', data.shrubs, this.shrubs, this.foliage, true)
@@ -205,14 +241,19 @@ export class StreetFurniture {
     if (trees instanceof InstancedMesh) {
       trees.geometry = high ? this.highTrees : this.fastTrees
       trees.material = high ? this.foliage : this.solid
-      trees.computeBoundingSphere()
     }
+    const walkers = root.getObjectByName('Pedestrians')
+    if (walkers) walkers.visible = high
     const shrubs = root.getObjectByName('Street shrubs')
     if (shrubs) shrubs.visible = high
   }
 
   dispose() {
     this.signs.dispose()
+    for (const model of [this.signals,this.people]) {
+      model.geometry.dispose()
+      model.material.dispose()
+    }
     this.beacon.dispose()
     this.warningLight.dispose()
     this.posts.dispose()

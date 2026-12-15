@@ -267,7 +267,7 @@ def check(url, live=False, pictures=None):
                 print("Rejected real Google request", upstream, flush=True)
             print("Textured GLB terrain", terrain, "with header-only credentials and attribution", flush=True)
             click("[data-quality=high]")
-            if pictures:
+            if pictures and page.locator("#rf-dock-body").is_visible():
                 click("[data-action=collapse]")
             for city, (origin, anchor) in CITIES.items():
                 if city != "tokyo":
@@ -314,7 +314,7 @@ def check(url, live=False, pictures=None):
                                  beacons=sample["instances"].get("Rooftop beacons",0)), flush=True)
                 if pictures:
                     page.screenshot(path=str(pictures / (city+".png")),
-                                    style=".rf-vehicle-locator, .rf-shortcuts { visibility: hidden !important }")
+                                    style=".rf-shortcuts, .rf-halt { visibility: hidden !important }")
                 page.evaluate("cityProbe.shot=null")
             # Destroy with a live, textured 3D tileset. All previously released
             # render targets and the active Google tile share this context.

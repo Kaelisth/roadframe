@@ -1,0 +1,127 @@
+import { DataTexture, LinearFilter, Vector4, type Group, type WebGLProgramParametersWithUniforms } from 'three'
+import type { TileData } from '../map/types'
+
+const SIZE = 384
+const STEP = .375
+const RANGE = STEP*SIZE/2
+type Source = { root?: Group; data?: TileData }
+
+/**
+ * One moving irradiance map shared by all plazas, walks and roads. R and G
+ * carry warm/cool shop spill, B carries contact occlusion, A is lamp irradiance.
+ * Nothing is rendered offscreen for this map. Its texel grid is stationary
+ * between block crossings, with a guard band at its edges.
+ */
+export class GroundLight {
+  private readonly pixels = new Uint8Array(SIZE*SIZE*4)
+  readonly texture = new DataTexture(this.pixels,SIZE,SIZE)
+  readonly chart = new Vector4(0,0,0,1)
+  private valid = false
+
+  constructor() {
+    this.texture.name = 'Street lighting · spill and contact'
+    this.texture.minFilter = this.texture.magFilter = LinearFilter
+    this.texture.generateMipmaps = false
+    this.texture.needsUpdate = true
+  }
+
+  invalidate() { this.valid = false }
+
+  /** Max-composite to avoid clipping bright corners or doubled tile borders. */
+  private spot(x: number, z: number, radius: number, channel: number, strength: number) {
+    const px = (x-this.chart.x)/STEP + SIZE/2 - .5, pz = (z-this.chart.y)/STEP + SIZE/2 - .5
+    const r = radius/STEP, div = 1/(r*r)
+    const x0 = Math.max(0, Math.ceil(px-r)), x1 = Math.min(SIZE-1, Math.floor(px+r))
+    const z0 = Math.max(0, Math.ceil(pz-r)), z1 = Math.min(SIZE-1, Math.floor(pz+r))
+    const pixels = this.pixels
+    for (let j=z0; j<=z1; j++) {
+      const row = 1-(j-pz)*(j-pz)*div
+      let k = (j*SIZE+x0)*4+channel
+      for (let i=x0; i<=x1; i++,k+=4) {
+        const w = row-(i-px)*(i-px)*div
+        if (w>0) pixels[k] = Math.max(pixels[k],strength*w*w)
+      }
+    }
+  }
+
+  update(x: number, z: number, sources: Iterable<Source>, buildings: boolean, enabled: boolean) {
+    if (!enabled) {
+      this.valid = false
+      this.chart.z = 0
+      return
+    }
+    if (this.valid && Math.abs(x-this.chart.x)<13 && Math.abs(z-this.chart.y)<13) return
+    this.valid = true
+    // Quantise by a whole number of texels; nearby patches need no reprojection.
+    this.chart.set(Math.round(x/12)*12,Math.round(z/12)*12, .5/RANGE,this.chart.w)
+    this.pixels.fill(0)
+    for (const {root,data} of sources) {
+      const furniture = data?.furniture
+      if (!root || !furniture) continue
+      const {x:tx,z:tz} = root.position, unit = root.scale.x
+      const x0 = (this.chart.x-tx)/unit, z0 = (this.chart.y-tz)/unit
+      const pad = (RANGE+12)/unit
+      if (x0 < -pad || z0 < -pad) continue
+      const walls = furniture.frontages
+      if (walls && buildings) {
+        for (let i=0; i<walls.length; i+=5) {
+          const ax = walls[i], az = walls[i+1], bx = walls[i+2], bz = walls[i+3]
+          if (Math.min(ax,bx)>x0+pad || Math.max(ax,bx)<x0-pad ||
+              Math.min(az,bz)>z0+pad || Math.max(az,bz)<z0-pad) continue
+          const length = Math.hypot(bx-ax,bz-az)
+          const count = Math.max(1,Math.ceil(length/.82))
+          const seed = walls[i+4]
+          for (let j=0; j<=count; j++) {
+            const u = j/count
+            const px = tx+(ax+(bx-ax)*u)*unit, pz = tz+(az+(bz-az)*u)*unit
+            this.spot(px,pz,1.68,2,246)
+            if (j%2===1) {
+              const bay = Math.floor(j/10)+seed
+              this.spot(px,pz,5.8+(bay%4)*.45, bay%3===0 ? 1 : 0, 132+(bay%6)*17)
+            }
+          }
+        }
+      }
+      for (const instances of [furniture.lamps,furniture.trees,furniture.shrubs]) {
+        if (!instances) continue
+        for (let i=0; i<instances.length; i+=4) {
+          if (Math.abs(instances[i]-x0)>pad || Math.abs(instances[i+1]-z0)>pad) continue
+          const px=tx+instances[i]*unit, pz=tz+instances[i+1]*unit
+          if (instances===furniture.lamps) {
+            const yaw = instances[i+2]
+            this.spot(px+Math.sin(yaw)*1.1,pz+Math.cos(yaw)*1.1,8.1,3,239)
+            this.spot(px,pz,1.2,2,231)
+          } else {
+            this.spot(px,pz,(instances===furniture.trees?2.6:1.43)*instances[i+3],2,251)
+          }
+        }
+      }
+    }
+    this.texture.needsUpdate = true
+  }
+
+  apply(shader: WebGLProgramParametersWithUniforms, strength: string) {
+    shader.uniforms.uAmbience = {value:this.texture}
+    shader.uniforms.uAmbienceChart = {value:this.chart}
+    const vary = 'varying vec2 vStreetUv; uniform vec4 uAmbienceChart;'
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n'+vary)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec2 surface = (modelMatrix*vec4(position,1.)).xz;
+        vStreetUv = (surface-uAmbienceChart.xy)*uAmbienceChart.z + .5;`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n'+vary+'\nuniform sampler2D uAmbience;')
+      .replace('#include <opaque_fragment>', `
+        vec2 distanceToEdge = abs(vStreetUv-.5);
+        float weight = (1.-smoothstep(.32,.49,max(distanceToEdge.x,distanceToEdge.y))) * (${strength});
+        if (weight>.001 && uAmbienceChart.z>0.) {
+          vec4 field = texture2D(uAmbience,vStreetUv)*weight;
+          vec3 spill = field.r*vec3(.148,.073,.032) + field.g*vec3(.048,.117,.177) + field.a*vec3(.136,.082,.044);
+          outgoingLight += spill * uAmbienceChart.w * (.73+.44*diffuseColor.rgb);
+          outgoingLight *= 1.-.74*field.b;
+        }
+        #include <opaque_fragment>`)
+  }
+
+  dispose() { this.texture.dispose() }
+}

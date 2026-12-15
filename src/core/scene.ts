@@ -1,6 +1,6 @@
 import {
   ACESFilmicToneMapping, Color, DirectionalLight, FogExp2, HalfFloatType, HemisphereLight, Mesh,
-  MeshLambertMaterial, PerspectiveCamera, PlaneGeometry, Scene, UnsignedByteType, Vector2, Vector3,
+  PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Scene, UnsignedByteType, Vector2, Vector3,
   WebGLRenderer, WebGLRenderTarget,
 } from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
@@ -8,9 +8,15 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { atmospheres, composeAtmosphere, makeReflectionMap, type LightingPreset, type WeatherKind } from '../visuals/atmosphere'
+import type { TileStream } from '../map/stream'
+import { StreetMirror } from '../visuals/streetMirror'
+import { GroundLight } from '../visuals/groundLight'
+import { CitySky, groundFinish } from '../visuals/sky'
+import { TireSpray } from '../visuals/spray'
 import { RainField } from '../visuals/weather'
-import { CinematicPost } from '../visuals/cinematicPass'
-import type { Quality } from '../visuals/quality'
+import { CinematicPost, protectHighlights } from '../visuals/cinematicPass'
+import { pixelRatio, ResolutionBudget, type Quality } from '../visuals/quality'
+import { OrbitInput } from './orbit'
 import { CameraRig, type CameraMode } from './cameraRig'
 export type { CameraMode } from './cameraRig'
 
@@ -30,31 +36,57 @@ export class DrivingScene {
   private readonly hdr: boolean
   private readonly reflections = new Map<LightingPreset, WebGLRenderTarget>()
   private readonly rain = new RainField(this.scene)
+  private spray?: TireSpray
   private preset: LightingPreset = 'night'
   private weather: WeatherKind = 'clear'
   private quality: Quality = 'high'
+  private readonly dome = new CitySky()
+  readonly groundLight = new GroundLight()
+  private readonly plaza = groundFinish(this.groundLight)
+  private readonly mirror: StreetMirror
+  private readonly budget = new ResolutionBudget()
+  private readonly lightDirection = new Vector3()
+  private readonly shadowAnchor = new Vector3(Infinity,0,Infinity)
+  private shadowRevision = -1
+  private deck = .35
   private readonly ground = new Mesh(
     new PlaneGeometry(7000,7000).rotateX(-Math.PI/2),
-    new MeshLambertMaterial(),
+    this.plaza.material,
   )
   private readonly rig = new CameraRig(this.camera)
+  private readonly orbit: OrbitInput
   private readonly resizeObserver: ResizeObserver
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new WebGLRenderer({ canvas, powerPreference: 'high-performance' })
+  constructor(private readonly canvas: HTMLCanvasElement, context?: WebGL2RenderingContext) {
+    this.renderer = new WebGLRenderer({ canvas, context, powerPreference: 'high-performance' })
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.renderer.info.autoReset = false
     this.hdr = this.renderer.extensions.has('EXT_color_buffer_float') ||
       this.renderer.extensions.has('EXT_color_buffer_half_float')
+    this.mirror = new StreetMirror(this.hdr)
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = PCFSoftShadowMap
+    this.renderer.shadowMap.autoUpdate = false
+    this.sun.castShadow = true
+    const shadowSize = window.matchMedia('(pointer: coarse)').matches ? 1024 : 1536
+    this.sun.shadow.mapSize.set(shadowSize,shadowSize)
+    Object.assign(this.sun.shadow.camera, {left:-86,right:86,top:86,bottom:-86,near:1,far:530})
+    this.sun.shadow.camera.updateProjectionMatrix()
+    this.sun.shadow.bias = -.00018
+    this.sun.shadow.normalBias = .066
+    this.sky.layers.enable(1)
+    this.sun.layers.enable(1)
     this.scene.background = this.background
     this.scene.fog = this.fog
     this.ground.position.y = -.065
-    this.scene.add(this.ground, this.sky, this.sun)
+    this.ground.receiveShadow = true
+    this.scene.add(this.ground, this.sky, this.sun, this.sun.target, this.dome.mesh)
 
     // Older WebGL2 devices can still display the city through an LDR color target.
     const target = new WebGLRenderTarget(1, 1, { type: this.hdr ? HalfFloatType : UnsignedByteType })
     this.composer = new EffectComposer(this.renderer, target)
     this.bloom.enabled = this.hdr
+    protectHighlights(this.bloom)
     this.composer.addPass(new RenderPass(this.scene, this.camera))
     // UnrealBloomPass extracts highlights at half resolution and blurs smaller mips.
     // These fullscreen passes never depth-test scene geometry.
@@ -68,6 +100,7 @@ export class DrivingScene {
     this.cinematic = new CinematicPost(this.composer, output)
     this.cinematic.setActive(true)
     this.setPreset('night')
+    this.orbit = new OrbitInput(canvas,this.rig)
     this.resizeObserver = new ResizeObserver(this.resize)
     this.resizeObserver.observe(canvas)
     this.resize()
@@ -95,17 +128,35 @@ export class DrivingScene {
     this.rain.update(dt, this.camera.position)
   }
 
+  updateSpray(dt:number, car:Vector3, heading:number, speed:number, braking:boolean, wet:boolean) {
+    if (!wet || this.quality==='fast') {
+      this.clearSpray()
+      return
+    }
+    if (!this.spray && speed > 4) this.spray = new TireSpray(this.scene)
+    this.spray?.update(dt,car,heading,speed,atmospheres[this.preset].nightFactor,braking)
+  }
+
+  private clearSpray() {
+    this.spray?.dispose()
+    this.spray = undefined
+  }
+
   private applyAtmosphere() {
     const p = composeAtmosphere(this.preset, this.weather)
     this.background.setHex(p.background)
     this.fog.color.copy(this.background)
     this.fog.density = p.fogDensity
+    this.groundLight.chart.w = p.nightFactor
     this.sky.color.setHex(p.sky)
     this.sky.groundColor.setHex(p.bounce)
     this.sky.intensity = p.skyIntensity
     this.sun.color.setHex(p.sun)
     this.sun.intensity = p.sunIntensity
-    this.sun.position.fromArray(p.sunPosition)
+    this.lightDirection.fromArray(p.sunPosition).normalize()
+    this.dome.set(this.preset, this.weather, this.background, this.lightDirection)
+    this.shadowRevision = -1
+    this.mirror.invalidate()
     this.ground.material.color.setHex(p.ground)
     this.scene.environmentIntensity = p.environmentIntensity
     this.renderer.toneMappingExposure = p.exposure
@@ -120,8 +171,17 @@ export class DrivingScene {
   setQuality(quality: Quality) {
     if (quality === this.quality) return
     this.quality = quality
+    this.budget.reset()
     this.cinematic.setActive(quality === 'high' && this.cinematicEnabled)
     this.rain.setQuality(quality)
+    this.sun.castShadow = quality === 'high'
+    this.renderer.shadowMap.enabled = this.sun.castShadow
+    this.shadowRevision = -1
+    if (!this.sun.castShadow) {
+      this.sun.shadow.map?.dispose()
+      this.sun.shadow.map = null
+      this.mirror.dispose()
+    }
     this.bloom.enabled = this.hdr && quality === 'high'
     if (!this.bloom.enabled) {
       // Release the previous full-size blur pyramid even at DPR 1, where the
@@ -132,10 +192,14 @@ export class DrivingScene {
     this.resize()
   }
 
+  adapt(duration: number, driving: boolean) {
+    if (this.budget.track(duration,driving)) this.resize()
+  }
+
   private readonly resize = () => {
     const width = Math.max(1,this.canvas.clientWidth)
     const height = Math.max(1,this.canvas.clientHeight)
-    const ratio = Math.min(window.devicePixelRatio || 1, this.quality === 'high' ? 1.5 : 1.25)
+    const ratio = pixelRatio(this.quality,width,height,window.devicePixelRatio,this.budget.scale,this.renderer.capabilities.maxTextureSize)
     if (this.renderer.getPixelRatio() !== ratio) this.composer.setPixelRatio(ratio)
     this.renderer.setDrawingBufferSize(width, height, ratio)
     this.composer.setSize(width, height)
@@ -145,9 +209,18 @@ export class DrivingScene {
 
   setCameraMode(mode: CameraMode) { this.rig.setMode(mode) }
 
-  follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1) {
-    this.rig.follow(car, heading, dt, snap, speed, driveSide)
+  follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8) {
+    if (snap) {
+      this.clearSpray()
+      this.plaza.offset.set(0,0)
+      this.orbit.release()
+      this.mirror.invalidate()
+      this.shadowRevision = -1
+    }
+    this.rig.follow(car, heading, dt, snap, speed, driveSide, roadWidth)
+    this.orbit.update()
     this.cinematic.setSpeed(speed)
+    this.deck = car.y
     this.ground.position.x = car.x
     this.ground.position.z = car.z
   }
@@ -155,17 +228,69 @@ export class DrivingScene {
   shift(dx: number, dz: number) {
     this.rig.shift(dx, dz)
     this.rain.shift(dx, dz)
+    this.spray?.shift(dx, dz)
+    this.plaza.offset.x -= dx
+    this.plaza.offset.y -= dz
+    this.shadowRevision = -1
+    this.mirror.invalidate()
     this.ground.position.x += dx
     this.ground.position.z += dz
   }
-  render() {
+  /** CPU meshes and image textures survive context loss. Rendered PMREMs,
+   * depth maps and the planar reflection contain no pixels after restoration. */
+  restore() {
+    this.scene.environment = null
+    for (const map of this.reflections.values()) map.dispose()
+    this.reflections.clear()
+    this.mirror.dispose()
+    this.sun.shadow.map?.dispose()
+    this.sun.shadow.map = null
+    this.groundLight.invalidate()
+    this.renderer.info.autoReset = false
+    this.refreshScenery()
+    this.resize()
+    this.setPreset(this.preset)
+  }
+
+  refreshScenery() {
+    this.mirror.invalidate()
+    this.shadowRevision = -1
+  }
+
+  render(stream: TileStream, wet: boolean, revision: number, paused = false) {
     this.renderer.info.reset()
+    this.dome.mesh.position.copy(this.camera.position)
+    const p = this.ground.position
+    stream.sightline.update(this.camera, p.x, this.deck, p.z)
+    // Static local casters. Snap the light volume to a grid instead of paying
+    // for a city-wide shadow pass on every frame or following suspension bob.
+    if (revision !== this.shadowRevision || p.distanceToSquared(this.shadowAnchor) > 18**2) {
+      this.shadowRevision = revision
+      this.shadowAnchor.set(Math.round(p.x/12)*12, 0, Math.round(p.z/12)*12)
+      this.sun.target.position.copy(this.shadowAnchor)
+      this.sun.position.copy(this.shadowAnchor).addScaledVector(this.lightDirection,285)
+      this.renderer.shadowMap.needsUpdate = this.sun.castShadow
+    }
+    if (wet && this.quality === 'high' && this.camera.position.y < 22) {
+      stream.prepareView(this.camera,this.fog.density)
+      const map = this.mirror.render(this.renderer, this.scene, this.camera, this.deck, revision, paused)
+      stream.setStreetReflection(map, this.mirror.projection)
+    } else {
+      this.mirror.dispose()
+      stream.setStreetReflection(null)
+    }
     this.composer.render()
   }
   dispose(releaseContext = true) {
+    this.orbit.dispose()
     this.resizeObserver.disconnect()
     this.cinematic.dispose()
+    this.clearSpray()
     this.rain.dispose()
+    this.mirror.dispose()
+    this.sun.dispose()
+    this.dome.dispose()
+    this.groundLight.dispose()
     this.scene.environment = null
     for (const reflection of this.reflections.values()) reflection.dispose()
     this.reflections.clear()

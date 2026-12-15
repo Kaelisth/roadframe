@@ -1,3 +1,4 @@
+import { createTileWorker } from './createTileWorker'
 import type { TileData, TileJob, TileReply } from '../map/types'
 
 interface Pending {
@@ -22,13 +23,18 @@ export class WorkerPool {
   private queue: Pending[] = []
   private nextId = 1
   private stopped = false
+  private fallback?: Pending
+  private timer?: ReturnType<typeof setTimeout>
 
   constructor(count = 2) {
-    for (let i = 0; i < count; i++) this.slots.push(this.createSlot())
+    for (let i = 0; i < count; i++) {
+      try { this.slots.push(this.createSlot()) }
+      catch { break } // Some embedded browsers forbid worker creation.
+    }
   }
 
   private createSlot(): Slot {
-    const worker = new Worker(new URL('./tileWorker.ts', import.meta.url), { type: 'module' })
+    const worker = createTileWorker()
     const slot: Slot = { worker }
     worker.onmessage = (event: MessageEvent<TileReply>) => {
       const item = slot.active
@@ -43,14 +49,20 @@ export class WorkerPool {
     worker.onerror = event => {
       const index = this.slots.indexOf(slot)
       if (index < 0) return
-      slot.active?.reject(new Error(event.message || 'Vector tile worker failed'))
-      this.finish(slot)
+      event.preventDefault()
+      // A script-load failure cannot return a transferred PBF buffer. The
+      // network scheduler will retry that request. A placeholder is replayable.
+      const item = slot.active
+      if (item?.job.source === 'mock' && !item.signal.aborted) {
+        this.queue.unshift(item)
+        slot.active = undefined
+      } else {
+        item?.reject(new Error('Vector tile worker failed'))
+        this.finish(slot)
+      }
       worker.terminate()
       this.slots.splice(index, 1)
-      // A script-load failure can affect every worker. Do not enter a
-      // terminate/respawn loop when that happens.
-      if (this.slots.length === 0) this.dispose()
-      else this.pump()
+      this.pump()
     }
     return slot
   }
@@ -78,7 +90,31 @@ export class WorkerPool {
     slot.active = undefined
   }
 
+  // Workerless previews degrade to one job per event-loop turn. Keep the
+  // decoder out of the main entry bundle and never respawn a blocked script.
+  private renderOne(item: Pending) {
+    this.fallback = item
+    this.timer = setTimeout(async () => {
+      try {
+        if (this.stopped || item.signal.aborted) return
+        const { assemble } = await import('./assemble')
+        if (!this.stopped && !item.signal.aborted) item.resolve(assemble(item.job))
+      } catch (error) { item.reject(error) }
+      finally {
+        item.signal.removeEventListener('abort',item.cancel)
+        this.fallback = undefined
+        this.pump()
+      }
+    }, 0)
+  }
+
   private pump(): void {
+    if (this.stopped) return
+    if (!this.slots.length && !this.fallback) {
+      const item = this.queue.shift()
+      if (item) this.renderOne(item)
+      return
+    }
     for (const slot of this.slots) {
       if (slot.active) continue
       const item = this.queue.shift()
@@ -97,6 +133,12 @@ export class WorkerPool {
   dispose(): void {
     this.stopped = true
     const error = abortError()
+    clearTimeout(this.timer)
+    if (this.fallback) {
+      this.fallback.signal.removeEventListener('abort',this.fallback.cancel)
+      this.fallback.reject(error)
+      this.fallback = undefined
+    }
     for (const slot of this.slots) {
       slot.active?.reject(error)
       this.finish(slot)

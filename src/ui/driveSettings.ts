@@ -4,6 +4,7 @@ import type { WeatherKind } from '../visuals/atmosphere'
 import type { RadioState } from '../audio/localRadio'
 import type { Google3dState } from '../map/google3dTiles'
 import type { Quality } from '../visuals/quality'
+import { finishes, type Finish } from '../vehicle/coupe'
 import { icon } from './icons'
 
 export interface DriveSettingsState {
@@ -13,12 +14,14 @@ export interface DriveSettingsState {
   muted: boolean
   radio: RadioState
   city: Destination
+  finish: Finish
   cinematic: boolean
   quality: Quality
   google: Google3dState
 }
 
 export interface DriveSettingsActions {
+  onFinish(finish: Finish): void
   onCamera(mode: CameraMode): void
   onWeather(weather: WeatherKind): void
   onLiveWeather(): void
@@ -39,9 +42,11 @@ const weatherLabels: Record<WeatherKind, string> = { clear: 'Clear', rain: 'Rain
 export function driveSettingsMarkup() {
   return `<section id="rf-settings" class="rf-settings-panel" aria-labelledby="rf-settings-name" hidden>
     <header class="rf-panel-title"><span>${icon('settings', 18)}</span><h2 id="rf-settings-name">Drive settings</h2>
+      <button type="button" data-action="language" class="rf-language" lang="zh-CN">中文</button>
       <button type="button" data-action="settings-close" class="rf-iconbutton" aria-label="Close drive settings">${icon('close',16)}</button>
     </header>
-    <form class="rf-destination" data-location-form>
+    <div class="rf-sections">
+    <form class="rf-destination rf-panel-section" data-location-form>
       <label for="rf-destination">Destination</label>
       <div class="rf-destination-controls"><select name="destination" id="rf-destination">
         ${DESTINATIONS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
@@ -54,11 +59,18 @@ export function driveSettingsMarkup() {
         <label class="rf-traffic-side">Drive on<select name="driveSide"><option value="-1">Right side</option><option value="1">Left side</option></select></label>
       </fieldset>
     </form>
-    <div class="rf-panel-section"><div class="rf-panel-heading"><h3 id="rf-camera-heading">Camera</h3><kbd>C</kbd></div>
+    <section class="rf-panel-section rf-paint">
+      <div class="rf-panel-heading"><h3>Paint finish</h3><span data-field="finish">Ember</span></div>
+      <div class="rf-colours" role="group" aria-label="Paint finish">
+        ${Object.entries(finishes).map(([name,color]) => `<button type="button" data-finish="${name}" title="${name[0].toUpperCase()+name.slice(1)}" aria-label="${name}" aria-pressed="${name === 'ember'}" style="--paint:${color}"><i></i></button>`).join('')}
+      </div>
+    </section>
+    <div class="rf-panel-section rf-camera-options"><div class="rf-panel-heading"><h3 id="rf-camera-heading">Camera</h3><kbd>C</kbd></div>
       <div class="rf-options" role="group" aria-labelledby="rf-camera-heading">
         ${cameraModes.map(mode => `<button type="button" data-camera="${mode}" aria-pressed="${mode === 'chase'}">${cameraLabels[mode]}</button>`).join('')}
       </div>
     </div>
+    <div id="rf-lighting-slot"></div>
     <div class="rf-panel-section"><div class="rf-panel-heading"><h3 id="rf-weather-heading">Weather</h3>
       <button type="button" class="rf-live" data-action="weather-sync" title="Sync current weather at your location">${icon('sync',13)}<span data-field="weatherSync">Live weather</span></button></div>
       <div class="rf-options" role="group" aria-labelledby="rf-weather-heading">
@@ -74,25 +86,35 @@ export function driveSettingsMarkup() {
     </div>
     <section class="rf-panel-section rf-visuals" aria-labelledby="rf-visuals-heading">
       <div class="rf-panel-heading"><h3 id="rf-visuals-heading">Visuals &amp; 3D Tiles</h3></div>
+      <div class="rf-setting-row"><span id="rf-quality-title">Quality</span>
+        <div class="rf-options rf-quality" role="group" aria-labelledby="rf-quality-title">
+          <button type="button" data-quality="high" aria-pressed="true">High</button>
+          <button type="button" data-quality="fast" aria-pressed="false">Fast</button>
+        </div>
+      </div>
       <div class="rf-setting-row"><span id="rf-cinematic-label">Cinematic Post</span><button type="button" data-action="cinematic" aria-labelledby="rf-cinematic-label" aria-pressed="true" class="rf-setting-switch">On</button></div>
       <div class="rf-setting-row"><span id="rf-real-label">Real 3D Buildings</span><button type="button" data-action="real-buildings" aria-labelledby="rf-real-label" aria-controls="rf-3d-key" aria-expanded="false" aria-pressed="false" class="rf-setting-switch">Off</button></div>
       <form id="rf-3d-key" class="rf-custom rf-google-key" autocomplete="off" hidden>
         <label for="rf-google-key">Google Maps API key</label>
         <div class="rf-key-controls"><input id="rf-google-key" name="googleKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
           <button type="submit" class="rf-go" data-action="google-apply">Apply</button>
-          <button type="button" class="rf-live" data-action="google-clear">Clear</button></div>
+          <button type="button" class="rf-live" data-action="google-clear">Clear key</button></div>
         <span data-field="googleStatus" data-state="off" role="status">Uses your Google Maps quota. Key stays in this tab.</span>
       </form>
     </section>
+    <div id="rf-utilities-slot"></div>
     <footer class="rf-settings-credits" aria-label="Data providers"><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather by Open-Meteo</a><span>·</span><a href="https://www.radio-browser.info/" target="_blank" rel="noopener noreferrer">Radio Browser</a></footer>
+    </div>
   </section>`
 }
 
-export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActions, signal: AbortSignal) {
+export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActions, signal: AbortSignal, t: (value: string) => string) {
   const panel = root.querySelector<HTMLElement>('#rf-settings')!
   const toggle = root.querySelector<HTMLButtonElement>('[data-action="settings"]')!
   const button = (name: string) => panel.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!
   const cameras = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-camera]'))
+  const paints = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-finish]'))
+  const finish = panel.querySelector<HTMLElement>('[data-field=finish]')!
   const weather = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-weather]'))
   const destination = panel.querySelector<HTMLSelectElement>('[name="destination"]')!
   const form = panel.querySelector('form')!
@@ -109,6 +131,12 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
   const station = panel.querySelector<HTMLElement>('[data-field="radioStatus"]')!
   const muteIcon = sound.querySelector<HTMLElement>('[data-mute-icon]')!
   const muteText = sound.querySelector<HTMLElement>('[data-mute-text]')!
+  const scroller = panel.querySelector<HTMLElement>('.rf-sections')!
+  const location = root.querySelector<HTMLButtonElement>('[data-action=location]')!
+  let keyboard = false
+  document.addEventListener('pointerdown', () => { keyboard = false }, { signal })
+  document.addEventListener('keydown', () => { keyboard = true }, { signal })
+  let opener = toggle
   let city: Destination | undefined
   let camera: CameraMode = 'chase'
 
@@ -116,24 +144,33 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
     if (panel.hidden) return
     panel.hidden = true
     toggle.setAttribute('aria-expanded', 'false')
-    if (restoreFocus) toggle.focus({ preventScroll: true })
+    location.setAttribute('aria-expanded', 'false')
+    root.classList.remove('rf-configuring')
+    if (restoreFocus && keyboard) opener.focus({ preventScroll: true })
   }
   function showCustom() {
     custom.hidden = custom.disabled = destination.value !== 'custom'
   }
-  toggle.addEventListener('click', () => {
+  function show(buttonEl: HTMLButtonElement) {
     if (!panel.hidden) { close(true); return }
+    opener = buttonEl
+    root.classList.add('rf-configuring')
     panel.hidden = false
+    scroller.scrollTop = 0
     toggle.setAttribute('aria-expanded', 'true')
+    location.setAttribute('aria-expanded', String(buttonEl === location))
     // Stop Tab after the settings trigger from stepping through the other toolbar controls.
-    button('settings-close').focus({ preventScroll: true })
-  }, { signal })
+    const focus = opener === location ? destination : button('settings-close')
+    if (keyboard) focus.focus({ preventScroll: true })
+  }
+  toggle.addEventListener('click', () => show(toggle), { signal })
+  location.addEventListener('click', () => show(location), { signal })
   button('settings-close').addEventListener('click', () => close(true), { signal })
   document.addEventListener('pointerdown', event => {
-    if (event.target instanceof Node && !panel.contains(event.target) && !toggle.contains(event.target)) close()
+    if (event.target instanceof Node && !panel.contains(event.target) && !toggle.contains(event.target) && !location.contains(event.target)) close()
   }, { signal })
   document.addEventListener('focusin', event => {
-    if (event.target instanceof Node && !panel.contains(event.target) && event.target !== toggle) close()
+    if (event.target instanceof Node && !panel.contains(event.target) && event.target !== toggle && event.target !== location) close()
   }, { signal })
   document.addEventListener('keydown', event => {
     if (event.code !== 'Escape' || panel.hidden) return
@@ -151,6 +188,7 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
     actions.onTeleport(place)
     close(true)
   }, { signal })
+  paints.forEach(el => el.addEventListener('click', () => actions.onFinish(el.dataset.finish as Finish), { signal }))
   cameras.forEach(el => el.addEventListener('click', () => {
     actions.onCamera(el.dataset.camera as CameraMode)
     close(true)
@@ -170,6 +208,7 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
       actions.onGoogleDisable()
     } else {
       keyInput.focus({ preventScroll: true })
+      keyForm.scrollIntoView({ block: 'nearest' })
     }
   }
   realBuildings.addEventListener('click', () => setKeyEditor(keyForm.hidden), { signal })
@@ -190,7 +229,7 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
       actions.onCamera(cameraModes[(cameraModes.indexOf(camera) + 1) % cameraModes.length])
       if (!panel.hidden) close(true)
     },
-    update(state: DriveSettingsState) {
+    update(state: DriveSettingsState, translated = false) {
       if (city !== state.city) {
         city = state.city
         destination.value = city.id
@@ -199,44 +238,48 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
         side.value = String(city.id === 'custom' ? city.driveSide : -1)
         showCustom()
       }
+      if (finish.textContent !== t(state.finish)) {
+        finish.textContent = t(state.finish)
+        paints.forEach(el => el.setAttribute('aria-pressed', String(el.dataset.finish === state.finish)))
+      }
       cinematic.disabled = state.quality === 'fast'
       cinematic.setAttribute('aria-pressed', String(state.cinematic && !cinematic.disabled))
-      const filmLabel = cinematic.disabled ? 'High only' : state.cinematic ? 'On' : 'Off'
+      const filmLabel = t(cinematic.disabled ? 'High only' : state.cinematic ? 'On' : 'Off')
       if (cinematic.textContent !== filmLabel) cinematic.textContent = filmLabel
       const tileStatus = state.google.status
       const enabled = tileStatus === 'loading' || tileStatus === 'ready'
       realBuildings.setAttribute('aria-pressed', String(enabled))
-      const tilesLabel = tileStatus === 'loading' ? 'Loading' : tileStatus === 'ready' ? 'On' : 'Off'
+      const tilesLabel = t(tileStatus === 'loading' ? 'Loading' : tileStatus === 'ready' ? 'On' : 'Off')
       if (realBuildings.textContent !== tilesLabel) realBuildings.textContent = tilesLabel
-      if (googleStatus.dataset.state !== tileStatus) {
+      if (translated || googleStatus.dataset.state !== tileStatus) {
         googleStatus.dataset.state = tileStatus
-        googleStatus.textContent = ({
+        googleStatus.textContent = t(({
           off: 'Uses your Google Maps quota. Key stays in this tab.',
           loading: 'Loading local 3D imagery…',
           ready: 'Google imagery active · OSM roads',
           unavailable: '3D Tiles unavailable — using procedural city',
-        })[tileStatus]
+        })[tileStatus])
       }
       camera = state.cameraMode
       cameras.forEach(el => el.setAttribute('aria-pressed', String(el.dataset.camera === camera)))
       weather.forEach(el => el.setAttribute('aria-pressed', String(el.dataset.weather === state.weather)))
       sync.disabled = state.weatherSync === 'syncing'
       sync.dataset.state = state.weatherSync
-      const syncStatus = state.weatherSync === 'manual' ? 'Live weather' : state.weatherSync === 'live' ? 'Synced' : 'Syncing…'
+      const syncStatus = t(state.weatherSync === 'manual' ? 'Live weather' : state.weatherSync === 'live' ? 'Synced' : 'Syncing…')
       if (syncText.textContent !== syncStatus) syncText.textContent = syncStatus
-      if (sound.getAttribute('aria-pressed') !== String(!state.muted)) {
+      if (translated || sound.getAttribute('aria-pressed') !== String(!state.muted)) {
         sound.setAttribute('aria-pressed', String(!state.muted))
-        sound.setAttribute('aria-label', state.muted ? 'Unmute sound' : 'Mute sound')
+        sound.setAttribute('aria-label', t(state.muted ? 'Unmute sound' : 'Mute sound'))
         muteIcon.innerHTML = icon(state.muted ? 'mute' : 'speaker',14)
-        muteText.textContent = state.muted ? 'Muted' : 'Sound on'
+        muteText.textContent = t(state.muted ? 'Muted' : 'Sound on')
       }
       const { status } = state.radio
       const onAir = status === 'playing' || status === 'loading'
-      const stationLabel = status === 'playing' ? state.radio.station : status === 'loading' ? 'Tuning…' : status === 'unavailable' ? 'Radio unavailable' : 'Off air'
+      const stationLabel = status === 'playing' ? state.radio.station : t(status === 'loading' ? 'Tuning…' : status === 'unavailable' ? 'Radio unavailable' : 'Off air')
       if (station.textContent !== stationLabel) station.textContent = station.title = stationLabel
       radio.dataset.status = status
       radio.setAttribute('aria-pressed', String(onAir))
-      radio.setAttribute('aria-label', onAir ? 'Turn off Local FM' : 'Turn on Local FM')
+      radio.setAttribute('aria-label', t(onAir ? 'Turn off Local FM' : 'Turn on Local FM'))
       radio.title = radio.getAttribute('aria-label')!
       nextStation.disabled = status !== 'playing'
     },

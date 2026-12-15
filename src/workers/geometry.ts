@@ -49,6 +49,7 @@ class Batch {
 
   private readonly uvs?: number[]
   private readonly roadInfo?: number[]
+  private readonly wallSpans: number[] = []
   private roadWidth = 0
   private laneCount = 0
   private finishKind = 0
@@ -105,10 +106,41 @@ class Batch {
     })
   }
 
-  pack(): MeshData {
+  wall(start: number, a: number, b: number, length: number, height: number, phase: number) {
+    this.wallSpans.push(start,a,b,length,height,phase)
+  }
+
+  private facadeData() {
+    const data = new Uint16Array(this.positions.length/3 * 4)
+    const metres = (n: number) => Math.round(Math.max(0,Math.min(65535,n*32)))
+    for (let i=0; i<this.wallSpans.length; i+=6) {
+      const start = this.wallSpans[i]
+      for (let j=0; j<4; j++) {
+        const offset = (start+j)*4
+        data[offset] = metres(this.wallSpans[i+(j<2 ? 1 : 2)])
+        data[offset+1] = metres(this.wallSpans[i+3])
+        data[offset+2] = metres(this.wallSpans[i+4])
+        data[offset+3] = Math.round(this.wallSpans[i+5] / 2.8) % 4096
+      }
+    }
+    return data
+  }
+
+  pack(compact: boolean): MeshData {
+    // Keep coordinates, accumulated road distance and lane metadata in full
+    // precision. Signed unit normals and linear AO occupy six bytes per vertex
+    // instead of 24. Populate them directly, without allocating float copies.
+    const normals = compact ? new Int8Array(this.normals.length) : Float32Array.from(this.normals)
+    const colors = compact ? new Uint8Array(this.colors.length) : Float32Array.from(this.colors)
+    if (compact) {
+      for (let i=0; i<normals.length; i++) {
+        normals[i] = Math.round(Math.max(-1,Math.min(1,this.normals[i]))*127)
+        colors[i] = Math.round(Math.max(0,Math.min(1,this.colors[i]))*255)
+      }
+    }
     return {
-      positions: Float32Array.from(this.positions), normals: Float32Array.from(this.normals),
-      colors: Float32Array.from(this.colors), indices: Uint32Array.from(this.indices),
+      ...(this.wallSpans.length && { facade: this.facadeData() }),
+      positions: Float32Array.from(this.positions), normals, colors, indices: Uint32Array.from(this.indices),
       ...(this.uvs && { uvs: Float32Array.from(this.uvs) }),
       ...(this.roadInfo && { roadInfo: Float32Array.from(this.roadInfo) }),
     }
@@ -124,19 +156,31 @@ function cleanRing(ring: Point[]) {
 export class TileBuilder {
   private readonly batches = { buildings: new Batch(true), roads: new Batch(true, true), surfaces: new Batch() }
   private readonly lines: RoadLine[] = []
+  private readonly plan: number[] = []
   private readonly furniture: FurnitureSampler
   private readonly edges: RoadEdges
   private waySequence = 0
 
   private readonly landmarks: ReturnType<typeof landmarkFootprints>
 
-  constructor(readonly span: number, id?: TileId) {
+  constructor(readonly span: number, id?: TileId, private readonly planOnly = false, private readonly compact = false) {
     this.landmarks = id ? landmarkFootprints(id,span) : []
     this.furniture = new FurnitureSampler(span)
     this.edges = new RoadEdges(span)
     for (const site of this.landmarks) {
+      this.trace([site.ring], 70)
+      if (this.planOnly) continue
       this.furniture.footprint([site.ring])
       this.edges.footprint([site.ring])
+    }
+  }
+
+  private trace(rings: Point[][], kind: number) {
+    for (let i=0; i<rings.length; i++) {
+      const ring = clipFace(rings[i], this.span)
+      if (ring.length < 3 || ring.length > 32767) continue
+      this.plan.push(i ? -ring.length : ring.length, kind)
+      for (const p of ring) this.plan.push(Math.round(p.x * 8), Math.round(p.z * 8))
     }
   }
 
@@ -158,6 +202,8 @@ export class TileBuilder {
     if (!(height > base) || !input.length || !overlapsTile(input[0], this.span, shadowLength)) return
     const rings = input.map(cleanRing).filter(r => r.length >= 3 && Math.abs(signedArea(r)) > 1e-6)
     if (!rings.length || this.landmarks.some(site => overlapsLandmark(site, rings))) return
+    this.trace(rings, Math.min(32767, Math.max(1, Math.round(height))))
+    if (this.planOnly) return
     if (base < 6) {
       this.furniture.footprint(rings)
       this.edges.footprint(rings)
@@ -217,6 +263,7 @@ export class TileBuilder {
         batch.vertex(a, top, tint, ao(top), nx, 0, nz, uA, top)
         batch.vertex(b, top, tint, ao(top), nx, 0, nz, uB, top)
         batch.vertex(b, bottom, tint, ao(bottom), nx, 0, nz, uB, bottom)
+        batch.wall(start,uA-edgeStart,uB-edgeStart,len,height,facadePhase)
         batch.indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
       }
     })
@@ -226,6 +273,8 @@ export class TileBuilder {
     if (!input.length || !overlapsTile(input[0], this.span)) return
     const rings = input.map(cleanRing).filter(r => r.length >= 3)
     if (!rings.length) return
+    this.trace(rings, kind === 'water' ? -1 : -2)
+    if (this.planOnly) return
     if (kind === 'water') this.furniture.footprint(rings)
     else this.furniture.park(rings, signedArea(rings[0]) > 0)
     this.surface(this.batches.surfaces, rings,
@@ -238,6 +287,7 @@ export class TileBuilder {
     if (!(half > 0) || !overlapsTile(input, this.span, Math.max((half + 2.6) * 2.5, half + (rank >= 2 ? 20 : 4)))) return
     const points = input.filter((p, i) => i === 0 || !samePoint(p, input[i - 1]))
     if (points.length < 2) return
+    if (this.planOnly) return this.recordLine(points, options)
     const y = roadSurfaceY(options.class, options.layer ?? 0)
     const tint = rank === 0 ? 0x8b9194 : rank === 1 ? 0x797f85 : 0x626d74
     const segments = points.slice(1).map((p, i) => {
@@ -267,8 +317,8 @@ export class TileBuilder {
       const seg = segments[i]
       this.edges.add({
         a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
-        width: options.width, lanes, deck: y, layer: options.layer ?? 0, owner, ordinal: i,
-        distance: length, length: seg.len, curb: rank >= 1,
+        width: options.width, lanes, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
+        distance: length, length: seg.len, curb: rank >= 1, paint: rank >= 2,
         sidewalk: rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !!options.bridge || options.class === 'motorway',
       })
       batch.setFinish(options.width, lanes, 0)
@@ -279,21 +329,6 @@ export class TileBuilder {
         if (rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
           y, seed, !options.bridge && !(options.layer ?? 0),
           !options.bridge && !(options.layer ?? 0) && options.class !== 'motorway' && options.class !== 'trunk')
-      }
-      if (rank >= 2 && (options.lanes ?? 2) >= 2) {
-        batch.setFinish(options.width, lanes, 1)
-        const p = points[i]
-        const nx = seg.nx * 0.13, nz = seg.nz * 0.13
-        // Accumulate path length across vertices so a dash does not restart at each bend.
-        for (let d = Math.floor(length / 13) * 13; d < length + seg.len; d += 13) {
-          const start = Math.max(0, d - length), end = Math.min(seg.len, d + 4.6 - length)
-          if (end <= start) continue
-          const ax = p.x + seg.nz * start, az = p.z - seg.nx * start
-          const bx = p.x + seg.nz * end, bz = p.z - seg.nx * end
-          batch.face([{ x: ax + nx, z: az + nz }, { x: ax - nx, z: az - nz },
-            { x: bx - nx, z: bz - nz }, { x: bx + nx, z: bz + nz }], y + 0.008, 0xe4e3dc, this.span,
-            undefined, { origin: p, u: half, v: length, ux: seg.nx, uz: seg.nz, vx: seg.nz, vz: -seg.nx })
-        }
       }
       length += seg.len
     }
@@ -334,9 +369,10 @@ export class TileBuilder {
   }
 
   finish(id: TileId, source: Source): TileData {
-    this.edges.emit(this.batches.roads)
+    if (this.planOnly) return { id, source, meshes: {}, plan: Int16Array.from(this.plan), centerlines: this.lines }
+    this.edges.emit(this.batches.roads,this.furniture)
     const meshes: Partial<Record<GroupName, MeshData>> = {}
-    for (const key of batchNames) if (this.batches[key].indices.length) meshes[key] = this.batches[key].pack()
-    return { id, source, meshes, centerlines: this.lines, furniture: this.furniture.finish() }
+    for (const key of batchNames) if (this.batches[key].indices.length) meshes[key] = this.batches[key].pack(this.compact)
+    return { id, source, meshes, plan: Int16Array.from(this.plan), centerlines: this.lines, furniture: this.furniture.finish() }
   }
 }

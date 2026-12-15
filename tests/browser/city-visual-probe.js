@@ -2,12 +2,18 @@
 // without adding debug entry points to the production application.
 (() => {
   const q = window.cityProbe = { frame: 0, shot: null, tileSources: new Map() }
+  // Use the original Worker indices for whole-tile overlap tests even when
+  // the GPU index prefix has been culled to the visible street blocks.
+  const indices = new WeakMap(), sources = new WeakMap()
   const NativeWorker = Worker
   window.Worker = class extends NativeWorker {
     constructor(...args) {
       super(...args)
       this.addEventListener('message', event => {
         const tile = event.data?.data
+        for (const batch of Object.values(tile?.meshes ?? {})) {
+          if (batch) { indices.set(batch.positions, batch.indices); sources.set(batch.positions, tile.source) }
+        }
         if (tile?.id) q.tileSources.set('tile-' + [tile.id.z, tile.id.x, tile.id.y].join('/'), tile.source)
       })
     }
@@ -18,7 +24,7 @@
     q.renderer = renderer
     const original = renderer.render.bind(renderer)
     renderer.render = (scene, camera) => {
-      if (!scene.isScene || !scene.children.some(child => child.name.startsWith('tile-'))) {
+      if (!camera.layers.isEnabled(0) || !scene.isScene || !scene.children.some(child => child.name.startsWith('tile-'))) {
         if (!q.loading) return original(scene, camera)
         return
       }
@@ -89,7 +95,10 @@
       if (mesh.isInstancedMesh) counts[mesh.name] = (counts[mesh.name] ?? 0) + mesh.count
       if (mesh.isMesh && mesh.visible) visible[mesh.name] = (visible[mesh.name] ?? 0) + 1
     }
-    return { tiles: roots.length, live: roots.filter(r => q.tileSources.get(r.name) === 'live').length,
+    return { tiles: roots.length, live: roots.filter(r => {
+        const batch = r.children.find(o => o.isMesh && !o.isInstancedMesh)
+        return (sources.get(batch?.geometry.attributes.position.array) ?? q.tileSources.get(r.name)) === 'live'
+      }).length,
       instances: counts, visible, drawn: q.drawnTiles?.size ?? 0, landmarks: [...q.drawnLandmarks ?? []],
       calls: q.renderer?.info.render.calls, triangles: q.renderer?.info.render.triangles,
       textures: q.renderer?.info.memory.textures }
@@ -123,10 +132,11 @@
       const building = tile.getObjectByName('buildings')
       const road = tile.getObjectByName('roads')?.geometry
       const info = road?.attributes.roadInfo
-      if (info) for (let i = 0; i < road.index.count; i += 3) {
-        if (info.getZ(road.index.getX(i)) !== 2) continue
+      const roadIndices = info && (indices.get(road.attributes.position.array) ?? road.index.array)
+      if (info) for (let i = 0; i < roadIndices.length; i += 3) {
+        if (info.getZ(roadIndices[i]) !== 2) continue
         for (let corner = 0; corner < 3; corner++) {
-          const j = road.index.getX(i + corner), u = road.attributes.uv.getX(j)
+          const j = roadIndices[i+corner], u = road.attributes.uv.getX(j)
           if (road.attributes.normal.getY(j) > .95 && (u < -.311 || u > info.getX(j) + .311)) {
             pavementFaces++
             break
@@ -134,12 +144,12 @@
         }
       }
       if (!building) continue
-      const geom = building.geometry, indices = geom.index.array, xyz = geom.attributes.position.array
+      const geom = building.geometry, xyz = geom.attributes.position.array, all = indices.get(xyz) ?? geom.index.array
       const local = samples.map(p => building.worldToLocal(p.clone()))
       const xmin = Math.min(...local.map(p=>p.x)), xmax = Math.max(...local.map(p=>p.x))
       const zmin = Math.min(...local.map(p=>p.z)), zmax = Math.max(...local.map(p=>p.z))
-      for (let i = 0; i < indices.length; i += 3) {
-        const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3
+      for (let i = 0; i < all.length; i += 3) {
+        const a = all[i] * 3, b = all[i + 1] * 3, c = all[i + 2] * 3
         const ya = xyz[a + 1], yb = xyz[b + 1], yc = xyz[c + 1]
         const low = Math.min(ya, yb, yc), high = Math.max(ya, yb, yc)
         if (low >= 9 && Math.abs(high - low - .8) < .025) parapetFaces++

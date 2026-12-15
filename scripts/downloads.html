@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b111b">
+  <title>Roadframe · Downloads</title>
+  <link rel="icon" href="../roadframe.svg">
+  <style>
+    * { box-sizing:border-box }
+    :root { font: 15px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color:#ecf2fc; background:#0b111b; color-scheme:dark }
+    body { max-width:1130px; padding:0 36px; margin:0 auto }
+    a,button { color:inherit; font:inherit; transition:color .2s, background-color .2s }
+    a { text-underline-offset:4px }
+    button { cursor:pointer }
+    a:focus-visible,button:focus-visible { outline:2px solid #ff9039; outline-offset:4px }
+    header,nav,footer,.brand,.file { display:flex; align-items:center }
+    header,footer,.file { justify-content:space-between; gap:12px }
+    header { padding:34px 0 }
+    .brand { text-decoration:none; font:italic 900 20px/1 Arial,sans-serif; letter-spacing:-.7px; gap:7px }
+    .brand img { width:36px; height:36px }
+    nav { gap:20px; font-size:14px }
+    nav a { text-decoration:none }
+    button { padding:5px 11px; border:1px solid #324154; background:#162232; border-radius:8px }
+    button:hover { background:#263750 }
+    main { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(325px,1fr); align-items:center; gap:clamp(24px,5vw,64px); padding:8vh 0 }
+    figure { margin:0 }
+    figure img { width:100%; display:block; border-radius:16px; border:1px solid #ffffff21 }
+    figcaption,footer { color:#9aaac0; font-size:13px }
+    figcaption { margin:12px 0 0; display:flex; align-items:center; gap:7px }
+    figcaption::before { content:""; width:7px; height:7px; border-radius:50%; background:#ff742f }
+    h1 { margin:0; font-weight:730; letter-spacing:-.035em; font-size:clamp(33px,3.6vw,48px); line-height:1.15 }
+    p { color:#b6c3d7; margin:15px 0 24px; text-wrap:pretty }
+    .file { background:#192537; border:1px solid #364358; border-radius:12px; padding:15px 17px; text-decoration:none; font-weight:650 }
+    .file:first-of-type { background:#ff732f; color:#100d0b; border-color:#ff853e }
+    .file:hover { background:#24344c }
+    .file:first-of-type:hover { background:#ff914f }
+    .file svg { width:21px; height:21px; flex:none }
+    .file span { margin-right:auto }
+    .file small { font-weight:550; font-variant-numeric:tabular-nums; white-space:nowrap }
+    .hint { margin:6px 0 18px; font-size:13px; color:#aabbd1 }
+    .hint:last-child { margin-bottom:0 }
+    footer { border-top:1px solid #ffffff21; margin:45px 0 16px; padding:22px 0; flex-wrap:wrap }
+    html[lang=en] :is(h1,p,span)[lang=zh-CN], html[lang=zh-CN] :is(h1,p,span)[lang=en] { display:none }
+    @media(max-width:825px) {
+      body { padding:0 max(18px,env(safe-area-inset-right)) 0 max(18px,env(safe-area-inset-left)); max-width:620px }
+      main { grid-template-columns:1fr; gap:30px; padding:5px 0 0 }
+      header { padding:18px 0 }
+      footer { margin-top:30px }
+      .brand { font-size:16px }
+      .brand img { width:30px; height:30px }
+      nav { gap:12px; font-size:13px }
+    }
+  </style>
+</head>
+<body>
+  <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+    </symbol>
+  </svg>
+  <header>
+    <a class="brand" href="../"><img src="../roadframe.svg" alt="">ROADFRAME</a>
+    <nav>
+      <a href="../"><span lang="zh-CN">在线驾驶</span><span lang="en">Drive online</span> ↗</a>
+      <button type="button" id="language">中文</button>
+    </nav>
+  </header>
+  <main>
+    <figure>
+      <img src="shibuya.jpg" alt="Roadframe · Shibuya">
+      <figcaption><span lang="zh-CN">东京 · 涩谷，游戏实机画面</span><span lang="en">Shibuya, Tokyo · In-game capture</span></figcaption>
+    </figure>
+    <section>
+      <h1 lang="zh-CN">下载 Roadframe</h1>
+      <h1 lang="en">Download Roadframe</h1>
+      <p lang="zh-CN">解压后用浏览器打开 Roadframe.html 即可驾驶。联网时自动接入真实路网，断网时生成一座本地城市。</p>
+      <p lang="en">Unzip and open Roadframe.html in a browser. Drive real streets online or explore a locally generated city offline.</p>
+      <a class="file" href="Roadframe.zip" download>
+        <svg aria-hidden="true"><use href="#download"/></svg>
+        <span lang="zh-CN">单文件版</span><span lang="en">Single HTML file</span><small>ZIP · {{Roadframe}}</small>
+      </a>
+      <p class="hint" lang="zh-CN">适合电脑浏览器。若设备限制打开本地文件，请用在线版。</p>
+      <p class="hint" lang="en">For desktop browsers. If local files are blocked, drive online.</p>
+      <a class="file" href="Roadframe-web.zip" download>
+        <svg aria-hidden="true"><use href="#download"/></svg>
+        <span lang="zh-CN">静态部署包</span><span lang="en">Static website</span><small>ZIP · {{Roadframe-web}}</small>
+      </a>
+      <p class="hint" lang="zh-CN">适合自托管。将解压后的全部文件放入静态网站目录。</p>
+      <p class="hint" lang="en">For hosting. Serve the extracted directory as a static website.</p>
+    </section>
+  </main>
+  <footer>
+    <a href="../?renderer=map"><span lang="zh-CN">轻量地图驾驶</span><span lang="en">Lightweight map mode</span> ↗</a>
+    <a href="SHA256SUMS.txt">SHA-256</a>
+    <a href="https://github.com/Kaelisth/roadframe">GitHub ↗</a>
+  </footer>
+  <script>
+    const button = document.getElementById('language')
+    function selectLanguage(zh) {
+      document.documentElement.lang = zh ? 'zh-CN' : 'en'
+      document.title = zh ? '下载 Roadframe' : 'Roadframe · Downloads'
+      button.textContent = zh ? 'English' : '中文'
+      button.lang = zh ? 'en' : 'zh-CN'
+    }
+    selectLanguage((new URLSearchParams(location.search).get('lang') || navigator.language).startsWith('zh'))
+    button.onclick = () => selectLanguage(document.documentElement.lang === 'en')
+  </script>
+</body>
+</html>
