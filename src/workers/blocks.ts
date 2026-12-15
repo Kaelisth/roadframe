@@ -8,7 +8,10 @@ const CELL = 72
  * Layout per block: minX, minZ, maxX, maxZ, first index, index count.
  */
 export function partitionMesh(mesh: MeshData, side: number) {
-  if (mesh.indices.length < 1200) return
+  // A handful of disconnected parks can span an entire square. Keeping
+  // small surfaces in the same system prevents invisible neighbouring tiles
+  // from being submitted just because their combined bounding sphere is large.
+  if (mesh.indices.length === 0) return
   const stride = Math.ceil(side / CELL) + 1
   const slots = stride * stride
   const counts = new Uint32Array(slots)

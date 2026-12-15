@@ -33,14 +33,15 @@ function start(boot: Startup) {
   const controls = new GamepadInput()
   scene.add(car.mesh)
   const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view)
-  if (view) scene.onBeforeRender = (_, scene, camera) => {
-    if (camera === view.camera && scene.fog && 'density' in scene.fog) stream.prepareView(view.camera, scene.fog.density)
-  }
   const landmarks = view && new Landmarks(scene, frame)
   const index = new RoadIndex(stream, frame)
   const constraint = new RoadConstraint(index, CAR_HALF_WIDTH)
   const debug = new RoadDebug(scene, index, CAR_HALF_WIDTH)
   const traffic = new Traffic(scene, index, stream.crossings)
+  if (view) scene.onBeforeRender = (_, scene, camera) => {
+    if (camera === view.camera && scene.fog && 'density' in scene.fog) stream.prepareView(view.camera, scene.fog.density)
+    traffic.prepareView(camera)
+  }
   const atlasPaint = new AtlasPaint(frame, stream, traffic)
   const cockpit = view && new CockpitOverlay(canvas)
   const audio = new EngineAudio()
@@ -286,7 +287,7 @@ function start(boot: Startup) {
     view?.follow(car.position, car.heading, dt, !wasPlaced && !!constraint.road, car.speed, city.driveSide, constraint.road?.width)
     const movingDt = paused ? 0 : dt
     stream.advanceStreetLife(movingDt, weather === 'rain')
-    traffic.update(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
+    traffic.advance(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
     landmarks?.update(car.position.x, car.position.z)
     google?.update(car.position)
     view?.updateWeather(movingDt)

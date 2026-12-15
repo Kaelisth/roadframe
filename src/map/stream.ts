@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { Crossings } from './crossings'
 import { limitRim, rimBudget } from './tileMemory'
 import { StreetView, TileVisibility } from './visibility'
+import { StreetBatches } from './streetBatches'
 import { TileMaterials } from '../visuals/materials'
 import { StreetFurniture } from '../visuals/streetFurniture'
 import { Sightline } from '../visuals/sightline'
@@ -188,6 +189,7 @@ function distance(a: TileId, b: TileId): number {
 export class TileStream {
   private pool = new WorkerPool()
   private readonly view = new StreetView()
+  private readonly batches = new StreetBatches()
   // Own caster programs so a hot reload can release them without losing the
   // context. Three r180 keeps its default opaque depth material private.
   private readonly depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
@@ -350,6 +352,7 @@ export class TileStream {
     this.cancelRequests()
     this.pool.dispose()
     for (const cell of this.cells.values()) this.detach(cell)
+    this.batches.dispose()
     this.cells.clear()
     this.pool = new WorkerPool()
     this.current = this.frame.tileAt(0, 0)
@@ -416,6 +419,7 @@ export class TileStream {
 
   private detach(cell: Cell): void {
     if (!cell.root) return
+    this.view.invalidate()
     this.light?.invalidate()
     this.crossings.invalidate()
     cell.root.removeFromParent()
@@ -459,6 +463,7 @@ export class TileStream {
   setBuildingsVisible(visible: boolean): void {
     if (this.disposed || visible === this.buildingsVisible) return
     this.light?.invalidate()
+    this.view.invalidate()
     this.buildingsVisible = visible
     for (const cell of this.cells.values()) {
       if (cell.root) this.showBuildingObjects(cell.root, visible)
@@ -496,8 +501,11 @@ export class TileStream {
       this.quality==='high' && camera.position.y<36)
     if (!this.view.update(camera, density)) return
     for (const cell of this.cells.values()) {
-      if (cell.root) cell.visibility?.update(this.view,cell.root)
+      if (!cell.root) continue
+      cell.visibility?.update(this.view,cell.root)
+      this.batches.collect(cell.root)
     }
+    this.batches.flush(this.scene)
   }
 
   rebase(): void {
@@ -528,6 +536,7 @@ export class TileStream {
     this.disposed = true
     this.cancelRequests()
     for (const cell of this.cells.values()) this.detach(cell)
+    this.batches.dispose()
     this.listeners.clear()
     this.cells.clear()
     this.pool.dispose()

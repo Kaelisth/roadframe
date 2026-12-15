@@ -79,3 +79,44 @@ test('the bloom bright extractor rejects non-finite HDR input before the blur py
     bloom.dispose()
   }
 })
+
+test('street bloom keeps five scales in eight draws, restores renderer state and frees its reduction material', async () => {
+  const { StreetBloom } = await server.ssrLoadModule('/src/visuals/bloom.ts')
+  const { Vector2 } = await import('three')
+  const bloom = new StreetBloom(new Vector2(1,1),.3,.38,1)
+  const input = new WebGLRenderTarget(803,549), output = new WebGLRenderTarget(803,549)
+  const draws = []
+  let target, fail=false, released=0
+  const device = {
+    autoClear:true,
+    setRenderTarget(t) { target=t },
+    render(mesh) {
+      if(fail) throw new Error('interrupted')
+      const {sourceMap,delta} = mesh.material.uniforms
+      draws.push({target,source:sourceMap?.value,step:delta?.value.clone()})
+    },
+  }
+  bloom.reduce.addEventListener('dispose',()=>released++)
+  try {
+    bloom.setSize(803,549)
+    bloom.render(device,output,input,.01,false)
+    assert.equal(draws.length,8)
+    assert.equal(draws[0].target,bloom.renderTargetBright)
+    for (let i=0;i<5;i++) {
+      assert.equal(draws[i+1].target,bloom.renderTargetsVertical[i])
+      assert.equal(draws[i+1].source,draws[i].target.texture)
+      assert.ok(draws[i+1].step.x>0 && draws[i+1].step.y>0)
+    }
+    assert.equal(draws[6].target,bloom.renderTargetsHorizontal[0])
+    assert.equal(draws[7].target,input)
+    assert.equal(device.autoClear,true)
+    fail=true
+    assert.throws(()=>bloom.render(device,output,input,.02,false), /interrupted/)
+    assert.equal(device.autoClear,true)
+  } finally {
+    input.dispose()
+    output.dispose()
+    bloom.dispose()
+  }
+  assert.equal(released,1)
+})

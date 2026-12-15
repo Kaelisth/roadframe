@@ -123,8 +123,8 @@ export class CityStrip {
           wall += room*stripLight(y,3.2,.52)*(.32+.65*uCarNight);
           float resolve = 1.-smoothstep(.56,2.,max(fwidth(grid.x),fwidth(grid.y)));
           float cover = mask*(.35+.65*resolve);
-          outgoingLight *= 1.-(.15+.33*uGlass)*cover;
-          outgoingLight += wall*(fresnel+.067*uGlass)*cover;
+          outgoingLight *= 1.-(.15+.33*vGlass)*cover;
+          outgoingLight += wall*(fresnel+.067*vGlass)*cover;
         }
         #include <opaque_fragment>`)
   }

@@ -442,3 +442,172 @@ test('shared pedestrian draw includes umbrella panels only while raining', async
   people.geometry.dispose()
   people.material.dispose()
 })
+
+test('a sparse pair of parks in opposite corners gets separate visible ranges', () => {
+  const mesh = {
+    positions: Float32Array.of(10,0,5, 22,0,5, 17,0,18, 860,0,830, 842,0,810, 844,0,823),
+    indices: Uint32Array.of(0,1,2, 3,4,5),
+  }
+  partitionMesh(mesh, 920)
+  assert.equal(mesh.blocks.length,12)
+  const g = new BufferGeometry()
+  try {
+    const batch = new BlockWindow(g,mesh.indices,mesh.blocks,false)
+    const v = new StreetView(), camera = new PerspectiveCamera(60,1,.3,2000)
+    camera.position.set(10,3,30)
+    camera.lookAt(10,0,0)
+    v.update(camera,.005)
+    v.inTile(new Group())
+    batch.update(v)
+    assert.equal(g.drawRange.count,3)
+    assert.deepEqual([...g.index.array.slice(0,3)],[0,1,2])
+  } finally { g.dispose() }
+})
+
+test('two body batches retain unique surface IDs per triangle, independent lamps and clear glass', async () => {
+  const { Coupe, finishes } = await load('vehicle/coupe')
+  const { Color, ShaderLib } = await import('three')
+  const coupe = new Coupe()
+  const parts = coupe.body.children.filter(m=>m.isMesh)
+  assert.equal(parts.length,2)
+  const retired = new Set()
+  for (const component of [...parts, coupe.wheels.children.find(m=>m.isInstancedMesh)]) {
+    for (const resource of [component.geometry, component.material]) {
+      resource.addEventListener('dispose',()=>retired.add(resource))
+    }
+  }
+  try {
+    const programs = parts.map(({geometry,material},i) => {
+      const ids = geometry.getAttribute('surfaceId').array, idx = geometry.index.array
+      assert.equal(new Set(ids).size,i===0?2:4)
+      for (let k=0;k<idx.length;k+=3) {
+        assert.equal(ids[idx[k]],ids[idx[k+1]])
+        assert.equal(ids[idx[k]],ids[idx[k+2]])
+      }
+      const program = {...ShaderLib[i ? 'standard' : 'physical'], uniforms:{}}
+      material.onBeforeCompile(program)
+      return program
+    })
+    const [lacquer, trim] = programs
+    assert.match(lacquer.fragmentShader,/mix\(clearcoatRoughness,.045,vGlass\)/)
+    assert.match(trim.fragmentShader,/vPart < 2.5 \? uHead : uTail/)
+    const glass = lacquer.uniforms.uGlazing.value.clone()
+    coupe.setFinish('riviera')
+    assert.ok(parts[0].material.color.equals(new Color(finishes.riviera)))
+    assert.ok(lacquer.uniforms.uGlazing.value.equals(glass))
+    const { uHead, uTail } = trim.uniforms
+    const head = uHead.value.clone(), tail = uTail.value.clone()
+    coupe.setBraking(true)
+    assert.ok(uTail.value.r > tail.r*2 && uHead.value.equals(head))
+    coupe.setBraking(false)
+    assert.ok(uTail.value.equals(tail))
+    coupe.setNightFactor(0)
+    assert.ok(uHead.value.r < head.r)
+  } finally { coupe.dispose() }
+  assert.equal(retired.size,6)
+})
+
+test('traffic frustum compaction keeps headlight footprints, both views and every map driver', async () => {
+  const { Traffic } = await load('vehicle/traffic')
+  const scene=new Scene(), traffic=new Traffic(scene,{})
+  try {
+    const places=[[0,-70],[0,80],[0,10],[80,-30]]
+    places.forEach(([x,z],i)=>Object.assign(traffic.drivers[i],{x,z,y:.35,presence:1}))
+    const camera=new PerspectiveCamera(55,1,.1,500)
+    function visible(y, z) {
+      camera.position.set(0,y,0)
+      camera.lookAt(0,y,z)
+      camera.updateMatrixWorld()
+      traffic.prepareView(camera)
+      return scene.children.map(m=>m.count)
+    }
+    assert.deepEqual(visible(2,-1),[2,2,2])
+    assert.deepEqual(visible(-2,-1),[1,1,1])
+    assert.deepEqual(visible(2,1),[2,2,2])
+    assert.deepEqual(visible(2,-1),[2,2,2])
+    const shown=[]
+    traffic.visitDrivers((x,z)=>shown.push([x,z]))
+    assert.deepEqual(shown,places)
+    traffic.prepareView()
+    assert.deepEqual(scene.children.map(m=>m.count),[4,4,4])
+  } finally { traffic.dispose() }
+})
+
+test('a street crossing a seam shares one instance buffer and retains tile scale, colors and shadows through rebase', async () => {
+  const { StreetBatches } = await load('map/streetBatches')
+  const { InstancedMesh, MeshBasicMaterial, Matrix4, Color } = await import('three')
+  const geometry = new BufferGeometry(), material = new MeshBasicMaterial(), scene = new Scene()
+  const batches = new StreetBatches(), left = new Group(), right = new Group()
+  const local = new Matrix4().makeRotationY(.84).setPosition(12,3,4)
+  let retired=0, prototypes=0
+  for (const proto of [geometry,material]) proto.addEventListener('dispose',()=>prototypes++)
+  const plant = (tile,x,scale,color,count=1) => {
+    tile.position.set(x,0,128)
+    tile.scale.set(scale,1,scale)
+    tile.updateMatrixWorld()
+    const mesh = new InstancedMesh(geometry,material,count)
+    mesh.name = 'Street trees'
+    for(let i=0;i<count;i++) {
+      mesh.setMatrixAt(i,local)
+      mesh.setColorAt(i,new Color(color))
+    }
+    tile.add(mesh)
+    return mesh
+  }
+  const a=plant(left,-121,.993,'red'), b=plant(right,748,1.006,'green')
+  const update=()=>{
+    for (const tile of [left,right]) {
+      for (const item of tile.children) item.layers.mask=3
+      batches.collect(tile)
+    }
+    batches.flush(scene)
+    return scene.getObjectByName('Shared · Street trees')
+  }
+  b.castShadow=true
+  let out = update()
+  out.addEventListener('dispose',()=>retired++)
+  assert.equal(out.count,2)
+  assert.ok(out.castShadow)
+  assert.equal(a.layers.mask | b.layers.mask,0)
+  const verify = () => {
+    for (const [i,src] of [a,b].entries()) {
+      const matrix = new Matrix4()
+      out.getMatrixAt(i,matrix)
+      const ideal = new Matrix4().multiplyMatrices(src.parent.matrixWorld,local)
+      matrix.elements.forEach((n,j)=>assert.ok(Math.abs(ideal.elements[j]-n)<.00015))
+      const color = new Color(), original = new Color()
+      out.getColorAt(i,color)
+      src.getColorAt(0,original)
+      assert.ok(color.equals(original))
+    }
+  }
+  verify()
+  const version=out.instanceMatrix.version
+  assert.equal(update(),out)
+  assert.equal(out.instanceMatrix.version,version)
+  for (const tile of [left,right]) {
+    tile.position.x-=2020
+    tile.position.z+=23
+    tile.updateMatrixWorld()
+  }
+  update()
+  assert.equal(out.instanceMatrix.version,version+1)
+  verify()
+  b.visible=false
+  update()
+  assert.ok(!out.visible && a.layers.mask===3)
+  b.visible=true
+  const large=plant(right,748,1.006,'white',88)
+  out=update()
+  assert.equal(retired,1)
+  assert.equal(out.count,90)
+  out.addEventListener('dispose',()=>retired++)
+  batches.dispose()
+  assert.equal(retired,2)
+  assert.equal(scene.children.length,0)
+  assert.equal(prototypes,0)
+  for (const mesh of [a,b,large]) mesh.dispose()
+  geometry.dispose()
+  material.dispose()
+  assert.equal(prototypes,2)
+})

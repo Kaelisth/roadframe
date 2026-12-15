@@ -6,7 +6,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
 
 /** A single NaN or half-float overflow can black out the entire image after
- * five separable blur levels. Sanitize during extraction, before the first
+ * five bloom levels. Sanitize during extraction, before the first
  * convolution. No extra render target, fullscreen pass or GPU readback. */
 export function protectHighlights(bloom: UnrealBloomPass) {
   const extractor = bloom.materialHighPassFilter

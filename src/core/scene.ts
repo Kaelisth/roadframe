@@ -5,7 +5,7 @@ import {
 } from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { StreetBloom } from '../visuals/bloom'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { atmospheres, composeAtmosphere, makeReflectionMap, type LightingPreset, type WeatherKind } from '../visuals/atmosphere'
 import type { TileStream } from '../map/stream'
@@ -28,7 +28,7 @@ export class DrivingScene {
   readonly composer: EffectComposer
   private readonly cinematic: CinematicPost
   private cinematicEnabled = true
-  private readonly bloom = new UnrealBloomPass(new Vector2(1, 1), atmospheres.night.bloomStrength, 0.38, 1.0)
+  private readonly bloom = new StreetBloom(new Vector2(1, 1), atmospheres.night.bloomStrength, 0.38, 1.0)
   private readonly sky = new HemisphereLight()
   private readonly sun = new DirectionalLight()
   private readonly background = new Color()
@@ -294,9 +294,6 @@ export class DrivingScene {
     this.scene.environment = null
     for (const reflection of this.reflections.values()) reflection.dispose()
     this.reflections.clear()
-    // r180 disposes the blur/composite materials in UnrealBloomPass.dispose(),
-    // but leaves the extraction shader to its owner.
-    this.bloom.materialHighPassFilter.dispose()
     for (const pass of this.composer.passes) pass.dispose()
     this.composer.dispose()
     this.ground.geometry.dispose()

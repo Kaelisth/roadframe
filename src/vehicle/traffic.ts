@@ -1,6 +1,6 @@
 import {
   AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute,
-  InstancedMesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, type Scene,
+  type Camera, Frustum, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, type Scene, Sphere,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Crossings } from '../map/crossings'
@@ -11,6 +11,7 @@ import { roadSurfaceY } from '../map/roadSurface'
 const COUNT = 20
 const JOIN = 0.6 // metres, including MVT quantisation on a shared road node
 const palette = ['#ecf2ff', '#325884', '#232732', '#adb7c2', '#c33821', '#f6ebd8', '#49656e', '#e1a341']
+type PointOfView = {x:number; y:number; z:number}
 type Direction = 1 | -1
 type Point = [number, number, number]
 
@@ -225,6 +226,12 @@ export class Traffic {
   private readonly rears = new InstancedMesh(lamps(false), fleetLights(), COUNT)
   private readonly batches = [this.bodies, this.fronts, this.rears]
   private readonly pose = new Object3D()
+  private readonly view = new Frustum()
+  private readonly projection = new Matrix4()
+  private readonly bound = new Sphere()
+  private eye?: PointOfView
+  private playerX = 0
+  private playerZ = 0
   private readonly drivers: Driver[] = []
   private seed = 0x41e06c9d
   private candidates: Readonly<RoadHit>[] = []
@@ -397,12 +404,20 @@ export class Traffic {
     driver.yaw = route.enterYaw + Math.atan2(Math.sin(yaw), Math.cos(yaw)) * u
   }
 
-  update(delta: number, playerX: number, playerZ: number, layer?: number, eye?: {x:number;y:number;z:number}) {
+  /** For clients that draw the whole fleet in a single view. */
+  update(delta: number, playerX: number, playerZ: number, layer?: number, eye?: PointOfView) {
+    this.advance(delta,playerX,playerZ,layer,eye)
+    this.prepareView()
+  }
+
+  advance(delta: number, playerX: number, playerZ: number, layer?: number, eye?: PointOfView) {
+    this.playerX = playerX
+    this.playerZ = playerZ
+    this.eye = eye
     const dt = Math.min(.1, Math.max(0, delta))
     if (this.index.revision !== this.revision || Math.hypot(playerX-this.poolX, playerZ-this.poolZ) > 45) {
       this.refreshPool(playerX, playerZ)
     }
-    let row = 0
     for (const [i, driver] of this.drivers.entries()) {
       if (!driver.route && driver.presence <= 0) {
         driver.retry -= dt
@@ -418,7 +433,26 @@ export class Traffic {
         }
       }
       driver.presence = Math.max(0, Math.min(1, driver.presence + (driver.route ? 1 : -1) * dt * 3))
+    }
+  }
+
+  /** Simulation and the atlas always see all drivers. Compact the three GPU
+   * batches independently for the road mirror and the actual driving lens. */
+  prepareView(camera?: Camera) {
+    const { eye, playerX, playerZ } = this
+    if (camera) {
+      this.view.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+      // On the main view, include the 15 m beam footprint at full wagon scale.
+      // The camera below the road sees the lenses alone.
+      this.bound.radius = camera.position.y < 0 ? 3.4 : 17
+    }
+    let row = 0
+    for (const [i, driver] of this.drivers.entries()) {
       if (!driver.presence) continue
+      if (camera) {
+        this.bound.center.set(driver.x,driver.y+.8,driver.z)
+        if (!this.view.intersectsSphere(this.bound)) continue
+      }
       // A short scale ease hides replacement of a removed road before a new spawn.
       const scale = driver.presence * driver.presence * (3 - 2 * driver.presence)
       if (eye && eye.y < 10) {
