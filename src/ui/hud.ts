@@ -3,6 +3,7 @@ import type { RoadLine } from '../map/types'
 import type { LightingPreset } from '../visuals/atmosphere'
 import type { Quality } from '../visuals/quality'
 import { bindDriveSettings, type DriveSettingsState, type DriveSettingsActions } from './driveSettings'
+import { bindDrivingDialog } from './drivingDialog'
 import { bindAtlas } from './atlas'
 import type { AtlasPaint } from './atlasPaint'
 import type { PadCommand } from '../vehicle/gamepad'
@@ -104,7 +105,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   let activePreset: LightingPreset = 'night'
   let toastTimer = 0
   let paused = false
-  let resumeOnClose = false
+  const openHelp = bindDrivingDialog(dialog, signal, actions.onPause)
 
   function notify(message: string) {
     window.clearTimeout(toastTimer)
@@ -193,14 +194,8 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   onClick('help', () => {
     settings.close()
     toggleTelemetry(false)
-    resumeOnClose = !paused
-    if (resumeOnClose) actions.onPause()
-    dialog.showModal()
+    openHelp(paused)
   })
-  dialog.addEventListener('close', () => {
-    if (resumeOnClose) actions.onPause()
-    resumeOnClose = false
-  }, { signal })
   dialog.addEventListener('click', (event) => {
     if (event.target !== dialog) return
     const bounds = dialog.getBoundingClientRect()

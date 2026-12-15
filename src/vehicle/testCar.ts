@@ -123,7 +123,7 @@ export class TestCar {
     const field = event.target instanceof HTMLElement && (event.target.isContentEditable ||
       ['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName))
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('dialog')) return
+    if (target?.closest('dialog[open]')) return
     if (event.code === 'Space' && target?.closest('button, a') && this.speed === 0 &&
       !this.held('forward') && !this.held('backward')) return
     if (field || event.ctrlKey || event.altKey || event.metaKey || !(event.code in keyActions)) return

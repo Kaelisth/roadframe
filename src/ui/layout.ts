@@ -101,7 +101,7 @@ function telemetry() {
 function help() {
   return `<dialog class="rf-dialog" aria-labelledby="rf-help-title">
     <div class="rf-panel-title">${icon('keyboard',20)}<h2 id="rf-help-title">Driving controls</h2>
-    <button type="button" class="rf-tool" data-action="close" autofocus aria-label="Close controls">${icon('close', 18)}</button></div>
+    <button type="button" class="rf-tool" data-action="close" aria-label="Close controls">${icon('close', 18)}</button></div>
     <dl class="rf-help-keys">
       <div><dt>Accelerate / reverse</dt><dd><kbd>W</kbd><kbd>S</kbd><span>or</span><kbd>↑</kbd><kbd>↓</kbd></dd></div>
       <div><dt>Steer left / right</dt><dd><kbd>A</kbd><kbd>D</kbd><span>or</span><kbd>←</kbd><kbd>→</kbd></dd></div>

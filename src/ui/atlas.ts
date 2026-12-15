@@ -1,6 +1,7 @@
 import type { LocalFrame } from '../core/geo'
 import type { RoadIndex } from '../map/roadIndex'
 import { landmarkSites } from '../map/landmarkFootprints'
+import { bindDrivingDialog } from './drivingDialog'
 import { icon } from './icons'
 import type { AtlasPaint, ChartView, Driver, MapStyle, Position } from './atlasPaint'
 import './atlas.css'
@@ -59,7 +60,6 @@ export function bindAtlas(root: HTMLElement, frame: LocalFrame, roads: RoadIndex
   let pin: Pin | undefined
   let drag: {id:number; x:number; y:number; start:Position; moved:boolean} | undefined
   let dirty = true
-  let resume = false
   let sceneRevision = -1
   let previousWidth = 0, previousHeight = 0
 
@@ -215,20 +215,16 @@ export function bindAtlas(root: HTMLElement, frame: LocalFrame, roads: RoadIndex
   dialog.addEventListener('click',e=>{
     if (e.target === dialog) dialog.close()
   },{signal})
-  dialog.addEventListener('close',()=>{
-    if (resume) togglePause()
-    resume=false
+  const openMap = bindDrivingDialog(dialog, signal, togglePause, () => {
     drag=undefined
     canvas.width=canvas.height=0
     if (!fallback) paint.clear()
-  },{signal})
+  })
 
   return {
     toggle(paused:boolean) {
       if (dialog.open) { dialog.close();return }
-      resume=!paused
-      if (resume) togglePause()
-      dialog.showModal()
+      openMap(paused)
       site=landmarkSites.find(s=>measure(position(s))<Math.min(1800,frame.tileSize(15)*1.45))
       center(pin ?? site)
       redraw()
