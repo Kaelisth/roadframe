@@ -431,3 +431,50 @@ test('late scan decodes cannot repopulate a released scene or leak across Fast t
   assert.equal(images.length,4)
   missing.dispose()
 })
+
+test('offshore mesh uses an unbroken positively wound strip and a stable directional spectrum on both settings',async()=>{
+  const {swell,waveGrid}=await load('visuals/swell')
+  const a=swell(),b=swell()
+  assert.deepEqual(a.image.data,b.image.data)
+  const pixels=a.image.data
+  let sum=0,activity=0,crests=0
+  for(let i=0;i<pixels.length;i+=4){
+    sum+=pixels[i]
+    activity+=Math.abs(pixels[i+1]-127)
+    crests+=Number(pixels[i+3]>100)
+  }
+  near(sum/65536,127.5,.1)
+  assert.ok(activity/65536>12&&crests>900&&crests<10000)
+  a.dispose();b.dispose()
+  for(const high of [true,false]){
+    const g=waveGrid(coast.relief,high)
+    const {position:p,insolation:q}=g.attributes,t=g.index.array
+    assert.ok(p.count<=(high?40000:9000))
+    assert.ok(q.count===p.count&&q.array.every(n=>n>=0&&n<=1))
+    assert.ok(q.array.includes(0)&&q.array.includes(1))
+    let total=0
+    for(let i=0;i<t.length;i+=3){
+      const [u,v,w]=[t[i],t[i+1],t[i+2]]
+      const area=(p.getZ(v)-p.getZ(u))*(p.getX(w)-p.getX(u))-(p.getX(v)-p.getX(u))*(p.getZ(w)-p.getZ(u))
+      assert.ok(area>0)
+      total+=area
+    }
+    near(total*.5,23500**2,.1)
+    g.dispose()
+  }
+  const root=new Group()
+  const sea=pacific(root,coast.grade),mesh=root.children[0]
+  const disposed=new Set()
+  const watch=o=>o.addEventListener('dispose',()=>{assert.ok(!disposed.has(o));disposed.add(o)})
+  for(const u of ['uDist','uWaves','uWind'])watch(mesh.material.uniforms[u].value)
+  watch(mesh.material);watch(mesh.geometry)
+  sea.update(.1,0,false,true)
+  watch(mesh.geometry)
+  sea.update(.1,0,false,true)
+  assert.equal(disposed.size,1)
+  sea.update(.1,.52,true,false)
+  watch(mesh.geometry)
+  sea.dispose()
+  assert.equal(disposed.size,7)
+  assert.equal(root.children.length,0)
+})

@@ -1,9 +1,10 @@
 import {
-  DataTexture,LinearFilter,Mesh,PlaneGeometry,RedFormat,ShaderMaterial,
+  DataTexture,LinearFilter,Mesh,RedFormat,ShaderMaterial,
   UniformsLib,UniformsUtils,Vector3,type Group,
 } from 'three'
 import type { Grade } from '../map/grade'
 import { mountainHaze } from './aerial'
+import { swell,waveGrid } from './swell'
 import { turbulence } from './clouds'
 import { atmospheres } from './atmosphere'
 
@@ -36,10 +37,11 @@ export function surfField(levels:Float32Array) {
  * shorter opposing waves, white caps and solar path use different speeds.
  * Reflections are analytic here, with no second ocean camera or bandwidth. */
 export function pacific(parent:Group,grade:Grade){
-  const swell=turbulence(),shore=surfField(grade.relief!.floor)
+  const survey=grade.relief!
+  const foam=turbulence(),seaState=swell(),shore=surfField(survey.floor)
   const ocean={
     uClock:{value:0},uSun:{value:new Vector3()},uNight:{value:0},uRain:{value:0},uDusk:{value:0},
-    uWind:{value:swell},uDist:{value:shore},uHigh:{value:true},
+    uWind:{value:foam},uWaves:{value:seaState},uDist:{value:shore},uHigh:{value:true},
   }
   const material=new ShaderMaterial({
     fog:true,
@@ -47,11 +49,25 @@ export function pacific(parent:Group,grade:Grade){
     vertexShader:/*glsl*/`
       varying vec2 chart;
       varying vec3 fromEye;
+      attribute vec2 insolation;
+      varying vec2 light;
+      uniform float uClock;
+      uniform sampler2D uWaves;
+      uniform bool uHigh;
       #include <fog_pars_vertex>
       void main() {
         chart=position.xz;
         vec3 p=position;
         p.y=.75-smoothstep(1780.,2110.,max(abs(p.x),abs(p.z)))*smoothstep(-163.,340.,p.x)*2.;
+        light=insolation;
+        if(uHigh){
+          // The period and phase velocity correspond to the long band
+          // in the fragment shader. Break gently at the fully dry edge.
+          vec3 motion=textureLod(uWaves,(chart+uClock*vec2(-7.18,1.36))/229.,.8).rgb-.5;
+          float a=position.y;
+          p.y+=a*motion.x*(1.253+smoothstep(-32.,70.,chart.x)*.45);
+          p.xz+=motion.yz*vec2(1.52,1.14)*a;
+        }
         fromEye=(modelMatrix*vec4(p,1.)).xyz-cameraPosition;
         vec4 mvPosition=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*mvPosition;
@@ -61,7 +77,8 @@ export function pacific(parent:Group,grade:Grade){
     fragmentShader:/*glsl*/`
       varying vec2 chart;
       varying vec3 fromEye;
-      uniform sampler2D uWind,uDist;
+      varying vec2 light;
+      uniform sampler2D uWind,uDist,uWaves;
       uniform float uClock,uNight,uDusk,uRain;
       uniform vec3 uSun;
       uniform bool uHigh;
@@ -75,48 +92,68 @@ export function pacific(parent:Group,grade:Grade){
         float sea=mix(max(0.,distanceToLand-4.),900.,smoothstep(1760.,2028.,max(abs(p.x),abs(p.y))));
         vec3 ray=normalize(fromEye);
         float t=uClock;
-        float drift=wind(p*.033+vec2(-.077,.017)*t);
-        float surge=wind(vec2(p.x-.382*t,p.y)*vec2(.38,.122)+drift*1.28);
-        float detail=wind(vec2(p.y-.19*p.x,p.x-1.21*t)*vec2(.52,.93));
-        float coast=1.-smoothstep(6.,106.,sea+drift*24.);
-        float shelf=(1.-smoothstep(8.,234.,sea))*smoothstep(.03,.387,drift);
-        vec2 passing=vec2(p.x*.755+p.y*.144,p.x*.319+p.y*.563);
-        vec2 theta=vec2(.39,.57)*passing+drift*3.62-vec2(.76,1.09)*t;
-        vec2 atten=1.-smoothstep(vec2(.52),vec2(3.),fwidth(theta));
-        float caps=0.;
-        vec2 ripple=vec2(surge-.5,detail-.5);
-        if(uHigh) {
-          vec2 small=vec2(wind(p*vec2(1.08,.65)-t*.63),wind(p*vec2(-.5,1.86)+t*.37))-.5;
-          ripple+=.52*small;
-          float plume=sin(theta.x*2.24+drift*2.41)*.19*atten.x+surge*.63+detail*.35;
-          caps=smoothstep(.9,1.117,plume);
+        float sunAccess=mix(mix(light.x,light.y,uDusk),.688,uNight);
+        float swellShade=.64+.36*sunAccess;
+        float drift=wind(mat2(.016,.023,-.023,.016)*p+vec2(-.04,.021)*t);
+        float shallows=1.-smoothstep(2.,185.,sea+drift*22.);
+        float coast=1.-smoothstep(1.,66.,sea);
+        vec2 incoming=vec2(-7.18,1.36)*t;
+        vec4 large=texture2D(uWaves,(p+incoming)/229.);
+        mat2 chop=mat2(.82,.572,-.572,.82);
+        vec4 close=texture2D(uWaves,(chop*p+vec2(-3.32,-.33)*t)/58.37);
+        vec2 slope=(large.gb-.5)*.527+transpose(chop)*(close.gb-.5)*.654;
+        vec2 along=vec2(p.x*.977-.212*p.y,.212*p.x+.977*p.y);
+        float aeration=wind(along*vec2(.182,.054)-vec2(.46,.084)*t+large.r*1.97);
+        float ripples=0.;
+        float scatter=0.;
+        float whitecaps=0.;
+        if(uHigh){
+          mat2 teeth=mat2(.94,-.341,.341,.94);
+          vec4 ripple=texture2D(uWaves,(teeth*p+vec2(-1.46,.24)*t)/12.782);
+          float warp=wind(p*.47+vec2(-.844,.333)*t+close.rg*1.78);
+          vec2 curl=transpose(teeth)*(ripple.gb-.5);
+          slope+=curl*(.58+.27*uRain);
+          ripples=ripple.r-.5;
+          scatter=warp-.5;
+          float ridge=smoothstep(.22,.83,.53*large.a+.669*close.a+.23*ripple.a+.42*scatter);
+          whitecaps=ridge*(.29+.51*warp)*smoothstep(.17,.48,aeration);
         }
-        vec3 n=normalize(vec3(ripple.x*.42+.044*cos(theta.x)*atten.x,1.,ripple.y*.35+.032*sin(theta.y)*atten.y));
+        float nearFoam=sea+7.38*drift+5.3*large.r+3.4*aeration+2.83*scatter+1.2*ripples;
+        // Independent sets refract along the bathymetric contour. Only
+        // the strip on the leading edge of each set has solid white foam.
+        float breakers=nearFoam*.317+1.116*t+.45*sin(.053*along.y+t*.382);
+        float surge=.5+.5*sin(breakers);
+        float sheet=.5+.5*sin(nearFoam*.696+t*1.65+1.27*large.r);
+        slope.x+=.11*coast*cos(breakers);
+        vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
         vec3 mirror=reflect(ray,n);
         float cosine=clamp(dot(-ray,n),0.,1.);
-        float fresnel=.08+.78*pow(1.-cosine,3.6);
-        vec3 deep=mix(vec3(.011,.085,.142),vec3(.014,.213,.231),shelf*(.74+.4*surge));
-        deep=mix(deep,vec3(.084,.383,.347),coast*drift);
-        deep*=.75+.37*surge+.14*detail;
-        deep*=mix(vec3(1.),vec3(.39,.27,.41),uDusk);
-        deep*=1.-uNight*.88;
-        vec3 sky=mix(fogColor*.728,vec3(.171,.337,.506)*(1.-uNight*.9),smoothstep(.0,.45,mirror.y));
+        float fresnel=.045+.86*pow(1.-cosine,4.);
+        vec3 deep=mix(vec3(.005,.046,.103),vec3(.005,.188,.218),.79*shallows+.13*drift);
+        deep=mix(deep,vec3(.056,.324,.321),.63*coast*(.565+.58*aeration));
+        deep*=.887+.223*large.r+.193*(close.r-.5)+.121*ripples;
+        deep*=mix(vec3(1.),vec3(.46,.365,.54),uDusk);
+        deep*=swellShade*(1.-uNight*.883);
+        vec3 sky=mix(fogColor*.523,vec3(.127,.275,.476)*(1.-uNight*.91),smoothstep(.0,.53,mirror.y));
         vec3 seaColor=mix(deep,sky,fresnel);
         float alignment=clamp(dot(mirror,uSun),0.,1.);
-        vec3 light=mix(mix(vec3(1.,.92,.7),vec3(1.,.366,.105),uDusk),vec3(.48,.67,.99),uNight);
-        float spec=pow(alignment,141.)*.83+pow(alignment,1150.)*5.;
-        seaColor+=light*spec*(1.-.92*uRain)*(1.-.8*uNight);
-        float travel=sea+drift*18.+surge*8.+detail*4.;
-        float wave=sin(travel*.646+t*.96);
-        float foam=(1.-smoothstep(4.,42.,sea))*(smoothstep(.38,.98,wave)*(.15+.73*detail)+.13*surge);
-        foam+=1.-smoothstep(0.,12.,sea+surge*8.);
-        vec3 froth=mix(vec3(.838,.896,.896),fogColor,uDusk*.68)*(1.-uNight*.917);
-        seaColor=mix(seaColor,froth,clamp(foam+caps*.376,0.,.888));
+        vec3 gleam=mix(mix(vec3(1.,.925,.729),vec3(1.,.431,.161),uDusk),vec3(.48,.67,.99),uNight);
+        float spec=pow(alignment,131.)*.582+pow(alignment,945.)*5.19;
+        seaColor+=gleam*spec*sunAccess*(1.-.92*uRain)*(1.-.8*uNight);
+        vec3 froth=mix(vec3(.79,.881,.915),fogColor,uDusk*.72)*(1.-uNight*.926)*swellShade;
+        float plume=surge*.65+sheet*.287+scatter*.44+ripples*.3+.28*(aeration-.5);
+        float line=smoothstep(.621,.976,plume);
+        float wash=(1.-smoothstep(4.,57.,sea))*(line*(.432+.27*aeration)+.35*surge*aeration+.33*sheet*close.a);
+        wash+=(1.-smoothstep(.5,17.,nearFoam))*(.81+scatter*.423);
+        float foam=clamp(wash+whitecaps,.0,.944);
+        seaColor=mix(seaColor,froth,foam);
         gl_FragColor=vec4(seaColor,1.);
         ${mountainHaze}
       }`,
   })
-  const mesh=new Mesh(new PlaneGeometry(23500,23500,112,112).rotateX(-Math.PI*.5),material)
+  // Start with the inexpensive surface when a phone opens in Fast.
+  const mesh=new Mesh(waveGrid(survey,false),material)
+  ocean.uHigh.value=false
   mesh.name='Pacific · breaking surf'
   mesh.layers.enable(1)
   mesh.frustumCulled=false
@@ -129,14 +166,19 @@ export function pacific(parent:Group,grade:Grade){
       ocean.uNight.value=Number(preset==='night')
       ocean.uDusk.value=Number(preset==='dusk')
       ocean.uRain.value=Number(rain)
-      ocean.uHigh.value=high
+      if(ocean.uHigh.value!==high){
+        mesh.geometry.dispose()
+        mesh.geometry=waveGrid(survey,high)
+        ocean.uHigh.value=high
+      }
     },
     dispose(){
       mesh.removeFromParent()
       mesh.geometry.dispose()
       material.dispose()
       shore.dispose()
-      swell.dispose()
+      seaState.dispose()
+      foam.dispose()
     },
   }
 }
