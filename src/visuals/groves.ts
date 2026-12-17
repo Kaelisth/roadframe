@@ -78,6 +78,7 @@ export class Groves {
   private dx=0
   private dz=0
   private span=0
+  private auxiliary=false
   private high=true
   private life=0
   constructor(private parent:Group,private chart:Habitat,private grade:Grade){
@@ -95,6 +96,7 @@ export class Groves {
     const budget=chart.id==='bixby'?[190,1400,3750]:[264,1760,7400]
     this.bands=([0,1,2] as const).map(level=>{
       const band=swath(parent,this.material,this.depth,level,budget[level])
+      if(level===2)band.mesh.layers.enable(2)
       band.mesh.name=['Timber · trunks and branches','Timber · clusters','Timber · distant canopy'][level]
       return band
     })
@@ -108,15 +110,18 @@ export class Groves {
     const p=camera.matrixWorld.elements,k=this.parent.scale.x
     const x=(p[12]-this.parent.position.x)/k,z=(p[14]-this.parent.position.z)/k
     const dx=-p[8],dz=-p[10],span=camera.projectionMatrix.elements[0]
-    if((x-this.x)**2+(z-this.z)**2<3.2**2&&(dx-this.dx)**2+(dz-this.dz)**2<.135**2 && Math.abs(span-this.span)<.17)return
+    const auxiliary=camera.layers.isEnabled(2)
+    if(auxiliary===this.auxiliary && (x-this.x)**2+(z-this.z)**2<3.2**2&&(dx-this.dx)**2+(dz-this.dz)**2<.135**2 && Math.abs(span-this.span)<.17)return
+    this.auxiliary=auxiliary
     this.x=x;this.z=z;this.dx=dx;this.dz=dz;this.span=span
     const coast=this.chart.id==='bixby'
-    const far=this.high?(coast?510:315):(coast?270:178)
-    const r=this.high?114:79
+    const window=this.high?(coast?510:315):(coast?270:178)
+    const far=auxiliary?139:window
+    const r=auxiliary?37:this.high?114:79
     const first=Math.floor((x-far)/size),last=Math.floor((x+far)/size)
     const top=Math.floor((z-far)/size),bottom=Math.floor((z+far)/size)
     for(const [key,c] of this.patches) {
-      if(Math.abs(c.x-x)>far+108 || Math.abs(c.z-z)>far+108)this.patches.delete(key)
+      if(Math.abs(c.x-x)>window+108 || Math.abs(c.z-z)>window+108)this.patches.delete(key)
     }
     for(const band of this.bands)band.mesh.count=0
     const straight=dx*dx+dz*dz>.66
@@ -134,7 +139,7 @@ export class Groves {
       for(const t of chunk.trees) {
         const ox=t.x-x,oz=t.z-z,range=ox*ox+oz*oz
         if(range>far*far)continue
-        const level=range<=40**2&&this.high?0:range<r*r?1:2
+        const level=range<=40**2&&this.high&&!auxiliary?0:range<r*r?1:2
         // Include up-sun trees indoors and in the street reflection.
         if(level>0 && straight && (ox*dx+oz*dz+22)*cone<Math.abs(ox*dz-oz*dx)-24)continue
         const {mesh,growth}=this.bands[level]

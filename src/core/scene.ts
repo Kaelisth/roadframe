@@ -26,6 +26,8 @@ export type { CameraMode } from './cameraRig'
 
 /** City rendering, weather and camera modes share the current local metre frame. */
 export class DrivingScene {
+  auxiliary?:import('../visuals/secondary').AuxRender
+  lookingGlass?:import('../visuals/secondary').AuxRender
   readonly scene = new Scene()
   readonly renderer: WebGLRenderer
   readonly camera = new PerspectiveCamera(56,1,.35,2600)
@@ -93,6 +95,7 @@ export class DrivingScene {
     this.scene.fog = this.fog
     this.ground.position.y = -.065
     this.ground.receiveShadow = true
+    this.ground.layers.enable(2)
     this.scene.add(this.ground, this.sky, this.sun, this.sun.target, this.dome.mesh)
 
     // Older WebGL2 devices can still display the city through an LDR color target.
@@ -135,6 +138,10 @@ export class DrivingScene {
     this.weather = weather
     this.rain.setEnabled(weather === 'rain')
     this.applyAtmosphere()
+  }
+
+  glass(seconds:number,side:number,speed:number) {
+    return this.cinematic.setGlass(seconds,side,speed)
   }
 
   updateWeather(dt: number) {
@@ -386,6 +393,13 @@ export class DrivingScene {
       this.sun.target.position.copy(this.shadowAnchor)
       this.sun.position.copy(this.shadowAnchor).addScaledVector(this.lightDirection,285)
       this.renderer.shadowMap.needsUpdate = this.sun.castShadow
+    }
+    this.camera.updateMatrixWorld()
+    if(this.auxiliary||this.lookingGlass) {
+      stream.setStreetReflection(null)
+      stream.setWaterReflection(null)
+      this.auxiliary?.(this.renderer,this.scene,this.camera,this.quality==='high')
+      this.lookingGlass?.(this.renderer,this.scene,this.camera,this.quality==='high')
     }
     if (waterDepth && this.quality==='high' && this.weather!=='fog' && this.panorama>.25) {
       stream.prepareView(this.camera,this.fog.density)

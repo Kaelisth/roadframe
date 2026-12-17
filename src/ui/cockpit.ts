@@ -1,4 +1,5 @@
 import type { CameraMode } from '../core/cameraRig'
+import { armRatio, bezel, swingAt } from '../core/wipers'
 import { Cabin } from './interior'
 import { engineNote } from '../audio/engineAudio'
 import type { LightingPreset } from '../visuals/atmosphere'
@@ -101,6 +102,7 @@ export class CockpitOverlay {
   private lastGauge = ''
   private lastSteer = NaN
   private rainy = false
+  private modeled = false
 
   constructor(private readonly world: HTMLCanvasElement) {
     this.layer.className = 'rf-view-overlay'
@@ -142,18 +144,19 @@ export class CockpitOverlay {
       radius, velocity: radius * (1 + this.random() * 1.8) }
   }
 
-  private windshield(w: number, h: number, dt: number, speed: number) {
+  private windshield(w: number, h: number, dt: number, speed: number, wipe: number) {
     if (!this.rainy) {
       this.elapsed = 0
       this.drops.length = 0
       const count = Math.min(230,Math.max(75,Math.round(w*h / 3600)))
       for (let i=0; i<count; i++) this.drops.push(this.newDrop(true))
     }
-    const prev = wiperAngle(this.elapsed)
+    const mounts=this.modeled?[.142,.58]:[.18,.61]
+    const prev = this.modeled?swingAt(wipe-dt):wiperAngle(this.elapsed)
     this.elapsed += dt
-    const angle = wiperAngle(this.elapsed)
-    const arm = Math.min(h*.67,w*(w<h ? .78 : .46))
-    const baseY = h - Math.min(h*.241,w*.354)*(w<h ? 1.19 : .95)
+    const angle = this.modeled?swingAt(wipe):wiperAngle(this.elapsed)
+    const arm = this.modeled?h*armRatio(w/h):Math.min(h*.67,w*(w<h ? .78 : .46))
+    const baseY = this.modeled?h*.696:h - Math.min(h*.241,w*.354)*(w<h ? 1.19 : .95)
     const floor = Math.min(prev,angle)-.025, ceiling = Math.max(prev,angle)+.025
     const g = this.ctx
     for (let i=0; i<this.drops.length; i++) {
@@ -162,10 +165,10 @@ export class CockpitOverlay {
       drop.x -= dt * Math.abs(speed) * .000022
       const x = drop.x*w, y = drop.y*h
       let swept = false
-      for (const mount of [.18,.61]) {
+      for (const mount of mounts) {
         const dx = x-mount*w, dy = baseY-y
         const direction = Math.atan2(dy,dx), range = Math.hypot(dx,dy)
-        if (direction >= floor && direction <= ceiling && range > arm*.27 && range < arm) swept = true
+        if (direction >= floor && direction <= ceiling && range > arm*(this.modeled?.232:.27) && range < arm) swept = true
       }
       if (swept || drop.y > .87 || drop.x < -.01) {
         // A freshly cleared bead returns as a tiny deposit, then grows.
@@ -181,8 +184,9 @@ export class CockpitOverlay {
       const stretch = 1 + Math.min(.65, drop.velocity*22)
       g.drawImage(this.sprite,x-size,y-size*stretch,2*size,2*size*stretch)
     }
+    if(this.modeled)return
     g.lineCap = 'round'
-    for (const mount of [.18,.61]) {
+    for (const mount of mounts) {
       const x = w*mount, vx = Math.cos(angle)*arm, vy = -Math.sin(angle)*arm
       segment(g,x,baseY,x+vx*.52,baseY+vy*.59,Math.max(2,h*.005),'#242b33')
       segment(g,x+vx*.52,baseY+vy*.59,x+vx*.63,baseY+vy*.63,Math.max(2,h*.004),'#35404b')
@@ -191,8 +195,13 @@ export class CockpitOverlay {
     }
   }
 
-  update(dt: number, steering: number, speed: number, raining: boolean, driveSide: 1 | -1 = 1, throttle = 0, preset: LightingPreset = 'night') {
+  update(dt: number, steering: number, speed: number, raining: boolean, driveSide: 1 | -1 = 1, throttle = 0, preset: LightingPreset = 'night', modeled=false, wipe=0) {
     if (this.mode !== 'cockpit') return
+    if(modeled!==this.modeled) {
+      this.modeled=modeled
+      this.dirty=true
+      this.cabin.dispose()
+    }
     // Cap the translucent windshield's redraw rate separately from WebGL.
     // Carry sub-frame time so wiper speed stays the same at 30, 60 and 120 Hz.
     this.rainStep = raining ? this.rainStep + Math.min(.12,Math.max(0,dt)) : 0
@@ -202,7 +211,7 @@ export class CockpitOverlay {
     this.gear = note.gear
     const label = speed<-.1 ? 'R' : speed<.1 && !throttle ? 'N' : String(note.gear+1)
     const gauge = `${kmh}/${label}/${Math.round(note.rpm/25)}/${driveSide}/${preset}`
-    if (!this.dirty && gauge === this.lastGauge && steering === this.lastSteer &&
+    if (!this.dirty && (modeled || (gauge === this.lastGauge && steering === this.lastSteer)) &&
         raining === this.rainy && (!raining || dt === 0)) return
     const w = this.world.clientWidth, h = this.world.clientHeight
     if (!w || !h) return
@@ -216,10 +225,29 @@ export class CockpitOverlay {
     const g = this.ctx
     g.clearRect(0,0,w,h)
     windshieldFrame(g,w,h)
-    if (raining) this.windshield(w,h,this.rainStep,speed)
+    if (raining) {
+      g.save()
+      if(driveSide>0){g.translate(w,0);g.scale(-1,1)}
+      if(modeled){
+        g.beginPath()
+        g.rect(0,0,w,h*.687)
+        // Project the mirrored bezel onto the fallback Canvas when High
+        // is selected but the post-processing pass is bypassed.
+        const {visible,x,y,width}=bezel(w/h,window.innerHeight<470)
+        if(visible){
+          const span=width*h*.5
+          const cx=w*.5+x*h,cy=h*(.5-y*.5)
+          g.rect(cx-span*.58,cy-span*.193,span*1.16,span*.399)
+          g.rect(cx-span*.114,0,span*.228,Math.max(0,cy-span*.193))
+        }
+        g.clip('evenodd')
+      }
+      this.windshield(w,h,this.rainStep,speed,wipe)
+      g.restore()
+    }
     this.rainStep = 0
     this.rainy = raining
-    this.cabin.draw(g,w,h,driveSide,preset,steering,kmh,label,note.rpm)
+    if(!modeled)this.cabin.draw(g,w,h,driveSide,preset,steering,kmh,label,note.rpm)
     this.lastGauge = gauge
     this.lastSteer = steering
   }

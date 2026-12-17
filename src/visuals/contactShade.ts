@@ -1,5 +1,6 @@
+import { glassFilm } from './windshield'
 import {
-  DepthTexture, NearestFilter, UnsignedIntType, type PerspectiveCamera, type ShaderMaterial, type WebGLRenderTarget,
+  Vector3, DepthTexture, NearestFilter, UnsignedIntType, type PerspectiveCamera, type ShaderMaterial, type WebGLRenderTarget,
 } from 'three'
 
 /** View-space ambient obscurance. Resolve in SMAA's existing neighbourhood
@@ -90,6 +91,8 @@ export function contactShade(target: WebGLRenderTarget, material: ShaderMaterial
   depth.minFilter = depth.magFilter = NearestFilter
   depth.generateMipmaps = false
   target.depthTexture = depth
+  const glass={value:new Vector3(-1,0,0)}
+  material.uniforms.uWindshield=glass
   const strength = { value:1 }
   const aperture={value:0},focus={value:7}
   material.uniforms.uAperture=aperture
@@ -98,16 +101,17 @@ export function contactShade(target: WebGLRenderTarget, material: ShaderMaterial
   material.uniforms.uUnproject = { value:camera.projectionMatrixInverse }
   material.uniforms.uObscurance = strength
   material.fragmentShader = material.fragmentShader
-    .replace('void main()', shader + '\nvoid main()')
+    .replace('void main()', shader + glassFilm + '\nvoid main()')
     .replace('gl_FragColor = SMAANeighborhoodBlendingPS( vUv, vOffset, tColor, tDiffuse );',
       `vec4 street = SMAANeighborhoodBlendingPS( vUv, vOffset, tColor, tDiffuse );
        float light = dot(street.rgb,vec3(.2126,.7152,.0722));
        float shade = obscurance(vUv) * (1.-smoothstep(.44,1.48,light));
        street.rgb *= 1. - shade*vec3(1.,.955,.86);
        if (uAperture > .0) street.rgb=defocus(vUv,street.rgb);
+       if(uWindshield.x>=0.)street.rgb=rainOnGlass(vUv,street.rgb);
        gl_FragColor = street;`)
   return {
-    strength,aperture,focus,
+    strength,aperture,focus,glass,
     dispose() {
       // Three owns and releases the depth attachment with its render target.
       // Dispose first so the depth handle remains reachable during deletion.

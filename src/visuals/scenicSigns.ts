@@ -201,9 +201,10 @@ export function scenicSigns(root:Group,habitat:Habitat,grade:Grade) {
   faces.layers.enable(1)
   root.add(faces)
   return {
+    render:release?.render,
     dispose(){
       faces.removeFromParent()
-      release?.()
+      release?.dispose()
       fittings.dispose()
       map.dispose()
       geometry.dispose()

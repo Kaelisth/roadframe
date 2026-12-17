@@ -1,6 +1,7 @@
 import {
-  BufferGeometry,Color,Euler,Float32BufferAttribute,InstancedMesh,Matrix4,MeshStandardMaterial,type Group,
+  BufferGeometry,Color,Euler,Float32BufferAttribute,InstancedMesh,Matrix4,MeshStandardMaterial,Vector3,type Group,type Texture,
 } from 'three'
+import { Auxiliary,type AuxRender } from './secondary'
 import { mountainHaze } from './aerial'
 
 type Mirror={x:number;y:number;z:number;yaw:number;tilt:number}
@@ -53,13 +54,38 @@ export function reflector(){
 
 export function bendMirrors(parent:Group,places:Mirror[]){
   if(!places.length)return
+  const view=new Auxiliary('Iroha · blind corner',160,160,126,121)
+  const origin=new Vector3(),towardCamera=new Vector3(),face=new Vector3()
+  const centre={value:new Vector3()},strength={value:0},image={value:null as Texture|null}
   const steel=new MeshStandardMaterial({vertexColors:true})
   steel.onBeforeCompile=s=>{
-    s.vertexShader='attribute float polish; varying float polishV;\n'+s.vertexShader
-      .replace('#include <begin_vertex>','#include <begin_vertex>\npolishV=polish;')
-    s.fragmentShader='varying float polishV;\n'+s.fragmentShader
+    Object.assign(s.uniforms,{liveMirror:centre,mirrorGain:strength,curveCapture:image,roadView:{value:view.projection}})
+    s.vertexShader=`
+      attribute float polish;
+      varying float polishV,liveV;
+      uniform vec3 liveMirror;
+    `+s.vertexShader
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        polishV=polish;
+        liveV=1.-step(.35,distance(instanceMatrix[3].xyz,liveMirror));`)
+    s.fragmentShader=`
+      varying float polishV,liveV;
+      uniform float mirrorGain;
+      uniform mat4 roadView;
+      uniform sampler2D curveCapture;
+    `+s.fragmentShader
       .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor=mix(.13,.943,polishV);')
       .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(.396,.058,polishV);')
+      .replace('#include <opaque_fragment>',`
+        if(mirrorGain*liveV>.001&&polishV>.98) {
+          vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+          vec4 c=roadView*vec4(ray,0.);
+          vec2 st=c.xy/max(.01,c.w);
+          float inside=1.-smoothstep(.84,.996,max(abs(st.x),abs(st.y)));
+          vec3 reflected=texture2D(curveCapture,st*.5+.5).rgb;
+          outgoingLight=mix(outgoingLight,reflected*vec3(.84,.91,.98)+vec3(.015),inside*mirrorGain*.958);
+        }
+        #include <opaque_fragment>`)
       .replace('#include <fog_fragment>',mountainHaze)
   }
   const mesh=new InstancedMesh(reflector(),steel,places.length)
@@ -71,10 +97,50 @@ export function bendMirrors(parent:Group,places:Mirror[]){
   mesh.name='山道 · convex mirrors'
   mesh.layers.enable(1)
   parent.add(mesh)
-  return ()=>{
+  let last=-Infinity,active=-1
+  const clip=new Vector3(),point=new Vector3()
+  const render:AuxRender=(renderer,scene,camera,high)=>{
+    let nearest=24,chosen=-1
+    const now=performance.now()
+    if(high)for(let i=0;i<places.length;i++){
+      const p=places[i]
+      point.set(p.x,p.y,p.z).multiply(parent.scale).add(parent.position)
+      const d=point.distanceTo(camera.position)
+      if(d>nearest||d<.3)continue
+      clip.copy(point).project(camera)
+      if(clip.z>1||clip.z< -1||Math.abs(clip.x)>1.13||Math.abs(clip.y)>1.22)continue
+      towardCamera.subVectors(camera.position,point).normalize()
+      face.set(Math.sin(p.yaw),-Math.sin(p.tilt),Math.cos(p.yaw)).normalize()
+      if(face.dot(towardCamera)<.52)continue
+      chosen=i;nearest=d
+      origin.copy(point)
+    }
+    if(chosen<0){
+      strength.value=0
+      if(!high || now-last>1600){image.value=null;view.dispose();active=-1}
+      return
+    }
+    strength.value=Math.min(1,(24-nearest)/8)
+    if(chosen===active && now-last<(nearest<9?58:145))return
+    const item=places[chosen]
+    face.set(Math.sin(item.yaw),-Math.sin(item.tilt),Math.cos(item.yaw)).normalize()
+    towardCamera.subVectors(origin,camera.position).normalize().reflect(face)
+    view.eye.position.copy(origin).addScaledVector(face,.22)
+    view.eye.lookAt(towardCamera.add(view.eye.position))
+    centre.value.set(item.x,item.y,item.z)
+    mesh.visible=false
+    try {
+      image.value=view.capture(renderer,scene)
+      last=now
+      active=chosen
+    } finally {mesh.visible=true}
+  }
+  return {render,dispose(){
+    view.dispose()
+    image.value=null
     mesh.removeFromParent()
     mesh.dispose()
     mesh.geometry.dispose()
     steel.dispose()
-  }
+  }}
 }

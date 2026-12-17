@@ -2,6 +2,7 @@ import { Passport } from './game/passport'
 import { CityRuns } from './game/runs'
 import { slip } from './game/drift'
 import { TireMarks } from './visuals/tread'
+import { InteriorView } from './visuals/drivingSeat'
 import { GhostCar } from './visuals/ghostCar'
 import { Guidance } from './visuals/guidance'
 import { Scene, Vector3 } from 'three'
@@ -74,6 +75,9 @@ function start(boot: Startup) {
   const traffic = new Traffic(scene, index, stream.crossings)
   if (view) scene.onBeforeRender = (_, scene, camera) => {
     if (camera === view.camera && scene.fog && 'density' in scene.fog) stream.prepareView(view.camera, scene.fog.density)
+    if (camera.layers.isEnabled(2) && scene.fog && 'density' in scene.fog) {
+      stream.prepareView(camera as typeof view.camera,scene.fog.density)
+    }
     traffic.prepareView(camera)
     commuters?.prepareView(camera)
     railway?.prepareView(camera)
@@ -81,6 +85,7 @@ function start(boot: Startup) {
   }
   const atlasPaint = new AtlasPaint(frame, stream, traffic)
   const cockpit = view && new CockpitOverlay(canvas)
+  const cabin=view && new InteriorView(scene)
   const audio = new EngineAudio()
   const liveWeather = new LiveWeather()
   const touch: Record<string, DriveAction> = {
@@ -120,6 +125,7 @@ function start(boot: Startup) {
   let lastTime = 0
   let animation = 0
   let interrupted = false
+  let wipe=-1
 
   const google = view && new Google3dTiles(scene, view.camera, view.renderer, frame, stream, state => {
     if (disposed) return
@@ -136,6 +142,9 @@ function start(boot: Startup) {
       photo=view.beginPhoto(car.position,car.heading)
       car.setExteriorVisible(true)
       cockpit?.setMode('chase')
+      cabin?.update(view.camera)
+      view.glass(-1,city.driveSide,0)
+      view.lookingGlass=undefined
       debug.show(false)
       guidance?.dispose()
       return photo
@@ -421,7 +430,13 @@ function start(boot: Startup) {
     if(driven)marks?.update(movingDt,{x:driven.x,z:driven.z,deck:car.deck,heading:car.heading},skid,wet,stream.grade)
     view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && cameraMode==='chase',
       !wet && cameraMode!=='cockpit'?skid:undefined)
-    cockpit?.update(movingDt, car.steering, car.speed, weather === 'rain', city.driveSide, car.throttle, preset)
+    wipe=cameraMode==='cockpit' && !photo && weather==='rain'?Math.max(0,wipe)+movingDt:-1
+    const modeled=!!(view && cabin?.update(view.camera,cameraMode==='cockpit' && !photo && quality==='high'?{
+      model,side:city.driveSide,steering:car.steering,speed:car.speed,dt:movingDt,throttle:car.throttle,
+      braking:car.braking,cruise:runs.touring,preset,wipe,
+    }:undefined))
+    const film=view?.glass(modeled?wipe:-1,city.driveSide,car.speed)
+    cockpit?.update(movingDt, car.steering, car.speed, weather === 'rain' && !(film&&modeled), city.driveSide, car.throttle, preset, modeled, wipe)
     audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice)
     if (view && (cameraMode !== 'cockpit' || photo)) stream.reflectStreet(car.reflections,car.position,index.revision)
     if (view && quality === 'high' && wet) {
@@ -430,6 +445,7 @@ function start(boot: Startup) {
     }
     if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
       !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt,quality==='high')
+    if (view) {view.auxiliary=scenery?.auxiliary;view.lookingGlass=cabin?.auxiliary}
     if (view?.groundLight.setField(scenery?.field) || (scenery && scenery.revision!==sceneryRevision)) {
       sceneryRevision=scenery?.revision??0
       view?.refreshScenery()
@@ -517,6 +533,7 @@ function start(boot: Startup) {
     liveWeather.cancel()
     radio.dispose()
     void audio.dispose()
+    cabin?.dispose()
     cockpit?.dispose()
     document.removeEventListener('focusin', onFocus)
     document.removeEventListener('visibilitychange', onVisibility)

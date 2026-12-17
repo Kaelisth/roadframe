@@ -176,6 +176,15 @@ export class TileMaterials {
             float bed = rfPavingNoise(localBed/4.,2048.);
             aggregate = mix(aggregate,chips,.27+.41*bed)*(.92+.16*bed);
           #endif
+          // Dished W-beams have an oxidised joint at the end of each
+          // standard section. Fade the fastener line before aliasing.
+          if (vRoad.w > 2.5) {
+            float gap=abs(mod(vRoadDistance+2.,4.)-2.);
+            float seam=(1.-smoothstep(.012,.027+alongSoft,gap))*(1.-smoothstep(.03,.49,alongSoft));
+            float beamIndex=mod(floor(.25*vRoadDistance),53.);
+            float coat=.75+.078*fract(beamIndex*1.318)+.42*(aggregate.g-.2);
+            diffuseColor.rgb*=coat*(1.-seam*.57);
+          }
           if (vRoad.w > .5 && vRoad.w < 1.5) {
             // Surveyed crossings store a continuous strip with longitudinal U.
             if(vRoad.z<.5 && fract(vRoad.x*1.04)>.52) discard;
@@ -189,7 +198,11 @@ export class TileMaterials {
             diffuseColor.rgb *= (.34 + .48*aggregate.g) *
               (1.-.57*joint*(1.-smoothstep(.04,.32,alongSoft)));
           }
-          if (vRoad.w > 1.5 && vRoad.w < 2.5 && outside > .31) {
+          if (uRural && vRoad.w>1.5 && vRoad.w<2.5) {
+            float erode=smoothstep(.23,.72,outside+aggregate.g*.42);
+            diffuseColor.rgb*=mix(vec3(.97,.93,.85),vec3(.61,.56,.5),erode)*(.62+aggregate.g*1.4);
+          }
+          if (!uRural && vRoad.w > 1.5 && vRoad.w < 2.5 && outside > .31) {
             // Running bond pavers. Metric UVs keep the stagger continuous
             // around bends and through a child tile clip on both quality paths.
             vec2 paving = vec2((outside-.31)/.44, vRoadDistance/.72);
@@ -305,11 +318,11 @@ export class TileMaterials {
             float film = smoothstep(0.0,.76,uWetness);
             float exposed = roughnessFactor + (grain-.5)*mix(.09,.082,film);
             roughnessFactor = mix(mix(exposed - .049*wheelWear, .065, water),.39,metalDetail);
-          } else if (vRoad.w > 2.5) roughnessFactor = .31 - .08*uWetness;
+          } else if (vRoad.w > 2.5) roughnessFactor = (uRural?.47:.37) - .055*uWetness;
           else if (vRoad.w > 1.5) roughnessFactor = .79 - .11*uWetness;
           else roughnessFactor = .73 - .31*uWetness;`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-          metalnessFactor = vRoad.w > 2.5 ? .76 : .018 + .53*metalDetail;`)
+          metalnessFactor = vRoad.w > 2.5 ? (uRural?.46:.68) : .018 + .53*metalDetail;`)
         .replace('#include <normal_fragment_maps>', `
           #ifdef USE_NORMALMAP_TANGENTSPACE
             if (asphalt) {
@@ -385,6 +398,13 @@ export class TileMaterials {
               outgoingLight += vec3(3.6,.060,.017) * reflection * energy * visible;
             }
           #endif
+          // Stop a near headlight on a painted barrier from feeding an
+          // unbounded hot pixel to all five bloom bands. Retain hue.
+          if(vRoad.w>1.5){
+            float hot=max3(outgoingLight);
+            float knee=vRoad.w>2.5?.494:.76;
+            if(hot>knee)outgoingLight*=(knee+.482*(1.-exp((knee-hot)/.482)))/hot;
+          }
           #include <opaque_fragment>`)
       light?.apply(shader,'vRoad.w < 1.5 ? .44 : 1.')
     }

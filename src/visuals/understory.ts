@@ -190,6 +190,13 @@ export class Understory {
     if(high!==this.high){this.high=high;this.x=Infinity}
   }
   prepareView(camera:Camera){
+    // Individual grass blades are subpixel in a small mirror. Exclude the
+    // pass without invalidating the main camera's expensive patch cache.
+    if(camera.layers.isEnabled(2)){
+      for(const band of this.bands)band.visible=false
+      return
+    }
+    for(const band of this.bands)band.visible=band.count>0
     const pose=camera.matrixWorld.elements,k=this.parent.scale.x
     const x=(pose[12]-this.parent.position.x)/k,z=(pose[14]-this.parent.position.z)/k
     const dx=-pose[8],dz=-pose[10]

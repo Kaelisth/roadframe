@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { UnsignedByteType, WebGLRenderTarget } from 'three'
+import { PerspectiveCamera, UnsignedByteType, WebGLRenderTarget } from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
@@ -20,7 +20,7 @@ test('cinematic passes precede ACES output, resize with DPR, and release all res
   const composer = new EffectComposer({ getPixelRatio: () => 1.5 }, new WebGLRenderTarget(64, 32))
   const output = new OutputPass()
   composer.addPass(output)
-  const post = new CinematicPost(composer, output)
+  const post = new CinematicPost(composer, output,new PerspectiveCamera())
   for (let cycle = 0; cycle < 3; cycle++) {
     post.setActive(true)
     post.setActive(true)
@@ -36,6 +36,12 @@ test('cinematic passes precede ACES output, resize with DPR, and release all res
     assert.equal(smaa._edgesRT.texture.type, UnsignedByteType)
     assert.equal(smaa._materialEdges.uniforms.resolution.value.x, 1 / 175)
 
+    const uniform=smaa._materialBlend.uniforms.uWindshield.value
+    assert.equal(uniform.x,-1)
+    assert.equal(post.setGlass(.44,-1,-74),true)
+    assert.deepEqual(uniform.toArray(),[.44,-1,1])
+    assert.ok(smaa._materialBlend.fragmentShader.includes('street.rgb=rainOnGlass'))
+    assert.ok(composer.readBuffer.depthTexture?.isDepthTexture)
     function motion(kmh) {
       post.setSpeed(kmh / 3.6)
       return grade.uniforms.uMotion.value
@@ -54,6 +60,8 @@ test('cinematic passes precede ACES output, resize with DPR, and release all res
     post.setActive(false)
     post.setActive(false)
     assert.deepEqual(composer.passes, [output])
+    assert.equal(post.setGlass(.94,1,12),false)
+    assert.equal(composer.readBuffer.depthTexture,null)
     assert.ok(disposals.every(count => count === 1))
     assert.equal(smaa._areaTexture.image.onload, null)
     assert.equal(smaa._searchTexture.image.onload, null)

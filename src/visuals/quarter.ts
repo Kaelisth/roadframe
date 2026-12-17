@@ -5,6 +5,7 @@ import { ROAD_TRIPS } from '../core/cities'
 import { midtown } from '../map/avenues'
 
 interface Stage {
+  auxiliary?:import('./secondary').AuxRender
   root:Group
   field?:import('./groundLight').LampField
   update(dt:number,night:number,rain:boolean,high:boolean,x:number,z:number):void
@@ -69,6 +70,7 @@ export class Quarter {
     const a=this.anchors[next]
     this.stage.update(dt,night,rain,high,(x-a.x)/a.scale,(z-a.z)/a.scale)
   }
+  get auxiliary(){return this.stage?.auxiliary}
   get field(){return this.stage?.field}
   prepareView(camera:Camera) { this.stage?.prepareView?.(camera) }
   dispose() {

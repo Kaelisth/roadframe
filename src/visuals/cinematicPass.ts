@@ -103,6 +103,11 @@ export class CinematicPost {
     this.active = { smaa, grade, contact }
   }
 
+  setGlass(seconds:number,side:number,speed:number) {
+    const contact=this.active?.contact
+    contact?.glass.value.set(seconds,side,Math.min(1,Math.abs(speed)/33))
+    return !!contact
+  }
   setFocus(metres:number,aperture:number) {
     const contact=this.active?.contact
     if(!contact) return

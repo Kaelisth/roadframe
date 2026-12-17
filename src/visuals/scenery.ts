@@ -44,6 +44,7 @@ export class Scenery {
     this.current.root.scale.set(anchor.scale,1,anchor.scale)
     this.current.rebase(this.frame)
   }
+  get auxiliary(){return this.quarter.auxiliary}
   get revision(){return this.quarter.revision}
   get field(){return this.quarter.field}
   prepareView(camera:Camera) {this.quarter.prepareView(camera)}

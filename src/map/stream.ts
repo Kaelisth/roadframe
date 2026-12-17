@@ -459,6 +459,7 @@ export class TileStream {
       mesh.name = name
       mesh.receiveShadow = true
       if (name === 'buildings') mesh.layers.enable(1)
+      else mesh.layers.enable(2)
       root.add(mesh)
     }
     if (data.furniture) {

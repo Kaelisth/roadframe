@@ -172,7 +172,7 @@ test('all convex road mirrors share one lathed two-finish mesh, which releases i
   assert.equal(mesh.count,28)
   const freed=[]
   for(const o of [mesh,mesh.geometry,mesh.material])o.addEventListener('dispose',()=>freed.push(o))
-  release()
+  release.dispose()
   assert.equal(root.children.length,0)
   assert.equal(freed.length,3)
 })

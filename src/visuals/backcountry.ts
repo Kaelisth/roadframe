@@ -23,6 +23,7 @@ export function backcountry(site:Destination) {
   const sea=coast?pacific(root,grade):undefined
   return {
     root,
+    auxiliary:signs.render,
     update(dt:number,night:number,rain:boolean,high:boolean){
       trees.update(dt,high)
       ground.update(dt,high)
