@@ -1,0 +1,29 @@
+import { garage, models, type VehicleModel } from '../vehicle/garage'
+
+const shape:Record<VehicleModel,string>={
+  gt:'M7 29 8 24Q10 20 36 16Q59 -1 86 13L104 16 105 26 95 29H7Z',
+  apex:'M4 30 6 25 17 20 35 16Q61 -2 84 12L100 16 107 26 102 30H4ZM94 16 93 10H88V7H108V11H99V17Z',
+  spyder:'M7 28Q4 17 24 17L42 16 50 9 53 9 48 16H62L65 11H71L75 13Q95 10 104 20L106 26 96 30H10Z',
+}
+
+function silhouette(id:VehicleModel) {
+  return `<svg viewBox="0 0 112 38" fill="none" aria-hidden="true">
+    <path d="${shape[id]}" fill="currentColor"/>
+    ${id==='spyder'?'':'<path fill="#1a293d" d="M43 16Q57 7 72 11L82 16Z"/><path stroke="currentColor" stroke-width="2" d="M65 9L67 17"/>'}
+    <path stroke="#142030" stroke-width="1.6" d="M8 23L25 23M37 26H70L77 21M90 20H106"/>
+    ${[25,86].map(x=>`<circle cx="${x}" cy="27" r="9.3" fill="#112031"/>
+      <circle cx="${x}" cy="27" r="5.9" fill="none" stroke="currentColor" stroke-width="2.4"/>
+      <circle cx="${x}" cy="27" r="2" fill="currentColor"/>`).join('')}
+  </svg>`
+}
+
+export function garageOptions() {
+  return `<section class="rf-panel-section rf-garage">
+    <div class="rf-panel-heading"><h3 id="rf-model-label">Garage</h3><span data-field="modelName">Grand tourer</span></div>
+    <div class="rf-models" role="group" aria-labelledby="rf-model-label">
+      ${models.map(id=>`<button type="button" data-model="${id}" title="${garage[id].title}" aria-pressed="${id==='gt'}">
+        ${silhouette(id)}<span>${garage[id].name}</span>
+      </button>`).join('')}
+    </div>
+  </section>`
+}

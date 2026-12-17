@@ -4,6 +4,7 @@ export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  Garage:'车库','Grand tourer':'长途轿跑','Open roadster':'双座敞篷','Track special':'赛道版',
   'City drives':'城市任务','City drives (J)':'城市任务 (J)', 'Time trial':'计时赛',Delivery:'城市配送',Explore:'寻访',
   'Pass every gate in order. The timer starts when you move.':'依次通过全部检查点，起步时自动开始计时。',
   'Stop for one second at each marker. Smooth driving protects your cargo.':'在取货点和送达点各停稳一秒。平稳驾驶，保持货物完好。',

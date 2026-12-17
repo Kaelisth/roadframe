@@ -1,6 +1,7 @@
 import {
   CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3,
 } from 'three'
+import { garage, type VehicleModel } from './garage'
 import { roadSurfaceY } from '../map/roadSurface'
 import { Coupe, WHEEL_RADIUS, type Finish } from './coupe'
 import type { AnalogDrive } from './gamepad'
@@ -50,6 +51,7 @@ const approach = (value: number, target: number, limit: number) =>
 
 export class TestCar {
   readonly mesh = new Group()
+  private profile:typeof garage[VehicleModel]=garage.gt
   private readonly coupe = new Coupe()
   private readonly body = this.coupe.body
   private readonly wheels = this.coupe.wheels
@@ -91,6 +93,10 @@ export class TestCar {
 
   get reflections() { return this.coupe.strip }
 
+  configure(model:VehicleModel,side:1|-1) {
+    this.profile=garage[model]
+    this.coupe.configure(model,side)
+  }
   setFinish(finish: Finish) { this.coupe.setFinish(finish) }
 
   setNightFactor(value: number) { this.coupe.setNightFactor(value) }
@@ -140,6 +146,7 @@ export class TestCar {
   }
 
   update(dt: number, roads?: Pick<RoadConstraint, 'step'>) {
+    const {profile}=this
     const elapsed = Math.max(0, Math.min(dt, 0.05))
     const steps = Math.max(1, Math.ceil(elapsed * 120))
     const h = elapsed / steps
@@ -157,16 +164,16 @@ export class TestCar {
       // A bicycle-like steering response: yaw reverses in reverse, vanishes at
       // rest and converges to a smaller value as cornering speed increases.
       const yaw = this.steering * (along / (3.5 + magnitude)) *
-        (handbrake ? 3.1 : 2.0) / (1 + magnitude * 0.033)
+        (handbrake ? 3.1 : profile.yaw) / (1 + magnitude * 0.033)
       this.heading = (this.heading + yaw * h) % (2 * Math.PI)
 
       const sin = Math.sin(this.heading), cos = Math.cos(this.heading)
       let longitudinal = oldX * sin - oldZ * cos
-      const lateral = (oldX * cos + oldZ * sin) * Math.exp(-(handbrake ? 1.25 : 14) * h)
+      const lateral = (oldX * cos + oldZ * sin) * Math.exp(-(handbrake ? profile.drift : profile.grip) * h)
       this.serviceBrakeActive = longitudinal * throttle < 0
       if (throttle) {
         const target = throttle > 0 ? limit : -8
-        longitudinal = approach(longitudinal, target, (this.serviceBrakeActive ? 16 : 9.5) * Math.abs(throttle) * h)
+        longitudinal = approach(longitudinal, target, (this.serviceBrakeActive ? profile.brakes : profile.acceleration) * Math.abs(throttle) * h)
       } else {
         longitudinal = approach(longitudinal, 0, (1.05 + 0.003 * longitudinal ** 2) * h)
       }
@@ -203,8 +210,8 @@ export class TestCar {
         const ax = (this.vx - oldX) / h, az = (this.vz - oldZ) / h
         const sideAccel = ax * cos + az * sin
         const forwardAccel = ax * sin - az * cos
-        const targetRoll = Math.max(-0.075, Math.min(0.075, sideAccel * 0.0035))
-        const targetPitch = Math.max(-0.050, Math.min(0.050, forwardAccel * 0.003))
+        const targetRoll = Math.max(-0.075, Math.min(0.075, sideAccel * 0.0035*profile.roll))
+        const targetPitch = Math.max(-0.050, Math.min(0.050, forwardAccel * 0.003*profile.roll))
         this.rollRate += (100 * (targetRoll - this.body.rotation.z) - 17 * this.rollRate) * h
         this.pitchRate += (100 * (targetPitch - this.body.rotation.x) - 17 * this.pitchRate) * h
         this.body.rotation.z += this.rollRate * h

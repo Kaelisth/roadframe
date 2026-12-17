@@ -168,3 +168,23 @@
   .rf-panel-title { padding-block:6px }
   .rf-dialog { max-height:94dvh }
 }
+
+.rf-models {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:10px
+}
+.rf-models button {
+  display:grid;place-items:center;gap:3px;
+  padding:6px 3px 7px;color:#abbacd;border-radius:11px;
+  background:#dae7ff0a;border:1px solid #def0ff16;
+  font-size:11px;font-weight:650;line-height:15px
+}
+.rf-models svg {width:69%;max-width:71px}
+.rf-models [aria-pressed=true]{border-color:#ff8044ab;color:#ff8044;background:#ff7a3115}
+.rf-models [aria-pressed=true] span { color:#fff }
+@media (hover:hover) {
+  .rf-models [aria-pressed=false]:hover {background:#ffffff12;color:#fff}
+}
+@media (max-height:520px) {
+  .rf-models button {grid-template-columns:1fr auto;padding:6px}
+  .rf-models svg {width:95%;max-width:51px}
+}

@@ -1,11 +1,10 @@
-import {
-  BoxGeometry, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Float32BufferAttribute,
-  Quaternion, SphereGeometry, TubeGeometry, Vector3,
-} from 'three'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { BoxGeometry, CylinderGeometry, SphereGeometry } from 'three'
+import { Panels, type Point } from './panels'
+import { interior } from './interior'
+import { aerokit } from './aero'
+import { spyder } from './spyder'
+import type { VehicleModel } from './garage'
 
-type Point = [number, number, number]
-type Patch = (u: number, v: number) => Point
 type Section = readonly (readonly number[])[]
 export const AXLES = [-1.34, 1.33] as const
 export const WHEEL_RADIUS = .365
@@ -15,79 +14,6 @@ const white = 0xffffff
 const black = 0x090c10
 const carbon = 0x1c2229
 const alloy = 0x9aabb4
-
-/** One indexed mesh per finish. Parametric panels share their interior normals,
- * while seams, rolled edges and trim retain independently shaded surfaces. */
-class Panels {
-  private readonly positions: number[] = []
-  private readonly normals: number[] = []
-  private readonly colors: number[] = []
-  private readonly indices: number[] = []
-  private readonly tint = new Color()
-
-  add(g: BufferGeometry, tint = white) {
-    const p = g.getAttribute('position'), n = g.getAttribute('normal'), base = this.positions.length/3
-    this.tint.setHex(tint)
-    for (let i = 0; i < p.count; i++) {
-      this.positions.push(p.getX(i),p.getY(i),p.getZ(i))
-      this.normals.push(n.getX(i),n.getY(i),n.getZ(i))
-      this.colors.push(this.tint.r,this.tint.g,this.tint.b)
-    }
-    if (g.index) {
-      for (let i = 0; i < g.index.count; i++) this.indices.push(base + g.index.getX(i))
-    } else {
-      for (let i = 0; i < p.count; i++) this.indices.push(base + i)
-    }
-    g.dispose()
-  }
-
-  grid(width: number, height: number, sample: Patch, tint = white, reverse = false) {
-    const positions: number[] = [], indices: number[] = []
-    for (let j = 0; j <= height; j++) {
-      for (let i = 0; i <= width; i++) {
-        positions.push(...sample(i/width,j/height))
-        if (!i || !j) continue
-        const c = j * (width+1) + i, a = c - width - 2
-        if (reverse) indices.push(a,c-1,a+1, a+1,c-1,c)
-        else indices.push(a,a+1,c-1, a+1,c,c-1)
-      }
-    }
-    const g = new BufferGeometry()
-    g.setAttribute('position',new Float32BufferAttribute(positions,3))
-    g.setIndex(indices)
-    g.computeVertexNormals()
-    this.add(g,tint)
-  }
-
-  box(x: number, y: number, z: number, w: number, h: number, d: number, tint: number, radius = 0) {
-    const g = radius ? new RoundedBoxGeometry(w,h,d,1,radius) : new BoxGeometry(w,h,d)
-    this.add(g.translate(x,y,z),tint)
-  }
-
-  line(points: Point[], radius: number, tint = white, sides = 5) {
-    const curve = new CatmullRomCurve3(points.map(p => new Vector3(...p)))
-    this.add(new TubeGeometry(curve, Math.max(2,points.length*2),radius,sides),tint)
-  }
-
-  bar(a: Point, b: Point, height: number, depth: number, tint: number) {
-    const start = new Vector3(...a), end = new Vector3(...b)
-    const direction = end.clone().sub(start)
-    const g = new BoxGeometry(direction.length(),height,depth)
-    const mid = start.lerp(end,.5)
-    g.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(1,0,0),direction.normalize()))
-    this.add(g.translate(mid.x,mid.y,mid.z),tint)
-  }
-
-  finish() {
-    const g = new BufferGeometry()
-    g.setAttribute('position',new Float32BufferAttribute(this.positions,3))
-    g.setAttribute('normal',new Float32BufferAttribute(this.normals,3))
-    g.setAttribute('color',new Float32BufferAttribute(this.colors,3))
-    g.setIndex(this.indices)
-    g.computeBoundingSphere()
-    return g
-  }
-}
 
 function interpolate(a: number, b: number, t: number) { return a + (b-a)*t }
 function ease(t: number) { return t <= 0 ? 0 : t >= 1 ? 1 : t*t*(3-2*t) }
@@ -166,7 +92,8 @@ function deckPanels(paint: Panels, trim: Panels) {
   const at = (u: number) => stations[Math.round(u*n)]
   paint.grid(n,24,(t,v) => {
     const z = at(t), u = (2*v-1)*.81, x = u*halfWidth(z)
-    return [x,deck(z,u),swept(z,x)]
+    const tub=ease((z+.92)/.27)*ease((1.2-z)/.41)*ease((.81-Math.abs(u))/.113)
+    return [x,deck(z,u)-.45*tub,swept(z,x)]
   })
   for (const side of [-1,1]) {
     paint.grid(n,15,(t,v) => sideSkin(at(t), v, side), white, side<0)
@@ -200,8 +127,8 @@ function deckPanels(paint: Panels, trim: Panels) {
     trim.line([seam(.586,.29),seam(.587,.40),seam(.567,.519)],.0038,0x342724)
     // Mirrors and satin door-glass divider.
     trim.bar([side*.848,.872,-.561],[side*1.015,.973,-.609],.032,.034,carbon)
-    paint.add(new SphereGeometry(1,16,8).scale(.112,.053,.087).translate(1.012*side,.981,-.623))
-    trim.add(new SphereGeometry(1,12,6).scale(.106,.043,.023).translate(1.012*side,.981,-.566),0x455863)
+    paint.add(new SphereGeometry(1,16,8).scale(.112,.053,.087).translate(1.006*side,.981,-.623))
+    trim.add(new SphereGeometry(1,12,6).scale(.106,.043,.023).translate(1.006*side,.981,-.566),0x455863)
     // The side intake is recessed between the sill and the rear wheel.
     trim.grid(8,3,(u,v) => {
       const z = .33 + u*.515 + v*(1-u)*.29, y = .34 + .29*v + .02*u
@@ -384,18 +311,23 @@ function nose(paint: Panels, trim: Panels, metal: Panels, lamps: Panels) {
   }
 }
 
-export function makeBodywork() {
+export function makeBodywork(model:VehicleModel='gt',side:1|-1=1) {
   const paint = new Panels(), glass = new Panels(), trim = new Panels(), metal = new Panels()
   const head = new Panels(), rear = new Panels()
-  deckPanels(paint,trim)
-  greenHouse(paint,glass,trim)
-  tail(paint,trim,metal,rear)
-  nose(paint,trim,metal,head)
+  if (model==='spyder') spyder(paint,glass,trim,metal,head,rear)
+  else {
+    deckPanels(paint,trim)
+    greenHouse(paint,glass,trim)
+    tail(paint,trim,metal,rear)
+    nose(paint,trim,metal,head)
+    if (model==='apex') aerokit(paint,trim,metal,rear)
+  }
+  interior(trim,metal,model,side)
   return { paint: paint.finish(), glass: glass.finish(), trim: trim.finish(), metal: metal.finish(),
     head: head.finish(), rear: rear.finish() }
 }
 
-export function wheelGeometry() {
+export function wheelGeometry(model:VehicleModel='gt') {
   const wheel = new Panels()
   const point = (axial: number, r: number, a: number): Point => [axial,r*Math.cos(a),r*Math.sin(a)]
   const profile = [[-.135,.231],[-.137,.28],[-.13,.338],[-.11,WHEEL_RADIUS],[-.056,WHEEL_RADIUS],
@@ -410,13 +342,25 @@ export function wheelGeometry() {
     for (const [x,r,tint] of [[.095,.233,0x606971],[.103,.217,0x373e44],[.118,.085,0x262b30],[.14,.046,alloy]]) {
       wheel.add(new CylinderGeometry(r,r,.024,24).rotateZ(Math.PI/2).translate(side*x,0,0),tint)
     }
-    for (let i=0;i<6;i++) {
-      const a = i/6*TAU
-      wheel.bar(point(side*.147,.038,a),point(side*.156,.126,a+.054),.032,.031,0x75818a)
-      for (const cut of [-1,1]) {
-        wheel.bar(point(side*.156,.109,a+.054),point(side*.139,.24,a+.081+.213*cut),.019,.021,0xb6c0c8)
+    const spokes=model==='spyder'?15:model==='apex'?5:6
+    for (let i=0;i<spokes;i++) {
+      const a = i/spokes*TAU
+      if (model==='spyder') {
+        for (const dir of [-1,1]) wheel.bar(point(side*.145,.061,a),point(side*.138,.231,a+dir*.19),.008,.009,0xb4b9bd)
+        wheel.bar(point(side*.143,.036,a),point(side*.146,.111,a),.014,.018,0x888d93)
+      } else if (model==='apex') {
+        for (const dir of [-1,1]) {
+          wheel.bar(point(side*.151,.041,a),point(side*.148,.246,a+dir*.15),.036,.029,0x343e47)
+          wheel.bar(point(side*.165,.075,a),point(side*.174,.232,a+dir*.13),.008,.01,0x848587)
+        }
+      } else {
+        wheel.bar(point(side*.147,.038,a),point(side*.156,.126,a+.054),.032,.031,0x75818a)
+        for (const cut of [-1,1]) {
+          wheel.bar(point(side*.156,.109,a+.054),point(side*.139,.24,a+.081+.213*cut),.019,.021,0xb6c0c8)
+        }
       }
     }
+    for (const r of [.277,.322]) wheel.grid(40,1,(u,v)=>point(side*(r<.3?.139:.134),r+v*.004,u*TAU),0x34383e)
     for(let i=0;i<5;i++) {
       const p=point(side*.156,.037,TAU*i/5)
       wheel.add(new CylinderGeometry(.007,.009,.011,6).rotateZ(Math.PI/2).translate(...p),0x191a22)

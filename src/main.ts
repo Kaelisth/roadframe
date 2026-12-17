@@ -16,6 +16,7 @@ import { RoadConstraint } from './vehicle/roadConstraint'
 import { RoadDebug } from './ui/roadDebug'
 import { CAR_HALF_WIDTH, TestCar, type DriveAction } from './vehicle/testCar'
 import { GamepadInput } from './vehicle/gamepad'
+import { garage, type VehicleModel } from './vehicle/garage'
 import type { Finish } from './vehicle/coupe'
 import { Traffic } from './vehicle/traffic'
 import { atmospheres, type LightingPreset, type WeatherKind } from './visuals/atmosphere'
@@ -58,6 +59,7 @@ function start(boot: Startup) {
     KeyW: 'forward', KeyS: 'backward', KeyA: 'left', KeyD: 'right', ShiftLeft: 'boost', Space: 'handbrake',
   }
   let finish: Finish = 'ember'
+  let model:VehicleModel='gt'
   const tailLeft = new Vector3(), tailRight = new Vector3()
   let preset: LightingPreset = 'night'
   let quality: Quality = 'high'
@@ -98,6 +100,12 @@ function start(boot: Startup) {
   })
   const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
     onTeleport: teleport,
+    onModel(next) {
+      model=next
+      car.configure(model,city.driveSide)
+      view?.refreshScenery()
+      drawHud()
+    },
     onFinish(next) {
       finish = next
       car.setFinish(next)
@@ -203,6 +211,7 @@ function start(boot: Startup) {
     landmarks?.rebase()
     google?.teleport()
     stream.reset()
+    car.configure(model,city.driveSide)
     car.reset(city.heading)
     view?.arrive(city.id)
     landmarks?.update(car.position.x, car.position.z)
@@ -267,7 +276,7 @@ function start(boot: Startup) {
     hud.update({
       ...stats, source: stats.source==='live'?'OSM Live':stats.source==='archive'?'OSM Offline':'Mock Fallback',
       road, sliding: constraint.sliding, boundaries: debug.enabled, preset, wet, quality,
-      cameraMode, weather, weatherSync, muted, radio: radioState, city, finish, cinematic, google: googleState,
+      cameraMode, weather, weatherSync, muted, radio: radioState, city, finish, model, cinematic, google: googleState,
       fps, triangles: info?.render.triangles ?? 0, drawCalls: info?.render.calls ?? 0, geometries: info?.memory.geometries ?? 0,
       latitude: lat, longitude: lon, speedKmh: Math.abs(car.speed) * 3.6,
       headingDeg: (car.heading * 180 / Math.PI + 360) % 360, paused,
@@ -317,7 +326,7 @@ function start(boot: Startup) {
     view?.updateWeather(movingDt)
     view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && cameraMode === 'chase')
     cockpit?.update(movingDt, car.steering, car.speed, weather === 'rain', city.driveSide, car.throttle, preset)
-    audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden)
+    audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice)
     if (view && cameraMode !== 'cockpit') stream.reflectStreet(car.reflections,car.position,index.revision)
     if (view && quality === 'high' && wet) {
       car.getTailLightSpan(tailLeft, tailRight)

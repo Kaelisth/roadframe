@@ -4,6 +4,8 @@ import type { WeatherKind } from '../visuals/atmosphere'
 import type { RadioState } from '../audio/localRadio'
 import type { Google3dState } from '../map/google3dTiles'
 import type { Quality } from '../visuals/quality'
+import { garage, type VehicleModel } from '../vehicle/garage'
+import { garageOptions } from './vehicles'
 import { finishes, type Finish } from '../vehicle/coupe'
 import { icon } from './icons'
 
@@ -15,12 +17,14 @@ export interface DriveSettingsState {
   radio: RadioState
   city: Destination
   finish: Finish
+  model: VehicleModel
   cinematic: boolean
   quality: Quality
   google: Google3dState
 }
 
 export interface DriveSettingsActions {
+  onModel(model:VehicleModel):void
   onFinish(finish: Finish): void
   onCamera(mode: CameraMode): void
   onWeather(weather: WeatherKind): void
@@ -62,6 +66,7 @@ export function driveSettingsMarkup() {
         <label class="rf-traffic-side">Drive on<select name="driveSide"><option value="-1">Right side</option><option value="1">Left side</option></select></label>
       </fieldset>
     </form>
+    ${garageOptions()}
     <section class="rf-panel-section rf-paint">
       <div class="rf-panel-heading"><h3>Paint finish</h3><span data-field="finish">Ember</span></div>
       <div class="rf-colours" role="group" aria-label="Paint finish">
@@ -116,6 +121,9 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
   const toggle = root.querySelector<HTMLButtonElement>('[data-action="settings"]')!
   const button = (name: string) => panel.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!
   const cameras = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-camera]'))
+  const choices=Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-model]'))
+  const modelName=panel.querySelector<HTMLElement>('[data-field=modelName]')!
+  choices.forEach(el=>el.addEventListener('click',()=>actions.onModel(el.dataset.model as VehicleModel),{signal}))
   const paints = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-finish]'))
   const finish = panel.querySelector<HTMLElement>('[data-field=finish]')!
   const weather = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-weather]'))
@@ -241,6 +249,12 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
         side.value = String(city.id === 'custom' ? city.driveSide : -1)
         showCustom()
       }
+      const title=t(garage[state.model].title)
+      if (modelName.textContent!==title) modelName.textContent=title
+      for (const choice of choices) {
+        const active=String(choice.dataset.model===state.model)
+        if (choice.getAttribute('aria-pressed')!==active) choice.setAttribute('aria-pressed',active)
+      }
       if (finish.textContent !== t(state.finish)) {
         finish.textContent = t(state.finish)
         paints.forEach(el => el.setAttribute('aria-pressed', String(el.dataset.finish === state.finish)))
@@ -270,11 +284,12 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
       sync.dataset.state = state.weatherSync
       const syncStatus = t(state.weatherSync === 'manual' ? 'Live weather' : state.weatherSync === 'live' ? 'Synced' : 'Syncing…')
       if (syncText.textContent !== syncStatus) syncText.textContent = syncStatus
-      if (translated || sound.getAttribute('aria-pressed') !== String(!state.muted)) {
+      const soundText = t(state.muted ? 'Muted' : 'Sound on')
+      if (translated || muteText.textContent !== soundText || sound.getAttribute('aria-pressed') !== String(!state.muted)) {
         sound.setAttribute('aria-pressed', String(!state.muted))
         sound.setAttribute('aria-label', t(state.muted ? 'Unmute sound' : 'Mute sound'))
         muteIcon.innerHTML = icon(state.muted ? 'mute' : 'speaker',14)
-        muteText.textContent = t(state.muted ? 'Muted' : 'Sound on')
+        muteText.textContent = soundText
       }
       const { status } = state.radio
       const onAir = status === 'playing' || status === 'loading'

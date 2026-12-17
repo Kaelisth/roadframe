@@ -138,7 +138,7 @@ export class EngineAudio {
     return this.active
   }
 
-  update(speed: number, throttle: number, handbrake: boolean, raining: boolean, paused: boolean) {
+  update(speed: number, throttle: number, handbrake: boolean, raining: boolean, paused: boolean, voice=1) {
     if (this.paused !== paused) { this.paused = paused; this.volume() }
     const ctx = this.context, g = this.graph
     if (!ctx || !g || !this.active || paused || ctx.state !== 'running') return
@@ -150,12 +150,12 @@ export class EngineAudio {
     const note = engineNote(speed, load, this.gear)
     this.gear = note.gear
     // Four cylinders firing twice per crank revolution, plus a quieter subharmonic.
-    g.crank.frequency.setTargetAtTime(note.rpm / 30, now, .085)
-    g.sub.frequency.setTargetAtTime(note.rpm / 60 * 1.003, now, .11)
-    g.tone.frequency.setTargetAtTime(185 + .14 * note.rpm + 350 * load, now, .11)
+    g.crank.frequency.setTargetAtTime(note.rpm / 30 * voice, now, .085)
+    g.sub.frequency.setTargetAtTime(note.rpm / 60 * 1.003 * voice, now, .11)
+    g.tone.frequency.setTargetAtTime(185 + .14 * note.rpm * voice + 350 * load, now, .11)
     g.exhaust.gain.setTargetAtTime(.088 + .055 * load + .018 * v, now, .08)
     g.airflow.frequency.setTargetAtTime(380 + 1230 * v, now, .22)
-    g.wind.gain.setTargetAtTime(.19 * v * v, now, .22)
+    g.wind.gain.setTargetAtTime((voice<1?.274:.19) * v * v, now, .22)
     g.scrub.frequency.setTargetAtTime(1450 + 710 * v, now, .10)
     g.rubber.gain.setTargetAtTime(handbrake ? Math.min(.12, v * .42) : 0, now, .055)
     g.rain.gain.setTargetAtTime(raining ? .105 : 0, now, .3)

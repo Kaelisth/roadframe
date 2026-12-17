@@ -2,6 +2,7 @@ import {
   BufferAttribute, type BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshPhysicalMaterial,
   MeshStandardMaterial, Object3D, ShaderChunk, SpotLight, Vector3,
 } from 'three'
+import type { VehicleModel } from './garage'
 import { merge } from '../visuals/shapes'
 import { CityStrip } from '../visuals/cityStrip'
 import { AXLES, makeBodywork, tailStrip, wheelGeometry, WHEEL_RADIUS } from './coachwork'
@@ -24,14 +25,21 @@ function panels(...parts: BufferGeometry[]) {
 
 // Fine shop lights would disappear in the low-frequency PMREM used by the city.
 // Sample a higher-frequency strip of window and luminaire reflections in the clear coat.
-function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}) {
+function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number},style:{value:number}) {
   const material = new MeshPhysicalMaterial({
     side: DoubleSide, vertexColors: true, color: finishes.ember,
     metalness: .53, roughness: .25,
     clearcoat: 1, clearcoatRoughness: .104,
   })
+  // The opaque body panels precede the glazing within this indexed draw.
+  // The driver, wheel, seats and carbon trim have already filled the depth
+  // buffer; blend the glass over them without a separate transparency pass.
+  material.transparent=true
+  material.forceSinglePass=true
+  material.depthWrite=true
   material.name = 'Pearlescent enamel and smoked glass'
   material.onBeforeCompile = shader => {
+    shader.uniforms.uCarStyle=style
     shader.uniforms.uCarNight = night
     shader.uniforms.uTravel = travel
     shader.uniforms.uGlazing = { value: new Color(0x1c2b38) }
@@ -42,13 +50,29 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
       .replace('#include <common>', `#include <common>
         varying vec3 vPanel;
         varying float vGlass;
-        uniform float uCarNight, uTravel;
+        uniform float uCarNight, uTravel, uCarStyle;
         uniform vec3 uGlazing;
         float stripLight(float a, float centre, float spread) {
           float d = (a - centre) / spread;
           return exp2(-d*d);
         }`)
       .replace('#include <color_fragment>', `
+        if (uCarStyle>.5 && uCarStyle<1.5 && vGlass<.5) {
+          float stripe=abs(vPanel.x+.224);
+          float belt=abs(vPanel.z+vPanel.y*.69-.39);
+          float fade=max(.002,fwidth(stripe));
+          vec3 chartreuse=vec3(.71,.85,.056);
+          if (vPanel.y>.61) {
+            float panelMask=1.-smoothstep(.107-fade,.107+fade,stripe);
+            float edgeMask=1.-smoothstep(.008,.014+fade,abs(stripe-.138));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012,.016,.021),panelMask);
+            diffuseColor.rgb=mix(diffuseColor.rgb,chartreuse,edgeMask);
+          }
+          if (abs(vPanel.x)>.855) {
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.011,.015,.022),1.-smoothstep(.122,.128,belt));
+            diffuseColor.rgb=mix(diffuseColor.rgb,chartreuse,1.-smoothstep(.009,.017,abs(belt-.15)));
+          }
+        }
         diffuseColor.rgb = mix(diffuseColor.rgb,uGlazing,vGlass);
         #include <color_fragment>`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness,.123,vGlass);')
@@ -91,6 +115,10 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
           float coverage = (1.-smoothstep(.013-w,.013+w,d))*min(1.,.026/w);
           outgoingLight = mix(outgoingLight,vec3(.050,.049,.041),coverage*.58);
         }
+        if (vGlass>.5) {
+          float smoked=mix(.48,.79,grazing);
+          diffuseColor.a=uCarStyle>1.5?mix(.23,.62,grazing):smoked;
+        }
         #include <opaque_fragment>`)
     strip.apply(shader)
   }
@@ -124,8 +152,13 @@ export class Coupe {
   readonly wheels = new Group()
   private readonly night = {value:1}
   private readonly travel = {value:0}
+  private readonly style={value:0}
+  private model:VehicleModel='gt'
+  private side:1|-1=1
+  private readonly shell:Mesh
+  private readonly fittings:Mesh
   readonly strip = new CityStrip()
-  private readonly paint = lacquer(this.strip,this.night,this.travel)
+  private readonly paint = lacquer(this.strip,this.night,this.travel,this.style)
   private readonly head = new Color()
   private readonly tail = new Color()
   private readonly wheelFinish = new MeshStandardMaterial({ side: DoubleSide, vertexColors:true, roughness:.46, metalness:.31 })
@@ -140,8 +173,10 @@ export class Coupe {
   constructor() {
     const parts = makeBodywork()
     this.body.name = 'Coupe · sprung body'
-    this.body.add(new Mesh(panels(parts.paint,parts.glass),this.paint),
-      new Mesh(panels(parts.trim,parts.metal,parts.head,parts.rear),details(this.head,this.tail)))
+    this.shell=new Mesh(panels(parts.paint,parts.glass),this.paint)
+    this.fittings=new Mesh(panels(parts.trim,parts.metal,parts.head,parts.rear),details(this.head,this.tail))
+    this.body.add(this.shell,this.fittings)
+    this.decorateWheels()
     this.wheels.name = 'Coupe · axles'
     this.wheelBatch.name = 'Coupe · four wheels'
     this.wheelBatch.instanceMatrix.setUsage(DynamicDrawUsage)
@@ -169,6 +204,54 @@ export class Coupe {
     this.animateWheels(0,0)
   }
 
+  configure(model:VehicleModel,side:1|-1) {
+    if (model===this.model && side===this.side) return
+    const parts=makeBodywork(model,side)
+    this.shell.geometry.dispose()
+    this.fittings.geometry.dispose()
+    this.shell.geometry=panels(parts.paint,parts.glass)
+    this.fittings.geometry=panels(parts.trim,parts.metal,parts.head,parts.rear)
+    if (model!==this.model) {
+      this.wheelBatch.geometry.dispose()
+      this.wheelBatch.geometry=wheelGeometry(model)
+    }
+    this.side=side
+    this.model=model
+    this.style.value=model==='gt'?0:model==='apex'?1:2
+  }
+
+  private decorateWheels() {
+    this.wheelFinish.onBeforeCompile=shader=>{
+      shader.uniforms.uRotorAngle=this.travel
+      shader.vertexShader=shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vTire;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTire=position;')
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vTire; uniform float uRotorAngle;')
+        .replace('#include <color_fragment>',`#include <color_fragment>
+          float radius=length(vTire.yz);
+          float theta=atan(vTire.z,vTire.y);
+          float axle=abs(vTire.x);
+          if (radius>.249) {
+            // Molded sidewall ticks and angled grooves follow the actual
+            // wheel phase and filter away once narrower than one pixel.
+            float stripe=theta*9.5493-abs(vTire.x)*5.;
+            float fade=1.-smoothstep(.19,.74,fwidth(stripe));
+            float cut=1.-smoothstep(.05,.13,abs(fract(stripe)-.5));
+            diffuseColor.rgb*=1.-.69*cut*fade*smoothstep(.31,.337,radius);
+          } else if (radius>.093 && radius<.217 && axle<.119) {
+            float angle=theta-uRotorAngle;
+            vec2 vents=vec2(radius*38.,theta*6.366);
+            float dotDist=length(fract(vents)-.5);
+            diffuseColor.rgb*=mix(.19,1.,smoothstep(.084,.186,dotDist));
+            float clip=abs(atan(sin(angle-1.15),cos(angle-1.15)));
+            if (clip<.44 && radius>.116) diffuseColor.rgb=vec3(.72,.065,.019);
+          }`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=radius>.249?.76:.32;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=radius>.249?.025:.64;')
+    }
+  }
+
   setFinish(finish: Finish) { this.paint.color.set(finishes[finish]) }
 
   setNightFactor(value: number) {
@@ -186,8 +269,9 @@ export class Coupe {
 
   getTailLightSpan(left: Vector3, right: Vector3) {
     this.body.updateWorldMatrix(true, false)
-    left.set(-tailStrip.width / 2, tailStrip.y, tailStrip.z).applyMatrix4(this.body.matrixWorld)
-    right.set(tailStrip.width / 2, tailStrip.y, tailStrip.z).applyMatrix4(this.body.matrixWorld)
+    const span=this.model==='spyder'?{width:1.126,y:.565,z:2.18}:tailStrip
+    left.set(-span.width / 2, span.y, span.z).applyMatrix4(this.body.matrixWorld)
+    right.set(span.width / 2, span.y, span.z).applyMatrix4(this.body.matrixWorld)
   }
 
   private updateTail() {
