@@ -87,6 +87,7 @@ export class Banks {
     if (this.revision===revision&&this.key===key) return
     this.revision=revision
     this.key=key
+    const chart=key==='eiffel'?frame.toLocal(2.2945,48.85826):undefined
     const color=new Color(),matrix=new Matrix4(),m=this.mesh
     m.count=0
     for(const tile of tiles) {
@@ -111,6 +112,7 @@ export class Banks {
           const localX=ax+u*dx+dz*out, localZ=az+u*dz-dx*out
           if (span?.(localX,localZ)) continue
           const x=t.x+t.scale*localX,z=t.z+t.scale*localZ
+          if(chart&&(x-chart.x)**2+(z-chart.z)**2<637**2)continue
           const height=(lake?4.6:5.1)+noise()*(lake?9.6:7.4),width=(lake?.398:.41)*height
           matrix.makeScale(width,height,width*(.71+noise()*.37)).setPosition(x,0,z)
           m.setMatrixAt(m.count,matrix)

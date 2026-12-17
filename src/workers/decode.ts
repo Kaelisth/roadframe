@@ -8,6 +8,7 @@ import { signedArea, type Point } from './clipping'
 import { portalFor } from './transit'
 import type { Portal } from '../map/types'
 import { label, readPlaces, StreetNames } from './locality'
+import { Etoile } from './etoile'
 import { Scramble } from './scramble'
 import { shibuyaSurvey } from './shibuya'
 import { TileBuilder, type RoadOptions } from './geometry'
@@ -66,12 +67,13 @@ export function buildLive(job: TileJob, compact = false): TileData {
     const m = factor * job.size / extent
     return (p: {x: number; y: number}) => ({ x: p.x * m - childX * job.size, z: p.y * m - childY * job.size })
   }
+  const etoile=Etoile.forTile(job.id,job.size)
   const midtown=midtownSite(job.id)
   const poi = tile.layers.poi
   const places = poi && readPlaces(poi, local(poi.extent), job.size)
   const entrances = places?.filter(p=>p.kind === 'metro') ?? []
   const portals: Portal[] = []
-  const survey = tile.layers.building && shibuyaSurvey(job.id, job.size, builder)
+  const survey = tile.layers.building && (etoile?.survey(job.id,builder) ?? shibuyaSurvey(job.id,job.size,builder))
   const plaza = survey && tile.layers.transportation && Scramble.forTile(job.id, job.size)
   for (const name of ['building', 'transportation', 'landcover', 'park', 'water'] as const) {
     const layer = tile.layers[name]
@@ -94,6 +96,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
             const path = line.map(project)
             const road = { ...opts, startNode: insideNative(line[0]), endNode: insideNative(line[line.length - 1]) }
             if (plaza) plaza.road(builder, path, road)
+            else if (etoile) etoile.road(builder,path,road)
             else builder.road(path, road)
           }
         }
@@ -133,6 +136,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
     }
   }
   if (plaza) builder.plaza(plaza)
+  if (etoile && tile.layers.transportation && tile.layers.building) builder.plaza(etoile)
   const data = builder.finish(job.id,job.source==='archive'?'archive':'live')
   if (survey?.count) data.surveyCount = survey.count
   const names = tile.layers.transportation_name

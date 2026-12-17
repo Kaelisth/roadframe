@@ -31,3 +31,12 @@ node scripts/geodata/rail.mjs /path/to/osm-cache
 ```
 
 The scripts request each missing parent once and reuse the cache. If the source provider retires the dated snapshot, set `ROADFRAME_TILE_TEMPLATE` to a compatible z14 URL template with `{z}`, `{x}` and `{y}`, use a fresh cache directory and review the recorded geometry before shipping a new snapshot. The game and ordinary builds use the checked-in extracts directly.
+
+## Street inventories
+
+The Paris layers are derived from © [Ville de Paris](https://opendata.paris.fr/) under ODbL 1.0 and the San Francisco trees from [San Francisco Public Works](https://data.sfgov.org/d/tkzw-k3nq) under PDDL 1.0. The derived data are distributed under ODbL 1.0 after clearance filtering against OSM streets. See [source links and conversion](../../../scripts/geodata/README.md).
+
+- `canopy/*.bin` contains five signed little-endian 16-bit integers per tree. Fields are east, south and height in decimetres, diameter in millimetres, and one of seven plant form codes. There are 776 records in San Francisco, 1,308 at Étoile and 3,649 around the Eiffel Tower.
+- `lanterns/*.bin` contains six signed little-endian 16-bit integers per pole. The first three fields are east, south and height in decimetres. Divide the bearing by 10,000 to get radians, multiply the colour temperature by ten to get kelvins. The last field selects a historic, single, double or four-arm luminaire. There are 470 and 629 supports respectively.
+
+Both use the departure coordinates in `core/cities.ts`. The Eiffel departure is at the bridge, away from the centre of the survey. Dimensions and placements are simplified for use in a game.

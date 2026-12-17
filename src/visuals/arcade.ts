@@ -5,7 +5,7 @@ export interface FacadeRun {
   x: number; z: number; nx: number; nz: number
   from: number; to: number; length: number
   base: number; top: number; height: number; seed: number
-  distance: number; nearest: number; clearance?: number
+  distance: number; nearest: number; clearance?: number; attic?: boolean
 }
 
 const iron = 0x2b3945, bronze = 0x816149, silver = 0x9baeb6
@@ -131,6 +131,36 @@ export function arcade(k: DetailKit, w: FacadeRun, region: string, nearby: Place
 
   const bays = Math.max(1,Math.round(length/(curtain?1.64:stone?2.59:2.06)))
   const cell = length/bays
+  if(w.attic && span>3.3 && top>8 && k.available>125) {
+    // Standing zinc cheeks and arched caps projected from the pitched
+    // volume. The wall frame remains continuous through tile boundaries.
+    const zinc=0x5b6976, lead=0x818a8c, reveal=0x293740
+    k.box(mid,top-.04,.233,span,.28,.524,wall,.23)
+    k.box(mid,top-.255,.16,span,.134,.328,trim,.31)
+    k.box(mid,top+.142,.273,span,.105,.43,zinc,.49)
+    for(let b=0;b<bays && k.available>116;b++){
+      const u=(b+.5)*cell
+      if(u<from+.73 ||u>to-.73||u<1||u>length-1)continue
+      const glass=(seed+b)%6===1?0xebbc80:0x374758
+      k.box(u,top+1.078,-.56,1.31,1.815,1.156,zinc,.4)
+      k.box(u,top+1.11,.026,1.105,1.662,.073,reveal)
+      k.box(u,top+1.13,.072,.942,1.462,.04,glass,.27,glass===0xebbc80?1.4:0)
+      k.box(u,top+.365,.12,1.39,.123,.369,lead,.47)
+      for(const s of [-1,1]){
+        k.box(u+s*.34,top+2.085,-.51,.802,.151,1.58,lead,.57,0,-1,0,-.406*s)
+        if(near)k.box(u+s*.584,top+1.076,.082,.105,1.684,.186,lead,.46)
+      }
+      if(near){
+        k.box(u,top+1.115,.108,.04,1.5,.035,trim,.25)
+        k.box(u,top+1.355,.11,1.01,.043,.038,trim,.25)
+      }
+    }
+    if (span>8 && from<1 && k.available>120) {
+      k.box(1.956,top+2.84,-1.818,1.327,2.353,.667,0x9e7c63,.1)
+      k.box(1.956,top+4.045,-1.818,1.48,.199,.82,0xb59e86,.1)
+      for(let j=0;j<4;j++)k.box(1.454+j*.332,top+4.33,-1.818,.236,.423,.225,0xb36244,.01)
+    }
+  }
   const run = (y:number, v:number, h:number, d:number, color:number, metal:number) => {
     const strip = (l:number,r:number) => { if (r>l) k.box((l+r)/2,y,v,r-l,h,d,color,metal) }
     if (ad && y<signBase+signHigh && y>signBase-.05) {

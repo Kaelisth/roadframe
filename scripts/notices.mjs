@@ -9,6 +9,11 @@ export async function notices() {
     '© Ministry of Land, Infrastructure, Transport and Tourism, Japan · Project PLATEAU\n' +
     'https://www.mlit.go.jp/plateau/open-data/ · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/\n' +
     'Converted from LoD2 buildings and LoD3 transport geometry, simplified, clipped, reprojected and styled.',
+    'Paris · © Ville de Paris · https://opendata.paris.fr/ · ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +
+    'Derived from Volumes bâtis, Plan de voirie (chaussées, emprises de trottoirs, passages piétons), Les arbres and Éclairage public.\n' +
+    'Reprojected and filtered. The roof profiles and fixture models are interpretations by Roadframe.',
+    'San Francisco Street Tree Inventory · San Francisco Public Works · https://data.sfgov.org/d/tkzw-k3nq\n' +
+    'PDDL 1.0 · https://opendatacommons.org/licenses/pddl/1-0/ · Positions and diameter filtered against the OpenStreetMap street extract.',
     'Offline street extracts · © OpenStreetMap contributors · ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +
     'Derived from OpenFreeMap vector tiles by selecting public attributes and geographic subsets, then repacking.\n' +
     'Database files and recipe · https://github.com/Kaelisth/roadframe/tree/main/src/data/atlas',

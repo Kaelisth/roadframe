@@ -48,7 +48,7 @@ export class Fabric {
   }
   flag(m:Structure,x:number,z:number,h:number,yaw:number,width:number,nation:Nation,ground=.1) {
     const f=nation==='US'?1:nation==='FR'?2:3
-    m.post(x,h/2+ground,z,.102,h,chrome)
+    m.post(x,h/2+ground,z,.157,h,chrome)
     m.post(x,ground+.521,z,.226,1.16,0x435664)
     m.post(x,h+ground+.011,z,.179,.131,0xb3a375)
     const s=Math.sin(yaw),c=Math.cos(yaw),rise=width*(nation==='US'?.53:.667)

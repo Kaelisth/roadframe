@@ -155,6 +155,7 @@ export class TileMaterials {
           float grain = 0.5;
           float wheelWear = 0.0;
           float edgeAO = 0.0;
+          vec2 setts = vec2(0.);
           float water = 0.0;
           vec2 ripple = vec2(0.);
           float outside = max(-vRoad.x, vRoad.x-vRoad.y);
@@ -162,7 +163,18 @@ export class TileMaterials {
           float edgeSoft = max(.006, fwidth(vRoad.x)*.6);
           float alongSoft = max(.007, fwidth(vRoadDistance)*.62);
           vec3 aggregate = texture2D(map, vMapUv).rgb;
+          #ifdef USE_NORMALMAP
+            // A second, map-locked grain crosses strip boundaries and hides
+            // periodic colouring on wide square and rotary approaches.
+            vec2 localBed = vRoadWorld.xz*uRoadChart.z+uRoadChart.xy;
+            vec2 scuff = mat2(.375,-.21875,.21875,.375)*localBed;
+            vec3 chips = texture2D(map,scuff).rgb;
+            float bed = rfPavingNoise(localBed/4.,2048.);
+            aggregate = mix(aggregate,chips,.27+.41*bed)*(.92+.16*bed);
+          #endif
           if (vRoad.w > .5 && vRoad.w < 1.5) {
+            // Surveyed crossings store a continuous strip with longitudinal U.
+            if(vRoad.z<.5 && fract(vRoad.x*1.04)>.52) discard;
             // Thermoplastic road paint wears through to the dark binder.
             float chalk = smoothstep(.23,.46,aggregate.g + .042*sin(vRoadDistance*18.2));
             diffuseColor.rgb *= .53+.36*chalk;
@@ -195,15 +207,39 @@ export class TileMaterials {
               diffuseColor.rgb = mix(diffuseColor.rgb,ochre*(.58+aggregate.g),warning);
             }
           }
+          if (vRoad.z<-.5 && vRoad.w>1.5) {
+            vec2 square=vec2(vRoad.x-349.,vRoadDistance-2.);
+            float rad=length(square);
+            float spoke=abs(fract((atan(square.y,square.x)-.447)*1.90986+.5)-.5);
+            float band=1.-smoothstep(.18,.39,abs(rad-40.67));
+            float taper=smoothstep(.036,.125,spoke*rad*.017);
+            diffuseColor.rgb*=(.58+.38*taper)*(1.-.52*band)*(.43+.57*smoothstep(8.,30.,rad));
+          }
           if (asphalt) {
             diffuseColor.rgb *= aggregate * (.6+aggregate.g);
             grain = clamp((aggregate.g - .20) * 3.0, 0.0, 1.0);
+            if(vRoad.w < -1.5) {
+              // Staggered granite setts. Fade the grout and the chamfer
+              // together once the camera can no longer resolve the joints.
+              vec2 p = vec2(vRoad.x/.186,vRoadDistance/.256);
+              vec2 footprint = fwidth(p);
+              float scale = 1.-smoothstep(.19,.9,max(footprint.x,footprint.y));
+              p.y += .5*mod(floor(p.x),2.);
+              vec2 edge = fract(p)-.5;
+              vec2 bevel = smoothstep(vec2(.415),.492+footprint*.25,abs(edge));
+              float joint = max(bevel.x,bevel.y);
+              float alb = fract(dot(fract(floor(p)*vec2(.583093,.313257)),vec2(87.37,13.41)));
+              diffuseColor.rgb *= 1.14*mix(1.,(1.-.54*joint)*(.81+.38*alb),scale);
+              setts = scale*sign(edge)*bevel*.27;
+              grain = mix(.36,grain,.58);
+            }
             float width = max(vRoad.y, 1.0);
             float lane = width / max(vRoad.z, 1.0);
             float fromCentre = abs(fract(vRoad.x/lane)-.5)*lane;
             float fromTrack = abs(fromCentre - min(.80, lane*.24));
             float aa = fwidth(vRoad.x);
             wheelWear = (1.0-smoothstep(.12,.48+aa,fromTrack)) * (1.0-smoothstep(.4,1.5,aa));
+            if(vRoad.w<-.5)wheelWear=0.;
             float fromEdge = vRoad.w < -.5 ? 4. : min(vRoad.x, width-vRoad.x);
             edgeAO = 1.0-smoothstep(.06,.58+aa,fromEdge);
             #ifdef USE_NORMALMAP
@@ -269,6 +305,7 @@ export class TileMaterials {
             if (asphalt) {
               vec3 detail = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
               detail.xy *= normalScale * (1.0-.23*uWetness) * (1.0-.23*wheelWear) * (1.0-.988*water);
+              detail.xy += setts*(1.-water);
               normal = normalize(tbn * detail);
               if (uRainPhase >= 0.) {
                 normal = normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*.021);

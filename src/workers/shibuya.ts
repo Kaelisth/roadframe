@@ -7,8 +7,8 @@ import { overlapsTile, type Point } from './clipping'
 import { Sections } from './sections'
 import type { TileBuilder } from './geometry'
 
-interface Section { top: number; polygons: Point[][][] }
-interface Model { levels: Section[]; phase: number }
+export interface Section { top: number; polygons: Point[][][]; slate?:Point[][][] }
+export interface Model { levels: Section[]; phase: number }
 
 /** Derived from MLIT PLATEAU Shibuya 2025 LoD2, CC BY 4.0.
  * See scripts/geodata/shibuya.py. Relative to Shibuya in ground metres. */
@@ -60,18 +60,23 @@ export function shibuyaSurvey(id: TileId, span: number, builder: TileBuilder) {
   const margin = 540 * step
   if (cx < -margin || cz < -margin || cx > span + margin || cz > span + margin) return
 
+  return measured(id,span,builder,cx,cz,step,margin,decoded ??= readProfiles())
+}
+
+export function measured(id:TileId, span:number,builder:TileBuilder,cx:number,cz:number,step:number,
+  margin:number,models:Model[]) {
   const landmarks = landmarkFootprints(id, span, 100)
   const local = (p: Point) => ({ x: cx + p.x * step, z: cz + p.z * step })
   const sites: (ReturnType<typeof bounds> & { rings: Point[][] })[] = []
   let count = 0
-  for (const { levels, phase } of decoded ??= readProfiles()) {
+  for (const { levels, phase } of models) {
     // A recessed upper floor may miss the landmark rectangle even though
     // the ground floor intersects it. Suppress that whole surveyed building.
     const landmark = landmarks.length > 0 && levels[0].polygons.some(p =>
       landmarks.some(site => overlapsLandmark(site, p.map(r => r.map(local)))))
     const height = levels[levels.length - 1].top
     let base = 0, resident = false
-    for (const { top, polygons } of levels) {
+    for (const { top, polygons, slate } of levels) {
       for (const polygon of polygons) {
         const outer = polygon[0].map(local)
         if (!overlapsTile(outer, span, 40)) continue
@@ -80,7 +85,7 @@ export function shibuyaSurvey(id: TileId, span: number, builder: TileBuilder) {
         if (landmark || !overlapsTile(outer, span, 4)) continue
         if (!base) resident = true
         builder.building(rings, top, base, BUILDING_COLORS[phase % BUILDING_COLORS.length],
-          phase * 2.8, height)
+          phase * 2.8, height,slate?.map(poly=>poly.map(r=>r.map(local))))
       }
       base = top
     }

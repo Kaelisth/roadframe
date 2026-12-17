@@ -1,15 +1,21 @@
 import type { Group, Scene, Camera } from 'three'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
+import { precincts } from '../map/woodland'
 import { midtown } from '../map/avenues'
 
 interface Stage {
   root:Group
+  field?:import('./groundLight').LampField
   update(dt:number,night:number,rain:boolean,high:boolean):void
   prepareView?(camera:Camera):void
   dispose():void
 }
 type Builder=()=>Stage
 const places=[
+  ...precincts.map(({id,site,radius})=>({
+    ...site,range:radius+(id==='eiffel'?510:282),
+    load:()=>import('./boulevards').then(m=>()=>m.boulevards(id)),
+  })),
   {...midtown,range:545,load:()=>import('./broadway').then(m=>m.broadway)},
 ]
 
@@ -36,8 +42,11 @@ export class Quarter {
     this.stage.root.scale.set(a.scale,1,a.scale)
   }
   update(x:number,z:number,allow:boolean,dt:number,night:number,rain:boolean,high:boolean) {
-    const next=allow?this.anchors.findIndex((a,i)=>
-      (a.x-x)**2+(a.z-z)**2<(a.range+(this.current===i?90:0))**2):-1
+    let next=-1,best=1
+    if(allow)for (const [i,a] of this.anchors.entries()){
+      const relative=((a.x-x)**2+(a.z-z)**2)/(a.scale*a.range+(this.current===i?100:0))**2
+      if(relative<best){next=i;best=relative}
+    }
     if(next!==this.current) this.dispose()
     if (next<0) return
     if(!this.stage) {
@@ -55,6 +64,7 @@ export class Quarter {
     }
     this.stage.update(dt,night,rain,high)
   }
+  get field(){return this.stage?.field}
   prepareView(camera:Camera) { this.stage?.prepareView?.(camera) }
   dispose() {
     this.stage?.dispose()

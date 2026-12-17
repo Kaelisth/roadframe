@@ -4,6 +4,11 @@ import type { TileData } from '../map/types'
 const SIZE = 384
 const STEP = .375
 const RANGE = STEP*SIZE/2
+export interface LampField {
+  root: Group
+  trees:readonly {x:number;z:number;r:number}[]
+  lamps?:readonly {x:number;z:number;kelvin:number;h:number;kind:number}[]
+}
 type Source = { root?: Group; data?: TileData }
 
 /**
@@ -23,6 +28,32 @@ export class GroundLight {
     this.texture.minFilter = this.texture.magFilter = LinearFilter
     this.texture.generateMipmaps = false
     this.texture.needsUpdate = true
+  }
+
+  private field?:LampField
+  setField(field?:LampField) {
+    if(field===this.field)return false
+    this.field=field
+    this.invalidate()
+    return true
+  }
+
+  private survey(field:LampField) {
+    const unit=field.root.scale.x, origin=field.root.position
+    const cx=(this.chart.x-origin.x)/unit,cz=(this.chart.y-origin.z)/unit,span=(RANGE+15)/unit
+    for (const t of field.trees) {
+      if(Math.abs(t.x-cx)>span||Math.abs(t.z-cz)>span)continue
+      const x=origin.x+t.x*unit,z=origin.z+t.z*unit
+      this.spot(x,z,t.r*1.62,2,119)
+      this.spot(x,z,1.89,2,255)
+    }
+    for (const l of field.lamps??[]) {
+      if(Math.abs(l.x-cx)>span||Math.abs(l.z-cz)>span)continue
+      const x=origin.x+l.x*unit,z=origin.z+l.z*unit
+      this.spot(x,z,2.3+.97*l.h,3,l.kind===4?245:191)
+      if (l.kelvin>3000) this.spot(x,z,l.h,1,61)
+      this.spot(x,z,.97,2,234)
+    }
   }
 
   invalidate() { this.valid = false }
@@ -55,6 +86,7 @@ export class GroundLight {
     // Quantise by a whole number of texels; nearby patches need no reprojection.
     this.chart.set(Math.round(x/12)*12,Math.round(z/12)*12, .5/RANGE,this.chart.w)
     this.pixels.fill(0)
+    if(this.field)this.survey(this.field)
     for (const {root,data} of sources) {
       const furniture = data?.furniture
       if (!root || !furniture) continue
@@ -123,5 +155,5 @@ export class GroundLight {
         #include <opaque_fragment>`)
   }
 
-  dispose() { this.texture.dispose() }
+  dispose() { this.field=undefined;this.texture.dispose() }
 }

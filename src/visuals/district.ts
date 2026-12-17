@@ -32,7 +32,7 @@ export function facingWalls(mesh: MeshData, pose: Transform, x: number, z: numbe
     const length=facade[j*4+1]/32, from=length-facade[j*4+8]/32, to=length-facade[j*4]/32
     result.push({
       x:pose.x+positions[k+6]*pose.scale-nz*from, z:pose.z+positions[k+8]*pose.scale+nx*from, nx,nz,
-      length,from,to,distance,nearest:to-t,base:positions[k+1],top:positions[k+4],height:facade[j*4+2]/32,seed:facade[j*4+3],
+      length,from,to,distance,nearest:to-t,base:positions[k+1],top:positions[k+4],height:facade[j*4+2]/32,seed:facade[j*4+3]&4095, attic:!!(facade[j*4+3]&4096),
     })
   }
 }

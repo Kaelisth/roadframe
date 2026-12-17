@@ -5,6 +5,7 @@ export type CameraMode = 'chase' | 'cockpit' | 'tiltshift'
 /** Compose each scenic departure for its actual bearing and elevation. At
  * walking speed the same camera eases back into the normal driving rig. */
 const viewpoints:Record<string,{fov:number;eye:number;side:number;lead:number;rise:number;back:number}>={
+  paris:{fov:64,eye:1.61,side:0,lead:0,rise:1.65,back:6.93},
   gate:{fov:62,eye:1.77,side:-1.48,lead:.87,rise:.57,back:6.77},
   brooklyn:{fov:60,eye:1.76,side:-1.57,lead:.84,rise:.21,back:6.52},
   fuji:{fov:49,eye:2.36,side:2.46,lead:.52,rise:-.56,back:7.35},
@@ -31,7 +32,11 @@ export class CameraRig {
   private viewpoint?:typeof viewpoints[string]
   private origin={x:0,z:0}
   private scenic=0
+  private launchAngle=0
+  private departed=false
   arrive(id:string) {
+    this.launchAngle=0
+    this.departed=false
     this.viewpoint=viewpoints[id]
     this.origin={x:0,z:0}
   }
@@ -82,7 +87,16 @@ export class CameraRig {
         const portrait = Math.max(0, 1 - this.camera.aspect)
         const preset=this.viewpoint
         const distance=Math.hypot(car.x-this.origin.x,car.z-this.origin.z)
-        const linger=preset?Math.min(1,Math.max(0,(62-distance)/32))*Math.max(0,1-Math.abs(speed)*.275):0
+        const etoile=preset===viewpoints.paris
+        // On the Étoile the direction of travel is tangential. Look across
+        // the carriageway on arrival, then ease into the normal rear view.
+        if(etoile && !this.departed && distance>52 && distance<81) {
+          const angle=Math.atan2(this.origin.x+3-car.x,car.z-this.origin.z-2)-this.yaw+.266*Math.max(0,1-1.72*portrait)
+          this.launchAngle=Math.atan2(Math.sin(angle),Math.cos(angle))
+        }
+        if (Math.abs(speed)>1.75) this.departed=true
+        const linger=etoile ? Math.max(0,!this.departed && distance>52 && distance<81?1-Math.abs(speed)*.42:0)
+          : preset?Math.min(1,Math.max(0,(62-distance)/32))*Math.max(0,1-Math.abs(speed)*.275):0
         this.scenic=reset?linger:this.scenic+(linger-this.scenic)*(1-Math.exp(-3.3*dt))
         const blend=(base:number,next=base)=>base+(next-base)*this.scenic*(1-this.inspecting)
         const back = blend(6.35,preset?.back) + 1.4 * this.closeFraming + 2.7 * portrait
@@ -107,9 +121,10 @@ export class CameraRig {
         const aimHeight = blend(1.34 - .49 * this.closeFraming + .28 * portrait,
           preset && height+(preset.rise+(tower?.35*tall:0))*(back+lead)/(preset.back+preset.lead))
         this.target.set(car.x + s * lead, car.y + aimHeight - .50*this.inspecting, car.z - c * lead)
-        const sin = Math.sin(this.yaw+this.spin), cos = Math.cos(this.yaw+this.spin)
+        const angle=this.yaw+this.spin+this.launchAngle*this.scenic
+        const sin = Math.sin(angle), cos = Math.cos(angle)
         // Keep the whole car in shot when a portrait display sees the long side.
-        const orbitRadius = back * Math.cos(this.pitch) + Math.abs(Math.sin(this.spin))*portrait*7.3
+        const orbitRadius = back * Math.cos(this.pitch) + Math.abs(Math.sin(angle-this.yaw))*portrait*(etoile?3.7:7.3)
         this.eye.set(car.x - sin * orbitRadius + cos * side, car.y + height + back*Math.sin(this.pitch),
           car.z + cos * orbitRadius + sin * side)
         targetFov = blend(56 + 9 * speedRatio,preset && preset.fov+(tower?4:preset===viewpoints.fuji?7:0)*tall)

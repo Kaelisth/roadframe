@@ -71,7 +71,7 @@ const surface = /* glsl */ `
     float lengthX = max(vWall.y,.25);
     float facadeX = lengthX - vWall.x;
     float y = vFacadeUV.y;
-    float seed = floor(vWall.w+.5);
+    float seed = mod(floor(vWall.w+.5),4096.);
     float style = fract((seed*251.+83.)/1024.);
     bool paris = uCityStyle==1.;
     bool manhattan = uCityStyle==3.;

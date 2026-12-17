@@ -397,6 +397,7 @@ function start(boot: Startup) {
     }
     if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
       !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt,quality==='high')
+    if (view?.groundLight.setField(scenery?.field)) view.refreshScenery()
     district?.update(car.position, city.id, quality === 'high' && googleState.status !== 'ready', atmospheres[preset].nightFactor)
     // Keep the lightweight startup screen until the centre has geometry.
     // Compiling an empty city can otherwise starve local map decoding.

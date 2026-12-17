@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { DistrictArchive, preferArchive } from './archive'
+import { offChart } from './woodland'
 import { Crossings } from './crossings'
 import { limitRim, rimBudget } from './tileMemory'
 import { StreetView, TileVisibility } from './visibility'
@@ -420,7 +421,12 @@ export class TileStream {
       if (name === 'buildings') mesh.layers.enable(1)
       root.add(mesh)
     }
-    furniture.attach(root, data.furniture, this.quality)
+    if (data.furniture) {
+      const trees=data.source==='mock' ? data.furniture.trees : offChart(data.furniture.trees,this.frame,cell.id)
+      const lamps=data.source==='mock' ? data.furniture.lamps : offChart(data.furniture.lamps,this.frame,cell.id,true)
+      if(trees!==data.furniture.trees || lamps!==data.furniture.lamps)data.furniture={...data.furniture,trees,lamps}
+      furniture.attach(root,data.furniture,this.quality)
+    }
     if (!this.buildingsVisible) this.showBuildingObjects(root, false)
     for (const object of root.children) {
       if (object instanceof THREE.InstancedMesh) object.layers.enable(1)

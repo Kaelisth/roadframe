@@ -1,8 +1,9 @@
+import { mansard } from './mansard'
 import { spanInTile } from '../map/sights'
 import { Basin, dropAt } from './basin'
 import { stationShell } from './transit'
 import type { Portal } from '../map/types'
-import type { Scramble } from './scramble'
+import type { RoadBatch } from './markings'
 import { roofDetails, setback } from './roof'
 import { landmarkFootprints, overlapsLandmark } from '../map/landmarkFootprints'
 import { GROUND_COLOR } from '../core/palette'
@@ -28,6 +29,7 @@ export interface RoadOptions {
   bridge?: boolean
   tunnel?: boolean
   plaza?: boolean
+  cobbles?: boolean
 }
 
 const srgb = Array.from({ length: 256 }, (_, value) => {
@@ -115,9 +117,11 @@ class Batch {
     })
   }
 
-  wall(start: number, a: number, b: number, length: number, height: number, phase: number) {
+  wall(start: number, a: number, b: number, length: number, height: number, phase: number, slate:boolean) {
     if (b-a >= 2.9 && this.positions[3*start+1] < 17) this.near.push(start)
-    this.wallSpans.push(start,a,b,length,height,phase)
+    // Preserve the low twelve bits for the façade seed. The next bit flags
+    // eligible roof fronts without a second copy of the roof polygons.
+    this.wallSpans.push(start,a,b,length,height,Math.round(phase/2.8)%4096+(slate?4096:0))
   }
 
   private facadeData() {
@@ -130,7 +134,7 @@ class Batch {
         data[offset] = metres(this.wallSpans[i+(j<2 ? 1 : 2)])
         data[offset+1] = metres(this.wallSpans[i+3])
         data[offset+2] = metres(this.wallSpans[i+4])
-        data[offset+3] = Math.round(this.wallSpans[i+5] / 2.8) % 4096
+        data[offset+3] = this.wallSpans[i+5]
       }
     }
     return data
@@ -225,7 +229,7 @@ export class TileBuilder {
   }
 
   building(input: Point[][], height: number, base = 0, tint = 0xe1e2df, facadePhase = ((tint ^ Math.round(height * 10)) & 1023) * 2.8,
-    surveyedHeight?: number) {
+    surveyedHeight?: number, slate?:Point[][][]) {
     const shadowLength = base === 0 ? Math.max(0.75, Math.min(3.4, height * 0.10)) : 0
     if (!(height > base) || !input.length || !overlapsTile(input[0], this.span, shadowLength)) return
     const rings = input.map(cleanRing).filter(r => r.length >= 3 && Math.abs(signedArea(r)) > 1e-6)
@@ -241,7 +245,7 @@ export class TileBuilder {
     const phase = ((Math.round(facadePhase / 2.8) * 131) >>> 0) % 257 / 256
     const upper = !surveyedHeight && height >= 32 ? setback(rings,phase) : undefined
     const shoulder = upper ? height - (height-base) * (.20 + .08*phase) : height
-    this.walls(rings,base,shoulder,surveyedHeight ?? height,surveyedHeight ? 0 : base,tint,facadePhase,shadowLength)
+    this.walls(rings,base,shoulder,surveyedHeight ?? height,surveyedHeight ? 0 : base,tint,facadePhase,shadowLength,!!slate?.length)
     if (upper) {
       // The lower slab continues beneath the upper volume; its only exposed
       // part is the horizontal terrace. Both tiers respect courtyard holes.
@@ -250,13 +254,17 @@ export class TileBuilder {
     }
     const roof = upper ?? rings
     this.surface(batch,roof,height,tint)
+    if (slate) {
+      if(slate.length)mansard(batch,rings,slate,height,this.span,Math.round(facadePhase/2.8))
+      return
+    }
     if (surveyedHeight && height < surveyedHeight) return
     const mast = roofDetails(batch,roof,height,phase,this.span)
     if (mast) this.furniture.beacon(mast.p,mast.top)
   }
 
   private walls(rings: Point[][], bottom: number, top: number, height: number, base: number,
-    tint: number, facadePhase: number, shadowLength: number) {
+    tint: number, facadePhase: number, shadowLength: number, slate=false) {
     const batch = this.batches.buildings
     const ao = (y: number) => .64 + .31 * (y-base) / (height-base)
     rings.forEach((ring, ringIndex) => {
@@ -292,7 +300,7 @@ export class TileBuilder {
         batch.vertex(a, top, tint, ao(top), nx, 0, nz, uA, top)
         batch.vertex(b, top, tint, ao(top), nx, 0, nz, uB, top)
         batch.vertex(b, bottom, tint, ao(bottom), nx, 0, nz, uB, bottom)
-        batch.wall(start,uA-edgeStart,uB-edgeStart,len,height,facadePhase)
+        batch.wall(start,uA-edgeStart,uB-edgeStart,len,height,facadePhase,slate&&ringIndex===0)
         batch.indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
       }
     })
@@ -324,7 +332,7 @@ export class TileBuilder {
     stationShell(this.batches.buildings,portal,this.span)
   }
 
-  plaza(area: Scramble) {
+  plaza(area: {add:(batch:RoadBatch,furniture:FurnitureSampler)=>void}) {
     if (!this.planOnly) area.add(this.batches.roads, this.furniture)
   }
 
@@ -382,7 +390,7 @@ export class TileBuilder {
         distance: length, length: seg.len, span:crossing, curb: !crossing && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
         sidewalk: !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !crossing && (!!options.bridge || options.class === 'motorway'),
       })
-      batch.setFinish(options.width, lanes, options.plaza ? -1 : 0)
+      batch.setFinish(options.width, lanes, options.cobbles ? -2 : options.plaza ? -1 : 0)
       batch.roadTriangle(a[0], a[1], b[0], options.width, 0, length, length + seg.len, y, tint, this.span)
       batch.roadTriangle(b[1], b[0], a[1], 0, options.width, length + seg.len, length, y, tint, this.span)
       if (!options.tunnel) {

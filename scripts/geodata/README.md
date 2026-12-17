@@ -32,3 +32,26 @@ python scripts/geodata/terrain.py ../elevation-cache
 ```
 
 桥塔和桥面轴线参考 OSM 几何，桁架、索缆、灯饰、河岸高度、树木、船只和积雪为程序化重建。三个数据源都有不同的采集时间和空间尺度。游戏路线不得用于真实通行判断。
+
+## 巴黎市政测绘与旧金山行道树
+
+以下巴黎数据来自 © Ville de Paris，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。派生数据库同样按 ODbL 1.0 分发。仓库内保留了逐项下载和处理脚本。
+
+- [Volumes bâtis](https://opendata.paris.fr/explore/dataset/volumesbatisparis/) 是建筑体块边界与楼层数。`paris.bin` 包含凯旋门附近的 844 个地面体块，按底层 3.8 米、标准层 3.25 米推算檐口。509 个体块可在向内偏移 1.53 米后做出抬高 2.97 米的锌皮坡顶。烟囱、老虎窗和坡顶形状是推算结果。
+- 巴黎道路图的[车行道](https://opendata.paris.fr/explore/dataset/plan-de-voirie-chaussees/)、[人行道](https://opendata.paris.fr/explore/dataset/plan-de-voirie-trottoirs-emprises/)与[过街线](https://opendata.paris.fr/explore/dataset/plan-de-voirie-passages-pietons/)组成 `etoile.bin`。删除了穿入驾驶走廊的人行道片段并补齐环岛。建筑和人行道都在 Worker 按瓦片精确裁剪。
+- [Les arbres](https://opendata.paris.fr/explore/dataset/les-arbres/) 提供点位、属、周长和树高。[Éclairage public](https://opendata.paris.fr/explore/dataset/eclairage-public/) 提供灯杆编号、坐标、灯头、杆高和色温。保留独立杆件，把同一灯杆的多个灯头合并。缺测尺寸采用对应树型或灯型的估计值。
+- [San Francisco Street Tree Inventory](https://data.sfgov.org/d/tkzw-k3nq) 来自 San Francisco Public Works，原始数据依据 [PDDL 1.0](https://opendatacommons.org/licenses/pddl/1-0/) 提供。胸径从英寸换算为米，树高按胸径估算。清除移除标记和空树穴，依据道路和楼体做净空检查。
+
+复现市政图层需已生成对应的离线城区。先生成建筑，重新以新建筑轮廓导出平面，再清理路灯、树木及路缘碰撞。下载的缓存只放在工作目录，避免提交原始记录。上游数据随市政更新变化。
+
+```sh
+python -m pip install 'shapely>=2.1' numpy
+node scripts/geodata/plan.mjs ../urban-cache
+python scripts/geodata/public_works.py ../urban-cache buildings
+node scripts/geodata/plan.mjs ../urban-cache
+python scripts/geodata/public_works.py ../urban-cache streets
+python scripts/geodata/public_works.py ../urban-cache trees
+python scripts/geodata/public_works.py ../urban-cache lights
+```
+
+`paris.bin` 和 `etoile.bin` 均为小端有符号 16 位整数。坐标是相对 48.8738° N、2.2950° E 的东、南分米。每个图层以零结束，环以点数及坐标对编码，负点数表示内环。每个建筑依次记录檐高、基底多边形和坡顶内缩多边形。道路依次为行车面、人行面、路缘带和过街带。树木与灯具的格式见 [atlas](../../src/data/atlas/README.md)。
