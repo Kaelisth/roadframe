@@ -63,7 +63,8 @@ export const deposits=/*glsl*/`
     return w.x*vec4(0.,x.y,x.x,x.z) + w.z*vec4(z.xy,0.,z.z) + w.y*vec4(y.x,0.,y.y,y.z);
   }
 
-  uniform sampler2D uHabitat,uMineral;
+  uniform sampler2D uHabitat,uMineral,uSoilShade;
+  uniform vec3 uSoilFrame;
   uniform float uLightCycle;
   uniform bool uLandHigh;
   vec4 sediment(vec2 p){return texture2D(uMineral,p/256.);}
@@ -190,6 +191,12 @@ export const earthColor=/*glsl*/`
   #else
     diffuseColor.rgb*=soil*mix(.57,1.,smoothstep(1.5,7.3,vHabitat.w));
   #endif
+  if(uSoilFrame.z>0.){
+    vec2 footprint=(land-uSoilFrame.xy)*uSoilFrame.z;
+    float d=max(abs(footprint.x),abs(footprint.y));
+    float shade=texture2D(uSoilShade,.5+footprint).r*(1.-smoothstep(.395,.499,d));
+    diffuseColor.rgb*=vec3(1.)-shade*vec3(.94,.899,.805);
+  }
   float openSky=uLightCycle>.5?siteInfo.b:(uLightCycle<-.5?siteInfo.a:1.);
 `
 

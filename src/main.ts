@@ -82,7 +82,7 @@ function start(boot: Startup) {
     traffic.prepareView(camera)
     commuters?.prepareView(camera)
     railway?.prepareView(camera)
-    scenery?.prepareView(camera)
+    scenery?.prepareView(camera,view.soilShade)
   }
   const atlasPaint = new AtlasPaint(frame, stream, traffic)
   const cockpit = view && new CockpitOverlay(canvas)

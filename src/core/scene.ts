@@ -291,6 +291,14 @@ export class DrivingScene {
     this.cinematic.setFocus(lens.showCar?lens.focus:450,lens.aperture)
   }
 
+  get soilShade(){
+    if(!this.land || this.quality!=='high')return
+    const shade=this.land.shade
+    const ambient=this.weather==='clear'?1:this.weather==='rain'?.46:.21
+    shade.setSun(this.lightDirection,this.preset+this.weather,this.preset==='night'?0:ambient)
+    return shade
+  }
+
   setGrade(grade?:Grade) {
     if(this.rig.grade===grade)return
     this.rig.grade=grade

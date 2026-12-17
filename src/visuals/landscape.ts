@@ -4,6 +4,7 @@ import {
 import cliff from '../data/scans/strata.jpg'
 import granite from '../data/scans/granite.jpg'
 import soil from '../data/scans/aggregate.jpg'
+import { SoilShade } from './soilShade'
 import { finish } from './finish'
 import { deposits, earthColor, earthRelief, mineral } from './strata'
 import type { LightingPreset } from './atmosphere'
@@ -142,6 +143,7 @@ function field(data:Float32Array,step:number,clearance?:Uint8Array) {
 }
 function surveyMaps(grade:Grade){
   const {floor,clearance,range,inset}=grade.relief!
+  const shade=new SoilShade()
   const local=field(floor,grade.relief!.mesas?16:8,clearance)
   const horizon=field(range,grade.relief!.mesas?128:96)
   // All switchback vertices are integral in the inset, including LOD stitches.
@@ -159,12 +161,12 @@ function surveyMaps(grade:Grade){
   const verge=finish(soil,'Earth · coarse grit')
   const focus=new Vector2()
   return {
-    uniforms:{uSurvey:{value:local},uRange:{value:horizon},uInset:{value:pass},uFocus:{value:focus},uLaser:{value:false},
+    uniforms:{uSoilShade:shade.map,uSoilFrame:shade.frame,uSurvey:{value:local},uRange:{value:horizon},uInset:{value:pass},uFocus:{value:focus},uLaser:{value:false},
       uStrata:cliffDetail.map,uGrit:verge.map,uStrataReady:cliffDetail.ready,uGritReady:verge.ready,
       uHabitat:{value:habitat},uMineral:{value:grain},uLightCycle:{value:0},uLandHigh:{value:true}},
-    focus,
-    enable(high:boolean){cliffDetail.enable(high);verge.enable(high)},
-    dispose(){cliffDetail.dispose();verge.dispose();local.dispose();horizon.dispose();pass?.dispose();habitat.dispose();grain.dispose()},
+    focus,shade,
+    enable(high:boolean){if(!high)shade.release();cliffDetail.enable(high);verge.enable(high)},
+    dispose(){shade.release();cliffDetail.dispose();verge.dispose();local.dispose();horizon.dispose();pass?.dispose();habitat.dispose();grain.dispose()},
   }
 }
 
@@ -295,6 +297,7 @@ export class Landscape {
     this.survey=grade.relief!
     this.maps=surveyMaps(grade)
   }
+  get shade(){return this.maps.shade}
   rebase(grade:Grade){this.grade=grade}
   private build(high:boolean) {
     this.high=high

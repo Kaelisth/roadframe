@@ -35,6 +35,7 @@ export async function notices() {
     'rock_face_01 (Dario Barresi), coast_rocks_03 (Rob Tuytel, Rico Cilliers).\n' +
     'Packed diffuse and normal detail · cliff_side (James Ray Cock, Jenelle van Heerden, Dario Barresi),\n' +
     'rock_face_03 (Dario Barresi, Rico Cilliers), aerial_ground_rock (Rob Tuytel),\n' +
+    'wild_rooibos_bush (James Ray Cock, Jenelle van Heerden), woody skeleton adapted with new leaf geometry.\n' +
     'trident_maple_bark (Charlotte Baglioni), asphalt_04 (Jenelle van Heerden, Sergej Majboroda).\n' +
     'Source asset pages · https://polyhaven.com/a/ followed by the corresponding ID.',
     'Terrain · Mapzen / Tilezen, derived from open Terrarium elevation tiles on AWS.\n' +

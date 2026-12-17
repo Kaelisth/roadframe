@@ -2,6 +2,8 @@ import {
   BufferGeometry,Color,DoubleSide,DynamicDrawUsage,Float32BufferAttribute,
   InstancedBufferAttribute,InstancedMesh,Matrix4,MeshLambertMaterial,type Camera,type Group,type Texture,
 } from 'three'
+import { dryShrub } from './sprigs'
+import { plant } from './soilShade'
 import { foothold } from '../map/foothold'
 import { rockKit } from './scans'
 import type { Habitat } from '../map/habitat'
@@ -152,7 +154,7 @@ function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean,high
         angle:Math.atan2(gradeX,gradeZ)+.65*(random()-.5)})
     }else if(cover!==landUse.ocean && slope<.81 && random()<colony*.52+.65*mass){
       const w=Math.min(room*.61,.497+.66*random()+.195*mass)
-      const h=w*(.792+.526*random())*(desert?.61:1)
+      const h=w*(.792+.526*random())*(desert?.795:1)
       patches.push({x,z,y:y-.08-.15*slope,w,h,d:w*(.68+.44*random()),band:2,
         tint:choose(desert?sage:coast?heath:floorFerns,random()),angle:6.28*random()})
     }
@@ -177,6 +179,7 @@ export class Understory {
   private dz=0
   private high=true
   constructor(private parent:Group,private chart:Habitat,private grade:Grade,map:Texture){
+    const desert=chart.id==='monument'
     this.branches.map=map
     const rocks=rockKit(chart.id==='bixby')
     this.shelves=shelves(chart,grade)
@@ -184,10 +187,17 @@ export class Understory {
     this.bands=[
       plot(parent,'Fescue · bent blades',grass(false),this.stems,440),
       plot(parent,'Coastal poppies',grass(true),this.stems,130),
-      plot(parent,'Undergrowth · leaf sprays',leafCards(true),this.branches,1120),
+      desert?plot(parent,'Desert · dry scrub',dryShrub(false),this.stems,320):
+        plot(parent,'Undergrowth · leaf sprays',leafCards(true),this.branches,1120),
       ...rocks.map((rock,i)=>plot(parent,'Scan · '+rock.name,rock,this.stone,caps[i])),
-      plot(parent,'Chaparral · branch and bud',twigs(true),this.stems,125),
+      desert?plot(parent,'Desert · folded leaflets',dryShrub(true),this.stems,21):
+        plot(parent,'Chaparral · branch and bud',twigs(true),this.stems,125),
     ]
+    for(const [i,mesh] of this.bands.entries()) {
+      if(i<2)plant(mesh,.65,94)
+      else if(i===2 || i===this.bands.length-1)plant(mesh,1.05,183)
+      else plant(mesh,.668,176)
+    }
     this.stems.onBeforeCompile=s=>{
       s.uniforms.uWind=this.wind
       s.vertexShader='uniform float uWind;\n'+s.vertexShader.replace('#include <begin_vertex>',`
@@ -240,7 +250,7 @@ export class Understory {
     this.x=x;this.z=z;this.dx=dx;this.dz=dz
     for(const band of this.bands)band.count=0
     const cone=.48+.96/Math.max(.16,camera.projectionMatrix.elements[0])
-    const coast=this.chart.id==='bixby'
+    const coast=this.chart.id==='bixby',desert=this.chart.id==='monument'
     const visible=(u:number,v:number,pad:number)=>dx*dx+dz*dz<.36 || (u*dx+v*dz+pad)*cone>=Math.abs(dx*v-dz*u)-pad
     const buds=this.bands[this.bands.length-1]
     const place=(p:Stamp,id:number,fade:number)=>{
@@ -251,7 +261,7 @@ export class Understory {
       this.matrix.set(spread*p.w*c,0,spread*p.d*s,p.x,0,p.h*fade,0,p.y,-spread*p.w*s,0,spread*p.d*c,p.z,0,0,0,1)
       const ix=band.count++
       band.setMatrixAt(ix,this.matrix)
-      band.setColorAt(ix,this.color.setHex(p.tint).multiplyScalar(band===buds?1.54:1))
+      band.setColorAt(ix,this.color.setHex(p.tint).multiplyScalar(desert&&p.band===2?1.14:band===buds?1.54:1))
     }
     if(this.high&&this.shelves.length){
       const distance=(p:Stamp)=>(p.x-x)**2+(p.z-z)**2
@@ -290,7 +300,7 @@ export class Understory {
           if(d>=limit*limit||!visible(u,v,7))continue
           let id=p.band
           if(this.high){
-            if(id===2&&d<22**2&&buds.count<buds.instanceMatrix.count)id=this.bands.length-1
+            if(id===2&&d<(desert?31:22)**2&&buds.count<buds.instanceMatrix.count)id=this.bands.length-1
             else if((id===3||id===5)&&d<(36*p.w+5)**2){
               const detail=this.bands[id+1]
               if(detail.count<detail.instanceMatrix.count)id++

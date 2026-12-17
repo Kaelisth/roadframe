@@ -3,6 +3,7 @@ import {
   type Camera, type Group,
 } from 'three'
 import { woodlandHorizon } from './treeLine'
+import { plant } from './soilShade'
 import { foothold } from '../map/foothold'
 import {vegetationAt} from '../map/terrainDecode'
 import type { Grade } from '../map/grade'
@@ -104,6 +105,7 @@ export class Groves {
     this.bands=([0,1,2,3] as const).map(level=>{
       const band=swath(parent,this.material,this.depth,level,budget[level])
       if(level===2)band.mesh.layers.enable(2)
+      if(level<2)plant(band.mesh,.91,131,band.growth)
       band.mesh.name=['Timber · trunks and branches','Timber · clusters','Timber · distant canopy','Timber · leaf veins'][level]
       return band
     })

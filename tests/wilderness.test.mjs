@@ -602,3 +602,61 @@ test('US 163 · the grade continues past the finish, through the lidar seam and 
   }
   highway.material.dispose()
 })
+
+test('woody scrub uses explicit folded sprigs up close and a compact second mesh at range',async()=>{
+  const {dryShrub}=await load('visuals/sprigs')
+  const near=dryShrub(true),far=dryShrub(false)
+  assert.equal(near.index.count/3,1904)
+  assert.equal(far.index.count/3,142)
+  for(const g of [near,far]) {
+    for(const key of ['position','normal','color']){
+      const a=g.attributes[key]
+      assert.ok(a.array.every(Number.isFinite))
+      assert.equal(a.count,g.attributes.position.count)
+    }
+    g.computeBoundingBox()
+    const {min,max}=g.boundingBox
+    assert.ok(min.y>-.02 && max.y>1 && max.y<1.38)
+    assert.ok(g.index.array.every(i=>i<g.attributes.position.count))
+    assert.equal(g.attributes.uv,undefined)
+    g.dispose()
+  }
+})
+
+test('ground shade is stable at rest, survives a rebase, skips mirrors and releases the mask exactly once',async()=>{
+  const {SoilShade,plant}=await load('visuals/soilShade')
+  const {PerspectiveCamera,Vector3,InstancedMesh,Matrix4}=await import('three')
+  const field=new SoilShade(),camera=new PerspectiveCamera(),root=new Group()
+  const rock=new InstancedMesh(undefined,undefined,1)
+  root.add(rock)
+  rock.setMatrixAt(0,new Matrix4().makeScale(3,2,3))
+  plant(rock,.681,197)
+  field.setSun(new Vector3(1,1,1),'day',1)
+  camera.updateMatrixWorld()
+  field.receive(camera,root)
+  const texture=field.map.value,bytes=texture.image.data,version=texture.version
+  assert.equal(bytes.length,512*512)
+  const packed=bytes.slice()
+  assert.ok(bytes.some(n=>n>173))
+  let disposed=0
+  texture.addEventListener('dispose',()=>disposed++)
+  root.position.z=camera.position.z=-2500
+  camera.updateMatrixWorld()
+  field.receive(camera,root)
+  assert.equal(field.map.value,texture)
+  assert.equal(texture.version,version)
+  assert.deepEqual(packed,bytes)
+  camera.layers.set(2)
+  field.receive(camera,undefined)
+  assert.equal(disposed,0)
+  camera.layers.set(0)
+  field.setSun(new Vector3(1,1,-1),'night',0)
+  field.receive(camera,root)
+  assert.ok(texture.version>version)
+  assert.ok(bytes.some((n,i)=>n<packed[i]))
+  field.release();field.release()
+  assert.equal(field.frame.value.z,0)
+  assert.equal(field.map.value,null)
+  assert.equal(disposed,1)
+  rock.geometry.dispose();rock.material.dispose();rock.dispose()
+})

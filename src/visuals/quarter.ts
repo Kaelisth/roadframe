@@ -74,7 +74,10 @@ export class Quarter {
   get auxiliary(){return this.stage?.auxiliary}
   get field(){return this.stage?.field}
   castShadows(field:import('./travellingShade').TravellingShade){this.stage?.castShadows?.(field)}
-  prepareView(camera:Camera) { this.stage?.prepareView?.(camera) }
+  prepareView(camera:Camera,shade?:import('./soilShade').SoilShade) {
+    this.stage?.prepareView?.(camera)
+    shade?.receive(camera,this.stage?.root)
+  }
   dispose() {
     if(this.stage)this.revision++
     this.stage?.dispose()

@@ -2,6 +2,7 @@ import {
   BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, Group,
   InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, type Camera,
 } from 'three'
+import { plant } from './soilShade'
 import { foothold } from '../map/foothold'
 import { atMile,type Habitat } from '../map/habitat'
 import type { Grade } from '../map/grade'
@@ -226,6 +227,7 @@ function rosettes(parent:Group,sheet:Habitat,grade:Grade){
     mesh.instanceColor=new InstancedBufferAttribute(new Float32Array(mesh.count*3),3).setUsage(DynamicDrawUsage)
     mesh.instanceMatrix.setUsage(DynamicDrawUsage)
     mesh.layers.enable(1)
+    plant(mesh,lod===2?.907:.544,lod===2?174:158)
     mesh.receiveShadow=true
     mesh.castShadow=near
     mesh.count=0
