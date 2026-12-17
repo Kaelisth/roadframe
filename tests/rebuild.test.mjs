@@ -152,6 +152,19 @@ test('sightline protects only the follow rig and stays in the same place on came
     cut.update(camera,car.x,car.y,car.z)
     assert.equal(cut.target.value.w, enabled)
     const old = cut.target.value.clone()
+    const rear = camera.clone()
+    rear.layers.set(1)
+    cut.prepareView(rear)
+    assert.equal(cut.target.value.w,0)
+    cut.prepareView(camera)
+    assert.equal(cut.target.value.w,enabled)
+    rear.layers.set(0)
+    rear.position.z+=.3
+    cut.prepareView(rear)
+    assert.equal(cut.target.value.w,0)
+    cut.update(camera,car.x,car.y,car.z,true)
+    cut.prepareView(camera)
+    assert.equal(cut.target.value.w,0)
     rig.shift(-2040,78)
     car.x-=2040
     car.z+=78

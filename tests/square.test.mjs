@@ -102,3 +102,58 @@ test('commuters flow outside the player envelope, compact to the lens, and relea
   assert.equal(disposed,3)
   assert.equal(scene.children.length,0)
 })
+
+test('the close crowd uses continuous indexed clothing, feet, accessories and a separate wet draw range',async()=>{
+  const {tailoredWalker}=await load('visuals/tailor')
+  const {geometry:g,dryCount}=tailoredWalker()
+  const {normal,position,joint}=g.attributes
+  assert.equal(normal.count,position.count)
+  assert.ok(position.array.every(Number.isFinite))
+  assert.ok(normal.array.every(Number.isFinite))
+  assert.ok([...new Set(joint.array)].length>=19)
+  const indices=g.index.array
+  assert.ok(indices.slice(0,dryCount).every(i=>joint.getX(i)!==8))
+  assert.ok(indices.slice(dryCount).every(i=>joint.getX(i)===8))
+  assert.ok(dryCount>0&&dryCount<indices.length)
+  assert.ok(indices.length/3<3650&&position.count<2200)
+  for(let i=0;i<indices.length;i+=3) {
+    const a=indices[i],b=indices[i+1],c=indices[i+2]
+    assert.ok(Math.max(a,b,c)<position.count)
+    assert.ok(a!==b&&a!==c&&b!==c)
+    assert.equal(joint.getX(a),joint.getX(b))
+    assert.equal(joint.getX(a),joint.getX(c))
+  }
+  g.dispose()
+})
+
+test('rear view and distant lenses switch to the small crowd without losing gait, rain or disposing shared attributes early',async()=>{
+  const {WalkerBatch}=await load('visuals/walkerBatch')
+  const batch=new WalkerBatch([{height:.4,x:0,z:-3,yaw:0,metres:78,gait:.94}],[{seed:.12}])
+  const eye=new PerspectiveCamera(60,1.3,.2,400)
+  eye.updateMatrixWorld()
+  batch.prepareView(eye)
+  const detailed=batch.mesh.geometry
+  assert.ok(detailed.index)
+  eye.layers.set(1)
+  batch.prepareView(eye)
+  const small=batch.mesh.geometry
+  assert.equal(small.attributes.walkFrame,detailed.attributes.walkFrame)
+  assert.equal(small.attributes.walkFrame.getX(0),78)
+  assert.ok(small.drawRange.count<detailed.drawRange.count/4)
+  eye.layers.set(0)
+  eye.position.z=85
+  eye.updateMatrixWorld()
+  batch.model.setRain(true)
+  batch.prepareView(eye)
+  assert.equal(batch.mesh.geometry,small)
+  assert.equal(small.drawRange.count,Infinity)
+  eye.position.z=0
+  eye.updateMatrixWorld()
+  batch.prepareView(eye)
+  assert.equal(batch.mesh.geometry,detailed)
+  assert.equal(detailed.drawRange.count,Infinity)
+  let released=0
+  for(const g of [detailed,small])g.addEventListener('dispose',()=>released++)
+  batch.dispose()
+  assert.equal(released,2)
+})

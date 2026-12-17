@@ -1,15 +1,27 @@
-import { Vector4, type PerspectiveCamera, type WebGLProgramParametersWithUniforms } from 'three'
+import { Vector3, Quaternion, Vector4, type Camera, type PerspectiveCamera, type WebGLProgramParametersWithUniforms } from 'three'
 
 /** The main camera's subject, in the sign convention of Three's vViewPosition.
  * Shadows, road reflections and the other side of the car must remain intact. */
 export class Sightline {
   readonly target = { value: new Vector4(0,0,0,0) }
+  private readonly position=new Vector3()
+  private readonly orientation=new Quaternion()
+  private mode=0
 
-  update(camera: PerspectiveCamera, x: number, y: number, z: number) {
+  /** The street and both small mirrors render the same materials. Never
+   * project the chase camera's cutout into another point of view. */
+  prepareView(camera:Camera){
+    this.target.value.w=camera.layers.isEnabled(0)&&camera.position.equals(this.position)&&
+      camera.quaternion.equals(this.orientation)?this.mode:0
+  }
+
+  update(camera: PerspectiveCamera, x: number, y: number, z: number, photographing=false) {
     camera.updateMatrixWorld()
     const point = this.target.value.set(x, y + .76, z, 1).applyMatrix4(camera.matrixWorldInverse).multiplyScalar(-1)
     // In-car view and inspection cameras beyond the follow rig do not cut.
-    point.w = point.z > 54 && point.z < 165 ? 2 : point.z > 2 && point.z < 20 ? 1 : 0
+    this.position.copy(camera.position)
+    this.orientation.copy(camera.quaternion)
+    point.w = this.mode = photographing?0:point.z > 54 && point.z < 165 ? 2 : point.z > 2 && point.z < 20 ? 1 : 0
   }
 
   apply(shader: WebGLProgramParametersWithUniforms, facade = false) {
@@ -17,7 +29,7 @@ export class Sightline {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec4 uSight;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-        if (uSight.w > .5 && cameraPosition.y > 0.0 && vViewPosition.z < uSight.z + .75) {
+        if (uSight.w > .5 && vViewPosition.z < uSight.z + .75) {
           float depth = max(.001, vViewPosition.z);
           float t = depth / uSight.z;
           vec2 offset = vViewPosition.xy - uSight.xy * t;
