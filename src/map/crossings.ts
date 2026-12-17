@@ -1,3 +1,5 @@
+import { locateSquare, onPlaza, plazaStop, plazaTile, rhythm, type Square } from './square'
+import type { LocalFrame } from '../core/geo'
 import type { Group } from 'three'
 import type { TileData } from './types'
 
@@ -19,12 +21,33 @@ export class Crossings {
   private readonly grid = new Map<number,Approach[]>()
   private dirty = true
   seconds = 0
+  private clock=42
+  square?:Square
+
+  constructor(private readonly frame?:LocalFrame) {}
+
+  reserved(x:number,z:number) {
+    const p=this.square
+    return !!p && Math.abs((x-p.x)/p.scale-4.5)<48 && Math.abs((z-p.z)/p.scale)<34
+  }
+
+  inside(x:number,z:number) {
+    const p=this.square
+    return !!p && onPlaza((x-p.x)/p.scale,(z-p.z)/p.scale)
+  }
 
   advance(dt:number, cells:Iterable<Cell>) {
     this.seconds = (this.seconds+Math.min(.1,Math.max(0,dt)))%CYCLE
+    if(this.square) {
+      this.clock=(this.clock+Math.min(.1,Math.max(0,dt)))%(rhythm.period*2)
+      this.square.time=this.clock
+    }
     if (!this.dirty) return
+    this.square=undefined
     this.grid.clear()
     for (const {root,data} of cells) {
+      if(root && this.frame && data?.id && data.source!=='mock' && data.id.x===plazaTile.x &&
+        data.id.y===plazaTile.y && data.id.z===plazaTile.z) this.square=locateSquare(this.frame,this.clock)
       const posts = data?.furniture?.crossings
       if (!root || !posts) continue
       for (let i=0; i<posts.length; i+=4) {
@@ -43,11 +66,14 @@ export class Crossings {
   /** Distance remaining for the front bumper, measured from the AI centre. */
   stop(x:number,z:number,tx:number,tz:number,height:number,width:number,speed:number) {
     const centre=Math.floor(x/CELL)+65536*Math.floor(z/CELL)
-    let limit=Infinity
+    const p=this.square
+    let limit=p && Math.abs(height-.35)<.024 ?
+      plazaStop(p.time,(x-p.x)/p.scale,(z-p.z)/p.scale,tx,tz,speed)*p.scale : Infinity
     for(let row=-1;row<=1;row++) for(let col=-1;col<=1;col++) {
       const posts=this.grid.get(centre+col+65536*row)
       if (!posts) continue
       for(const mast of posts) {
+        if (this.inside(mast.x,mast.z)) continue
         if (mast.tx*tx+mast.tz*tz<.935 || Math.abs(mast.height-height)>.004) continue
         const phase=(this.seconds+mast.offset)%CYCLE
         if (phase<green) continue
@@ -67,5 +93,6 @@ export class Crossings {
   invalidate() {
     this.grid.clear()
     this.dirty=true
+    this.square=undefined
   }
 }

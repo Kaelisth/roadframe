@@ -199,7 +199,7 @@ export class TileStream {
   private readonly archive=new DistrictArchive()
   private readonly native = new NativeTiles()
   private readonly materials?: TileMaterials
-  readonly crossings = new Crossings()
+  readonly crossings:Crossings
   readonly sightline = new Sightline()
   private readonly furniture?: StreetFurniture
   private readonly cells = new Map<string, Cell>()
@@ -221,6 +221,7 @@ export class TileStream {
   constructor(private scene: THREE.Scene, private frame: LocalFrame, maxAnisotropy = 1,
     private light?: GroundLight, private readonly planOnly = false,
     launch?:{id:string;countryCode:string;mode:SourceMode}) {
+    this.crossings=new Crossings(frame)
     if (!planOnly) {
       this.furniture = new StreetFurniture(this.sightline)
       this.materials = new TileMaterials(maxAnisotropy, light, this.sightline)
@@ -465,7 +466,7 @@ export class TileStream {
 
   advanceStreetLife(dt: number, raining = false) {
     this.crossings.advance(dt,this.cells.values())
-    this.furniture?.advance(dt,raining,this.crossings.seconds)
+    this.furniture?.advance(dt,raining,this.crossings.seconds,this.crossings.square)
     this.materials?.advanceRain(dt,raining)
   }
 

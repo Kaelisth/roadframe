@@ -1,6 +1,7 @@
 import {
-  BoxGeometry, BufferGeometry, Color, CylinderGeometry, MeshLambertMaterial,
+  BoxGeometry, BufferGeometry, Color, Vector4, CylinderGeometry, MeshLambertMaterial,
 } from 'three'
+import { rhythm } from '../map/square'
 import { signalCycle } from '../map/crossings'
 import { colored, merge } from './shapes'
 
@@ -55,21 +56,30 @@ function mast() {
 export function crossingSignals() {
   const material = new MeshLambertMaterial({vertexColors:true})
   const seconds = {value:0}
+  const square={value:new Vector4(0,0,0,0)}
   material.name='Crossing signals'
   material.onBeforeCompile = shader => {
     shader.uniforms.signalTime=seconds
+    shader.uniforms.uSquare=square
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float signalTime;')
+      .replace('#include <common>', '#include <common>\nuniform float signalTime; uniform vec4 uSquare;')
       .replace('#include <color_vertex>', `#include <color_vertex>
         if (max3(color)>2.) {
           vec2 axis=abs(instanceMatrix[0].xz);
           float phase=mod(signalTime+(axis.x>=axis.y ? 0. : ${signalCycle.half}.),${signalCycle.cycle}.);
+          vec2 at=((modelMatrix*instanceMatrix[3]).xz-uSquare.xy)/max(.001,uSquare.z);
+          bool plaza=uSquare.z>0. && at.x>=-34. && at.x<=43. && at.y>=-25. && at.y<=22.;
+          float now=mod(uSquare.w,${rhythm.period}.);
+          if (plaza) phase=mod(now+(axis.x>=axis.y ? 0. : ${rhythm.period-rhythm.vertical}.),${rhythm.period}.);
           bool amber=color.g>2. && color.r>2.;
           bool green=color.g>2. && !amber;
           bool on;
           if (position.y<3.) {
             bool walk=phase>=${signalCycle.half+1}. && phase<${signalCycle.half+signalCycle.green-1}.;
-            on=walk==green;
+            if (plaza) {
+              walk=now>=${rhythm.start}. && now<${rhythm.end}.;
+              on=walk==green && (!walk || now<${rhythm.flash}. || fract(now*1.5)<.55);
+            } else on=walk==green;
           } else {
             on=green ? phase<${signalCycle.green}. :
               amber ? phase>=${signalCycle.green}. && phase<${signalCycle.green+signalCycle.yellow}. :
@@ -83,5 +93,5 @@ export function crossingSignals() {
         diffuseColor.rgb *= .08;
       }`)
   }
-  return {geometry:mast(),material,seconds}
+  return {geometry:mast(),material,seconds,square}
 }

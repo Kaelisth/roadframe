@@ -12,6 +12,7 @@ import { DrivingScene, type CameraMode } from './core/scene'
 import { TileStream } from './map/stream'
 import { RoadIndex } from './map/roadIndex'
 import { Google3dTiles, type Google3dState } from './map/google3dTiles'
+import { Commuters } from './visuals/commuters'
 import { District } from './visuals/district'
 import { Scenery } from './visuals/scenery'
 import { Landmarks } from './visuals/landmarks'
@@ -44,6 +45,7 @@ function start(boot: Startup) {
   scene.add(car.mesh)
   const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view, {...city,mode:launch.mode})
   const scenery=view && new Scenery(scene,frame,stream)
+  let commuters:Commuters|undefined
   const landmarks = view && new Landmarks(scene, frame)
   const index = new RoadIndex(stream, frame)
   const district = view && new District(scene, frame, stream, index)
@@ -55,6 +57,7 @@ function start(boot: Startup) {
   if (view) scene.onBeforeRender = (_, scene, camera) => {
     if (camera === view.camera && scene.fog && 'density' in scene.fog) stream.prepareView(view.camera, scene.fog.density)
     traffic.prepareView(camera)
+    commuters?.prepareView(camera)
   }
   const atlasPaint = new AtlasPaint(frame, stream, traffic)
   const cockpit = view && new CockpitOverlay(canvas)
@@ -253,7 +256,7 @@ function start(boot: Startup) {
     car.reset(city.heading)
     view?.arrive(city.id)
     landmarks?.update(car.position.x, car.position.z)
-    constraint.reset(city.id==='fuji'?1.84:0,city.id==='san-francisco')
+    constraint.reset(city.id==='fuji'?1.84:0,city.id)
     debug.invalidate()
     debug.update(0, 0)
     traffic.reset()
@@ -366,6 +369,12 @@ function start(boot: Startup) {
     guidance?.update(movingDt,photo?undefined:runs.guiding,runs.active?.trip.mode==='delivery')
     stream.advanceStreetLife(movingDt, weather === 'rain')
     traffic.advance(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
+    const square=stream.crossings.square
+    if(view && square && quality==='high' && googleState.status!=='ready' &&
+        Math.hypot(car.position.x-square.x,car.position.z-square.z)<215) {
+      commuters??=new Commuters(scene,stream.sightline)
+      commuters.update(square,car.position,car.heading,weather==='rain',traffic)
+    } else if(commuters) {commuters.dispose();commuters=undefined}
     landmarks?.update(car.position.x, car.position.z)
     google?.update(car.position)
     view?.updateWeather(movingDt)
@@ -437,7 +446,7 @@ function start(boot: Startup) {
   car.reset(city.heading)
   traffic.setDriveSide(city.driveSide)
   traffic.setDistrict(city.id)
-  constraint.reset(city.id==='fuji'?1.84:0,city.id==='san-francisco')
+  constraint.reset(city.id==='fuji'?1.84:0,city.id)
   view?.arrive(city.id)
   stream.setQuality(quality)
   view?.setQuality(quality)
@@ -465,6 +474,7 @@ function start(boot: Startup) {
     runs.reset()
     guidance?.dispose()
     district?.dispose()
+    commuters?.dispose()
     scenery?.dispose()
     landmarks?.dispose()
     traffic.dispose()

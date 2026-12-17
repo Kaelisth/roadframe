@@ -4,6 +4,7 @@ import {
   ShaderChunk, type Material,
 } from 'three'
 import type { Sightline } from './sightline'
+import type { Square } from '../map/square'
 import { crossingSignals } from './signals'
 import { pedestrians, coatColor } from './pedestrians'
 import { colored, merge } from './shapes'
@@ -118,10 +119,11 @@ export class StreetFurniture {
     this.setNightFactor(1)
   }
 
-  advance(dt: number, rainy=false, clock=0) {
+  advance(dt: number, rainy=false, clock=0, plaza?:Square) {
     this.people.time.value += dt
     this.people.setRain(rainy)
     this.signals.seconds.value = clock
+    this.signals.square.value.set(plaza?.x??0,plaza?.z??0,plaza?.scale??0,plaza?.time??0)
   }
 
   setNightFactor(value: number) {

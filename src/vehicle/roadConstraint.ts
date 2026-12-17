@@ -92,7 +92,7 @@ export class RoadConstraint {
   private spawned = false
   private driven = false
   private bias=0
-  private preferStreet=false
+  private startDistrict=''
   private emptyRevision = -1
   private deck = roadSurfaceY('minor', 0)
 
@@ -100,9 +100,9 @@ export class RoadConstraint {
   get currentLayer() { return this.road?.line.layer ?? 0 }
   get recovering() { return !!this.recovery }
 
-  reset(departureOffset=0,preferStreet=false) {
+  reset(departureOffset=0,startDistrict='') {
     this.bias=departureOffset
-    this.preferStreet=preferStreet
+    this.startDistrict=startDistrict
     this.road = null
     this.sliding = this.requested = this.spawned = this.driven = false
     this.departure = undefined
@@ -148,13 +148,20 @@ export class RoadConstraint {
     // The Financial District pin falls between a four-metre loading alley
     // and Bush St. Prefer an equally close through street for this departure
     // only. Ordinary searches, emergency respawns and manual R stay exact.
-    if (this.preferStreet && !this.requested && !this.driven && hit?.source!=='mock' &&
+    if (this.startDistrict==='san-francisco' && !this.requested && !this.driven && hit?.source!=='mock' &&
         hit?.line.roadClass==='service' && hit.distance<30) {
       const reach=hit.distance+6
       const through=this.index.query(origin.x,origin.z,reach).filter(h=>
         h.distance<=reach && h.source===hit!.source && h.width>=7 && h.line.layer===0 &&
         !h.line.brunnel && h.line.roadClass!=='service')
       hit=through.sort((a,b)=>a.distance-b.distance)[0]??hit
+    }
+    if(this.startDistrict==='tokyo' && !this.requested && !this.driven && hit && hit.source!=='mock') {
+      // The geographic pin is on the diagonal walk. Use a clear part of
+      // the same carriageway between that crossing and the western zebra.
+      const safe=this.index.nearest(origin.x-10.5,origin.z-2.05)
+      if(safe && safe.source===hit.source && safe.line.layer===0 && safe.distance<2 &&
+          Math.abs(safe.tx*hit.tx+safe.tz*hit.tz)>.91 && safe.width>=6) hit=safe
     }
     if (!hit) {
       this.emptyRevision = this.index.revision

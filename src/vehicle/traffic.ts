@@ -151,7 +151,7 @@ export class Traffic {
       const offset = this.lane(s, direction)
       const px = s.ax + s.tx * s.length * t + offset.x, pz = s.az + s.tz * s.length * t + offset.z
       const distance = Math.hypot(px - x, pz - z)
-      if (distance < 12 || (distance > targetRadius && attempt < 45)) continue
+      if (this.lights?.reserved(px,pz) || distance < 12 || (distance > targetRadius && attempt < 45)) continue
       if (this.drivers.some(other => other !== driver && (other.route || other.presence > 0) &&
           Math.hypot(px - other.x, pz - other.z) < 9)) continue
       driver.x = px

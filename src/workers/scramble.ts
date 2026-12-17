@@ -1,3 +1,4 @@
+import { zebraPaths } from '../map/square'
 import shape from '../data/crossing.bin?url&inline'
 import { mercatorOf, SPAWN, tileCorner, WORLD_SIZE } from '../core/geo'
 import type { TileId } from '../map/types'
@@ -102,11 +103,7 @@ export class Scramble {
         line(x-u,z-v,x+u,z+v,.53,deck+.008+lift)
       }
     }
-    zebra(-20.8,-11.85, -23.5,4.35, 6.35)
-    zebra(-6.25,-10.65, 19.4,13.65, 5.15, .001)
-    zebra(14,-19.35, 28.1,-15.05, 5.3)
-    zebra(35.8,-2.55, 34.2,12.7, 5.5)
-    zebra(-9.7,14.4, 18.65,18.2, 4.85)
+    for(const [i,[ax,az,bx,bz,width]] of zebraPaths.entries()) zebra(ax,az,bx,bz,width,i===1?.001:0)
     zebra(-79.4,-11.6, -77.5,5.2, 3.8)
     line(-30.2,-12.55,-33.8,2.4,.42)
     line(43,-1.9,41.4,13.2,.42)
@@ -127,7 +124,7 @@ export class Scramble {
       furniture.promenade(this.at(ax,az),this.at(bx,bz),deck)
     }
     for (const [x,z,yaw] of [[-16.1,-11.85,.17],[-29.7,4.8,3.32],[31,14.2,3.18],
-      [12.5,-20,1.37],[28.7,-12.8,-1.38],[-74.7,6.3,3.0],[-75.8,-13.9,.05]]) {
+      [12.2,-23.15,1.37],[29.3,-10.95,-1.38],[-74.7,6.3,3.0],[-75.8,-13.9,.05]]) {
       const p = this.at(x,z)
       furniture.crossing(p.x,p.z,yaw,deck)
     }
