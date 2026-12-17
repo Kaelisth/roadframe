@@ -9,14 +9,13 @@ interface Surface {
 }
 const sites=[
   [37.8199,-122.4786,60,2180], // Golden Gate
-  [40.7061,-73.9969,34,1630], // East River
+  [40.7061,-73.9969,5,1630], // East River
   [48.8590,2.292,7,1290],    // Seine
   [35.5118,138.764,9,2200],  // Kawaguchiko
 ].map(([lat,lon,drop,range])=>({...mercatorOf(lon,lat),range,drop}))
 
-/** Road simulation lives in a locally level tangent plane. In the featured
- * crossings we lower the river/bay relative to it, rather than moving one
- * bridge out of alignment with the road physics and the approach roads. */
+/** Water depth below street datum. At Brooklyn most vertical separation
+ * comes from the raised carriageways and their two curved approaches. */
 export function dropAt(id:TileId,span:number) {
   const corner=tileCorner(id), scale=span/(WORLD_SIZE / 2**id.z)
   return sites.find(p=>Math.hypot((p.x-corner.x)*scale-span*.5,(p.z-corner.z)*scale-span*.5)<p.range)?.drop||0

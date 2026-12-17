@@ -1,5 +1,6 @@
 import type { TileStream } from '../map/stream'
 import type { Scene, Camera } from 'three'
+import { promenade } from '../map/eastRiver'
 import { Quarter } from './quarter'
 import { atmospheres } from './atmosphere'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
@@ -21,7 +22,7 @@ export class Scenery {
     this.quarter=new Quarter(scene,frame)
     this.rebase()
     void import('./horizon').then(({Horizon})=>{
-      if (!this.disposed) this.skyline=new Horizon(this.scene,this.frame)
+      if (!this.disposed) this.skyline=new Horizon(this.scene,this.frame,this.stream.manhattan)
     },()=>{})
   }
   rebase() {
@@ -40,7 +41,7 @@ export class Scenery {
   private place() {
     const anchor=this.anchors.find(a=>a.site===this.current?.site)
     if (!anchor || !this.current) return
-    this.current.root.position.set(anchor.x,0,anchor.z)
+    this.current.root.position.set(anchor.x,anchor.site.id==='brooklyn'?promenade:0,anchor.z)
     this.current.root.scale.set(anchor.scale,1,anchor.scale)
     this.current.rebase(this.frame)
   }

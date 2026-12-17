@@ -21,6 +21,19 @@ python scripts/geodata/frontage.py ../plateau-textured
 
 公开数据不保证永久地址稳定。已提交的二进制数据可独立用于构建。`scripts/notices.mjs` 把来源和许可证写入静态站点与单文件版。
 
+## 纽约中城与下曼哈顿
+
+[NYC Open Data](https://www.nyc.gov/opendata/get-started/FAQs) 的 [NYC 3-D Building Model](https://data.cityofnewyork.us/d/tnru-abg2) 和 [Building Footprints](https://data.cityofnewyork.us/d/5zhs-2jue) 来自纽约市技术与创新办公室（OTI）。建筑模型是 2014 年测绘快照。轮廓属于持续更新的数据集，脚本会打印两份输入的 SHA-256。当前中城为 `5a726a69894f820fb64cb15c36171b68de7389e22313fe78a3f81e0271532da6`，下曼哈顿为 `91404624d0260c20e4bc71864662e005d3f29793de49fb2a3c5148024ddcfb3a`。
+
+```sh
+python -m pip install numpy shapely pyproj mapbox-earcut
+python scripts/geodata/manhattan.py ../nyc-cache
+```
+
+- 通过范围请求读取 CityGML 压缩包中的 DA12 成员，流式解压并校验 CRC。用 BIN 和 DOITT_ID 联合匹配，分别从 2,996 和 2,225 个稳定地块估算两期测量的平移中位数，约向西 0.12 米、向北 0.92 米。先在 EPSG:2263 中完成对齐和美制测量英尺换算，再投影到瓦片。
+- 保留 5,305 个与较新轮廓相符的三维模型，包括斜屋面、孔洞、退台和机房。另有 339 个按较新轮廓重建，其中 `ny_towers.py` 为世贸一号、范德堡一号和西 57 街 111 号补建塔身与冠部。楼高、地块和朝向参考测绘，塔冠、立面及灯光由 Roadframe 设计。保留时代广场已按 OSM 墙面安装的大屏和独立的帝国大厦模型。
+- `src/data/city` 两个 gzip 文件按区加载。`NYC1` 先索引 Z15 小瓦片，再以 1/32 米的本地坐标记录每栋楼。跨界楼保留整栋后在工作线程裁切。较高的 1,026 栋按原始模型生成共享顶点的远景，并抑制对应 OSM 简模。缺少数据时继续使用原本的 OSM 建筑与道路。
+
 ## 离线出发区与远景
 
 [离线路网和天际线数据](../../src/data/atlas/README.md) 取自 OpenFreeMap 的 OpenMapTiles 图层。© OpenStreetMap contributors，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 分发。`source.mjs` 记录源版本。`districts.mjs` 按游戏所需字段精简道路、街名、建筑、绿地、水面和地点。`horizons.mjs` 用轮廓长边估算包围矩形，保留标记高度，用于远景剪影。两份提取物各自可用，格式及复现命令见数据目录。

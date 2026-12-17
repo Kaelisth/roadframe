@@ -97,6 +97,7 @@ export class GhostCar {
     mesh.visible=true
     mesh.position.set(p.x,p.y+(grade?.elevation(p.x,p.z)??0),p.z)
     setIncline(mesh.rotation,grade,p.x,p.z,-p.heading)
+    if(p.pitch!==undefined)mesh.rotation.x=p.pitch
     mesh.material.uniforms.presence.value=Math.min(1,(d-2.9)/5,(209-d)/78)
     mesh.material.uniforms.braking.value=+p.braking
     mesh.material.uniforms.turn.value=p.steering

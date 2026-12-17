@@ -508,7 +508,7 @@ export class TileMaterials {
   setRegion(country: string, city?: string) {
     const next = country === 'JP' ? 'jp' : country === 'US' ? 'us' : country === 'FR' ? 'fr' : 'world'
     this.desert.value = city==='monument'
-    this.cityStyle.value = next==='jp' ? 0 : next==='fr' ? 1 : city==='new-york' ? 3 : 2
+    this.cityStyle.value = next==='jp' ? 0 : next==='fr' ? 1 : (city==='new-york'||city==='brooklyn') ? 3 : 2
     if (this.region === next) return
     this.storefronts.value?.dispose()
     this.storefronts.value = makeShopfronts(next)

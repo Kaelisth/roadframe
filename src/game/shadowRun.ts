@@ -6,6 +6,7 @@ import { models, type VehicleModel } from '../vehicle/garage'
 
 export interface ShadowPose extends Point {
   y:number
+  pitch?:number
   heading:number
   steering:number
   braking:boolean
@@ -135,9 +136,13 @@ export class TapeShelf {
       if(t<0 || t>record)return
       const i=Math.min(last-1,Math.floor(t*rate))
       const a=unpack(view,i),b=unpack(view,i+1)
-      if(gap(a,b)>4 || Math.abs(a.y)>4 || Math.abs(b.y)>4)return
+      const d=gap(a,b)
+      // Heights are encoded as signed millimetres. Admit the East River
+      // crossing but reject impossible deck changes in local recordings.
+      if(d>4 || a.y< -1 || b.y< -1 || a.y>30 || b.y>30 || Math.abs(b.y-a.y)>1)return
       const factor=clip((t*rate-i)/(i===last-1?record*rate-i:1))
       const p=between(a,b,factor)
+      if(p.y>1&&d>.04)p.pitch=Math.atan2(b.y-a.y,d)
       p.x+=anchor.x;p.z+=anchor.z
       return p
     }}
@@ -179,7 +184,8 @@ export function paceCar(session:Session,model:VehicleModel):Rival {
     const q=clip((at-time[low])/(time[high]-time[low]))
     const d=ds*(low+q*(v[low]*2+q*(v[high]-v[low]))/(v[low]+v[high]))
     const p=pointAt(route,d)
-    return {x:p.x,z:p.z,y:p.y,heading:bearing(d),
+    const pitch=p.y>1?Math.atan2(pointAt(route,d+1.5).y-pointAt(route,d-1.5).y,3):undefined
+    return {x:p.x,z:p.z,y:p.y,pitch,heading:bearing(d),
       steering:Math.max(-1,Math.min(1,angle(bearing(d-3),bearing(d+3)))),braking:v[high]<v[low]-.2}
   }}
 }

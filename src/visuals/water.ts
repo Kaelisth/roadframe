@@ -90,7 +90,7 @@ export class WaterFinish {
           #include <opaque_fragment>`)
         .replace('#include <fog_fragment>',`
           #ifdef USE_FOG
-            float factor=waterType<-.5 ? .048 : waterType>.5 && shore.y<-.6 ? .122 : 1.;
+            float factor=waterType<-.5 ? .048 : waterType>.5 && shore.y<-.6 ? .109 : .36;
             gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-exp(-factor*pow(fogDensity*vFogDepth,2.)));
           #endif`)
     }

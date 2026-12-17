@@ -41,6 +41,7 @@ export interface RoadHit extends Segment {
   z: number
   t: number
   distance: number
+  crossing?: import('./eastRiver').Crossing
   directionX: number
   directionZ: number
 }
@@ -99,8 +100,13 @@ function projectSegment(tile: IndexedTile, s: Segment, pose: TilePose, qx: numbe
   const dx = px - qx, dz = pz - qz
   if (dx * dx + dz * dz > r * r) return
   const sign = s.line.oneWay === -1 ? -1 : 1
+  const axis=s.line.crossing
   return {
     key: s.key, line: s.line, tile: tile.id, source: tile.source,
+    ...(axis && {crossing:{
+      offset:axis.offset-(axis.east*pose.x+axis.south*pose.z)/pose.scale,
+      east:axis.east/pose.scale,south:axis.south/pose.scale,
+    }}),
     ax: pose.x + s.ax * pose.scale, az: pose.z + s.az * pose.scale,
     bx: pose.x + s.bx * pose.scale, bz: pose.z + s.bz * pose.scale,
     tx: s.tx, tz: s.tz, directionX: sign * s.tx, directionZ: sign * s.tz,

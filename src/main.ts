@@ -64,11 +64,11 @@ function start(boot: Startup) {
     const deck=constraint.restore(position)
     if(deck===undefined)return false
     marks?.dispose()
-    car.restart(position,deck,stream.grade)
+    car.restart(position,deck,stream.grade,constraint.road?.crossing)
     guidance?.invalidate()
     debug.invalidate()
     updateStream()
-    view?.follow(car.position,car.heading,0,true,0,city.driveSide)
+    view?.follow(car.position,car.heading,0,true,0,city.driveSide,constraint.road?.width,constraint.road?.crossing)
     return true
   })
   const guidance = view && new Guidance(scene)
@@ -445,13 +445,13 @@ function start(boot: Startup) {
     updateStream()
     if (!photo) debug.update(car.position.x, car.position.z,stream.grade)
     view?.setGrade(stream.grade)
-    view?.follow(car.position, car.heading, dt, !wasPlaced && !!constraint.road, car.speed, city.driveSide, constraint.road?.width)
+    view?.follow(car.position, car.heading, dt, !wasPlaced && !!constraint.road, car.speed, city.driveSide, constraint.road?.width, constraint.road?.crossing)
     const movingDt = paused ? 0 : dt
     const current=constraint.road
     runs.update(document.hidden ? 0 : movingDt,current ? {
       x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
       vx:car.vx,vz:car.vz,handbrake:car.handbrake,
-      model,driveSide:city.driveSide,deck:car.deck,steering:car.steering,braking:car.braking,
+      model,driveSide:city.driveSide,deck:car.roadHeight,steering:car.steering,braking:car.braking,
       speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
     } : undefined)
     const round=runs.drift.round
@@ -480,7 +480,7 @@ function start(boot: Startup) {
     const driven=runs.position
     const skid=driven&&!driven.sliding&&!driven.recovering&&driven.speed>5?
       Math.max(0,Math.min(1,(Math.abs(slip(driven))-6.5)/21+(driven.handbrake?.43:0))):0
-    if(driven)marks?.update(movingDt,{x:driven.x,z:driven.z,deck:car.deck,heading:car.heading},skid,wet,stream.grade)
+    if(driven)marks?.update(movingDt,{x:driven.x,z:driven.z,deck:car.roadHeight,heading:car.heading},skid,wet,stream.grade)
     view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && cameraMode==='chase',
       !wet && cameraMode!=='cockpit'?skid:undefined)
     wipe=cameraMode==='cockpit' && !photo && weather==='rain'?Math.max(0,wipe)+movingDt:-1

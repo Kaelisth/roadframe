@@ -22,7 +22,7 @@ export type Reply={board:Board} | {route?:Route}
 export function arrival(route:Route) { return route.path[route.path.length-1] }
 export function interpolate(a:RoutePoint,b:RoutePoint,s:number) {
   const t=Math.max(0,Math.min(1,(s-a.s)/Math.max(.001,b.s-a.s)))
-  return {...a,x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,s}
+  return {...a,x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,y:a.y+(b.y-a.y)*t,s}
 }
 export function pointAt(route:Route,s:number) {
   if (s<=0) return {...route.path[0]}

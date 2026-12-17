@@ -3,6 +3,7 @@ import {
   LineSegments, type Scene,
 } from 'three'
 import type { RoadIndex } from '../map/roadIndex'
+import { elevated } from '../map/eastRiver'
 import { roadSurfaceY } from '../map/roadSurface'
 
 const radius = 100
@@ -88,7 +89,7 @@ export class RoadDebug {
         if(vertex>=maxSegments*verticesPerSegment)break next
         for (const off of offsets)for (let j=i-1;j<=i;j++) {
           const px=a-hit.tz*off+dx*t[j],pz=b+hit.tx*off+dz*t[j]
-          positions.setXYZ(vertex++,px,y+(grade?.elevation(px,pz)??0),pz)
+          positions.setXYZ(vertex++,px,y+(grade?.elevation(px,pz)??0)+elevated(hit.crossing,px,pz),pz)
         }
       }
     }

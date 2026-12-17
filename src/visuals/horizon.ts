@@ -1,6 +1,8 @@
 import { BoxGeometry, Color, DynamicDrawUsage, Frustum, type Camera, InstancedMesh, Matrix4, type Scene, ShaderMaterial, Vector3 } from 'three'
 import { DEPARTURES } from '../core/cities'
 import { Grade } from '../map/grade'
+import type { Manhattan } from '../map/manhattan'
+type Borough=NonNullable<Awaited<ReturnType<typeof import('./borough')['buildBorough']>>>
 import { WORLD_SIZE, LocalFrame } from '../core/geo'
 import { atmospheres, composeAtmosphere, type LightingPreset, type WeatherKind } from './atmosphere'
 
@@ -14,7 +16,7 @@ export function skylineMesh(key:string) {
   const bytes=Uint8Array.from(atob(url.slice(url.indexOf(',')+1)),c=>c.charCodeAt(0))
   const village=key==='fuji'
   const grid=new DataView(bytes.buffer), material=new ShaderMaterial({
-    defines:village?{KAWAGUCHI:1}:{},
+    defines:village?{KAWAGUCHI:1}:key==='brooklyn'||key==='new-york'?{EAST_RIVER:1}:{},
     uniforms:{
       horizon:{value:new Color()},sunlight:{value:new Vector3()},night:{value:1},dusk:{value:0},storm:{value:0},
     },
@@ -88,7 +90,11 @@ export function skylineMesh(key:string) {
         }
         float haze=(1.-exp(-.000365*d))*(1.-.21*level);
         float blend=(1.-haze)*smoothstep(410.,630.,d)*(1.-storm);
-        blend*=.07+.93*smoothstep(.01,.37,level);
+        #ifdef EAST_RIVER
+          blend*=.62+.38*smoothstep(.01,.37,level);
+        #else
+          blend*=.07+.93*smoothstep(.01,.37,level);
+        #endif
         #ifdef KAWAGUCHI
           blend=exp(-.00024*d)*(1.-storm);
           color*=.69+.29*level;
@@ -118,12 +124,14 @@ export function skylineMesh(key:string) {
  * of transforms and compact only when the visible set actually changes.
  * The camera can be a reflected or a telephoto view. The skyline depth
  * is folded by its shader, so only the lateral planes apply here. */
-export function skylineView(mesh:NonNullable<ReturnType<typeof skylineMesh>>,village:boolean){
+export function skylineView(mesh:NonNullable<ReturnType<typeof skylineMesh>>,village:boolean,borough?:()=>Borough|undefined){
   const matrix=new Matrix4(),frustum=new Frustum()
   const source=mesh.instanceMatrix.array.slice()
   const mask=new Uint8Array(mesh.count).fill(1)
   const spheres=new Float32Array(mesh.count*4)
+  const replaced=new Uint8Array(mesh.count)
   const radius=village?999:409
+  let surveyed=false
   for(let i=0;i<mask.length;i++){
     const k=i*16
     spheres.set([source[k+12],source[k+13],source[k+14],
@@ -136,9 +144,17 @@ export function skylineView(mesh:NonNullable<ReturnType<typeof skylineMesh>>,vil
     const k=mesh.scale.x,x0=(camera.matrixWorld.elements[12]-mesh.position.x)/k
     const z0=(camera.matrixWorld.elements[14]-mesh.position.z)/k,min=radius*radius/(k*k)
     let dirty=false
+    const measured=borough?.()
+    if(measured&&!surveyed){
+      for(let i=0;i<mask.length;i++){
+        const j=i*16
+        replaced[i]=Number(measured.covers(source[j+12],source[j+14],source[j+13]+source[j+5]*.5))
+      }
+      surveyed=true
+    }
     for(let i=0;i<mask.length;i++){
       const x=spheres[i*4],y=spheres[i*4+1],z=spheres[i*4+2],r=spheres[i*4+3]
-      let pass=(x-x0)*(x-x0)+(z-z0)*(z-z0)>=min?1:0
+      let pass=!replaced[i]&&(x-x0)*(x-x0)+(z-z0)*(z-z0)>=min?1:0
       if(pass)for(let j=0;j<4;j++){
         const p=frustum.planes[j],n=p.normal
         if(n.x*x+n.y*y+n.z*z+p.constant< -r){pass=0;break}
@@ -160,11 +176,33 @@ export function skylineView(mesh:NonNullable<ReturnType<typeof skylineMesh>>,vil
 
 export class Horizon {
   private cull?:ReturnType<typeof skylineView>
-  prepareView(camera:Camera){ if(this.mesh?.visible)this.cull?.(camera) }
+  private borough?:Borough
+  private building?:AbortController
+
+  prepareView(camera:Camera){
+    if(!this.mesh?.visible)return
+    this.cull?.(camera)
+    this.borough?.prepare(camera)
+  }
   private mesh?:ReturnType<typeof skylineMesh>
   private key=''
   private mode=''
-  constructor(private scene:Scene,private frame:LocalFrame) {}
+  constructor(private scene:Scene,private frame:LocalFrame,private survey?:Manhattan) {}
+
+  private async skyline(key:string,abort:AbortSignal) {
+    if(!this.survey||(key!=='new-york'&&key!=='brooklyn'))return
+    const site=DEPARTURES.find(d=>d.id===key)
+    const [mod,packets]=await Promise.all([
+      import('./borough'),this.survey.district(key==='brooklyn'?'downtown':'midtown'),
+    ])
+    if(abort.aborted||!packets||!site||!this.mesh)return
+    const frame=new LocalFrame(site.lon,site.lat)
+    const towers=await mod.buildBorough(frame,packets,this.mesh.material.uniforms,abort)
+    if(!towers)return
+    if(abort.aborted||!this.mesh){towers.dispose();return}
+    this.mesh.add(towers.mesh)
+    this.borough=towers
+  }
 
   rebase() {
     const site=DEPARTURES.find(d=>d.id===this.key)
@@ -181,7 +219,11 @@ export class Horizon {
       this.key=key
       this.mesh=skylineMesh(key)
       if (this.mesh) {
-        this.cull=skylineView(this.mesh,key==='fuji')
+        this.cull=skylineView(this.mesh,key==='fuji',()=>this.borough)
+        if(this.survey&&(key==='new-york'||key==='brooklyn')){
+          this.building=new AbortController()
+          void this.skyline(key,this.building.signal).catch(()=>{ /* The OSM silhouette remains. */ })
+        }
         this.scene.add(this.mesh)
         this.rebase()
       }
@@ -199,6 +241,10 @@ export class Horizon {
   }
 
   dispose() {
+    this.building?.abort()
+    this.building=undefined
+    this.borough?.dispose()
+    this.borough=undefined
     if (this.mesh) {
       this.mesh.removeFromParent()
       this.mesh.dispose()

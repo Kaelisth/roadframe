@@ -199,6 +199,8 @@ export function recordId(session:Session, toGeo:(x:number,z:number)=>{lat:number
   for (const p of points) {
     const {lat,lon}=toGeo(p.x,p.z)
     for (const n of [lat*1e5,lon*1e5,p.layer]) hash=Math.imul(hash^Math.round(n),16777619)
+    // A lap recorded before the bridge was elevated has a different deck.
+    if(p.y>1)hash=Math.imul(hash^Math.round(p.y),16777619)
   }
   return (session.source==='archive'?'live':session.source)+'-'+(session.schedule?'regularity':session.trip.mode)+'-'+(hash>>>0).toString(36)
 }

@@ -31,7 +31,7 @@ export const assignments=[
   shot('new-york','Midnight ball','One Times Square','night','wide',142,94,...monuments.ball),
   shot('paris','Afterglow','Arc de Triomphe','dusk','portrait',196,27,3,2),
   shot('gate','Suspended in gold','Golden Gate south tower','dusk','wide',182,108,59,637.27),
-  shot('brooklyn','Gothic skyline','Brooklyn tower','day','portrait',111,40,167.85,176.16),
+  shot('brooklyn','Gothic skyline','Brooklyn tower','day','portrait',111,69,167.85,176.16),
   shot('eiffel','City of lights','Eiffel Tower','night','landscape',214,156),
   shot('tokyo-tower','Vermilion','Tokyo Tower','dusk','wide',193,179),
   shot('fuji','Above the lake','Mount Fuji','day','telephoto',1230,2920),

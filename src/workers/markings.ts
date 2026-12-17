@@ -6,10 +6,12 @@ export type Section = {
   a: Point; b: Point; miterA: Point; miterB: Point
   width: number; lanes: number; deck: number; layer: number; owner: number; ordinal: number; last: boolean
   distance: number; length: number; curb: boolean; rail: boolean; sidewalk: boolean
+  approach?:import('../map/eastRiver').Crossing
   country?:'alpine'|'coast'|'pass'|'desert'|'road'; winding?:boolean
   paint: boolean; cable?:boolean; span?: 'gate'|'brooklyn'|'fuji'|'eiffel'|'tokyo-tower'
 }
 export interface RoadBatch extends FacetBatch {
+  approach?:import('../map/eastRiver').Crossing
   setFinish(width: number, lanes: number, kind: number): void
 }
 export type Interval = [number, number]

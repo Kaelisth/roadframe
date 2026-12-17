@@ -36,6 +36,8 @@ export interface RoadLine {
   name?: string
   nameEn?: string
   points: Float32Array
+  /** A grade-separated approach in tile space. */
+  crossing?: import('./eastRiver').Crossing
   roadClass: RoadClass
   /** The two inner lanes carry the California Street cable. */
   cable?:boolean
@@ -87,7 +89,7 @@ export interface TileData {
   source: Source
   meshes: Partial<Record<GroupName, MeshData>>
   centerlines: RoadLine[]
-  /** PLATEAU sections present in this live child tile. */
+  /** Building survey records present in this live child tile. */
   surveyCount?: number
   /** Nonzero for live tiles with relief under a featured bridge. */
   basin?:number
@@ -109,6 +111,8 @@ export interface TileJob {
   source: Source
   /** Actual source tile, possibly a coarser parent. */
   sourceId?: TileId
+  /** Surveyed buildings for one child tile, independently replaceable. */
+  buildings?:ArrayBuffer
   bytes?: ArrayBuffer
 }
 export type TileReply = {requestId: number; data: TileData} | {requestId: number; error: string}

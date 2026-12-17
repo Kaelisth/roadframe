@@ -1,3 +1,4 @@
+import { separated } from '../map/eastRiver'
 import { reserveFrontage } from './easement'
 import { toInn } from '../map/belvedere'
 import type { Grade } from '../map/grade'
@@ -194,6 +195,7 @@ export class RoadEdges {
     const atGrade: Interval[] = []
     const covered: Interval[] = []
     for (const other of candidates) {
+      if(separated(s.approach,other.approach,(a.x+b.x)*.5,(a.z+b.z)*.5))continue
       const hit = deckOverlap(a,b,other)
       if (hit) {
         covered.push(hit)
@@ -294,6 +296,7 @@ export class RoadEdges {
 
   emit(batch: RoadBatch, furniture: FurnitureSampler) {
     for (const s of this.edges) {
+      batch.approach=s.approach
       const left = this.runs(s,-1), right = this.runs(s,1)
       paintRoad(batch,s,left.runs,right.runs,left.atGrade.concat(right.atGrade),this.span,furniture)
       for (const side of [-1,1]) {
@@ -338,6 +341,7 @@ export class RoadEdges {
         }
       }
     }
+    batch.approach=undefined
     this.edges.length = 0
     this.grid.clear()
     this.paving.clear()

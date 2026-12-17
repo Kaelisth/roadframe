@@ -1,5 +1,6 @@
 import type { RoadHit } from '../map/roadIndex'
 import type { RoadClass, RoadLine } from '../map/types'
+import { elevated, separated } from '../map/eastRiver'
 import { roadSurfaceY } from '../map/roadSurface'
 
 export interface Point { x:number; z:number }
@@ -42,6 +43,10 @@ function cut(w:Way, d:number) {
   return v
 }
 function connect(a:Way, da:number, b:Way, db:number) {
+  if(a.hit.crossing||b.hit.crossing){
+    const p=at(a.hit,da)
+    if(separated(a.hit.crossing,b.hit.crossing,p.x,p.z))return
+  }
   const u=cut(a,da), v=cut(b,db)
   if (u!==v) v.parent=u
 }
@@ -151,7 +156,7 @@ function explore(start:Vertex,heading:number) {
 
 function node(p:Point,s:number,h:RoadHit):RoutePoint {
   const { layer, roadClass:kind, name, nameEn }=h.line
-  return { x:p.x,z:p.z,s,key:h.key,layer,kind,name,nameEn,width:h.width,y:roadSurfaceY(kind,layer) }
+  return { x:p.x,z:p.z,s,key:h.key,layer,kind,name,nameEn,width:h.width,y:roadSurfaceY(kind,layer)+elevated(h.crossing,p.x,p.z) }
 }
 
 function trace(target:Target):Route|undefined {

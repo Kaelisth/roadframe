@@ -137,7 +137,9 @@ export class WorkerPool {
       if (!item) break
       slot.active = item
       try {
-        slot.worker.postMessage(item.job, item.job.bytes ? [item.job.bytes] : [])
+        const transfer=item.job.bytes?[item.job.bytes]:[]
+        if(item.job.buildings)transfer.push(item.job.buildings)
+        slot.worker.postMessage(item.job,transfer)
       } catch (error) {
         item.reject(error)
         this.finish(slot)

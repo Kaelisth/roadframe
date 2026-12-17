@@ -21,6 +21,7 @@ import { pixelRatio, ResolutionBudget, type Quality } from '../visuals/quality'
 import { PhotoLens, photoRatio } from './photo'
 import { OrbitInput } from './orbit'
 import { hillside } from './hillside'
+import { elevated, type Crossing } from '../map/eastRiver'
 import type { Grade } from '../map/grade'
 import { CameraRig, type CameraMode } from './cameraRig'
 export type { CameraMode } from './cameraRig'
@@ -364,7 +365,8 @@ export class DrivingScene {
   get keyLight(){return this.lightDirection}
   setCameraMode(mode: CameraMode) { this.cameraMode=mode;this.rig.setMode(mode) }
 
-  follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8) {
+  follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8,crossing?:Crossing) {
+    this.rig.crossing=crossing
     this.driveSpeed=speed
     this.driveDt=dt
     if (snap) {
@@ -389,6 +391,10 @@ export class DrivingScene {
     if(g) {
       this.contactNormal.set(-g.rise(car.x,car.z,1,0,3.8),1,-g.rise(car.x,car.z,0,1,3.8)).normalize()
     }else{
+      if(crossing) {
+        const h=(x:number,z:number)=>elevated(crossing,x,z)
+        this.contactNormal.set(h(car.x-1,car.z)-h(car.x+1,car.z),2,h(car.x,car.z-1)-h(car.x,car.z+1)).normalize()
+      }else this.contactNormal.set(0,1,0)
       this.ground.position.x = car.x
       this.ground.position.z = car.z
     }

@@ -64,7 +64,37 @@ const library = /* glsl */ `
 const surface = /* glsl */ `
   float pane = 0.;
   vec3 interior = vec3(0.);
-  if (vFacadeUV.y < 0. && vWallStyle.z<8192.) {
+  if (vFacadeUV.y > 2048.) {
+    // Faceted towers. Box UVs would stretch or shear the floor spacing at
+    // the tapered end of a glazed triangle. Height is in metres here.
+    float finish=floor(vFacadeUV.y-2048.+.5);
+    vec2 grid=vec2(vFacadeUV.x/1.56,vFacadeSurface.y/3.83);
+    vec2 footprint=max(fwidth(grid),.001);
+    vec2 tile=fract(grid);
+    float mask=rfBand(tile.x,.033,.967,footprint.x*.63)*rfBand(tile.y,.134,.965,footprint.y*.61);
+    float suite=rfHash(vec2(floor(grid.x*.2),floor(grid.y)));
+    float light=rfHash(floor(grid));
+    float detail=1.-smoothstep(.44,1.3,footprint.x+footprint.y);
+    float edge=pow(1.-abs(normalize(vToEye).z),3.);
+    vec3 skin=mix(vec3(.17,.26,.34),vec3(.44,.57,.63),edge);
+    skin*=.78+.18*light;
+    pane=mix(.76,mask,detail);
+    diffuseColor.rgb=mix(vec3(.20,.23,.24),skin,pane);
+    interior=mix(vec3(.27,.56,1.),vec3(1.,.76,.46),light)*smoothstep(.52,.84,suite)*(.49+.57*light);
+    if(finish==2.){
+      pane=1.;
+      interior=vec3(1.,1.86,3.19);
+      diffuseColor.rgb=vec3(.47,.69,.84);
+    } else if(finish==3.){
+      diffuseColor.rgb=vec3(.56,.63,.68);
+      pane=.68; interior=vec3(.04,.062,.091);
+    } else if(finish==4.||finish==5.){
+      float crease=rfBand(fract(grid.x*2.),.13,.39,footprint.x*1.42);
+      float raised=mix(.37,crease,detail);
+      diffuseColor.rgb=(finish==4.?vec3(.49,.29,.13):vec3(.15,.27,.36))*(.6+.78*raised);
+      pane=.64; interior=vec3(.19,.41,.62)*raised;
+    }
+  } else if (vFacadeUV.y < 0. && vWallStyle.z<8192.) {
     diffuseColor.rgb *= vec3(.60,.64,.66);
     if(vFacadeUV.y < -2048.) {
       // A row of shōji and dark timber studs registered to the same bay
@@ -134,20 +164,22 @@ const surface = /* glsl */ `
     bool paris = uCityStyle==1.;
     bool manhattan = uCityStyle==3.;
     bool tower = vWall.z>26.;
-    bool curtain = (tower && style<(manhattan ? .44 : .56) && !paris) || (tower && vWall.z>85.);
-    bool stone = paris || style>.69;
+    float era = floor(vWall.w/16384.);
+    bool tenement = era==1., deco = era==2.;
+    bool curtain = !(tenement || deco) && ((tower && style<(manhattan ? .44 : .56) && !paris) || (tower && vWall.z>85.));
+    bool stone = deco || paris || (style>.69 && !tenement);
     float storey = max(3.,min(4.25,vWall.z/max(1.,floor(vWall.z/3.53+.5))));
     float lobby = min(vWall.z,storey+.74);
     // A steep parcel has additional doors below its nominal ground
     // floor. Retain the sill rhythm all the way to the downhill end.
-    if(vWall.w>=8192.)y=mod(y,lobby);
+    if(mod(floor(vWall.w/8192.),2.)>.5)y=mod(y,lobby);
     float spacing = curtain ? 1.64 : stone ? 2.59 : 2.06;
     float bays = max(1.,floor(lengthX/spacing+.5));
     vec2 grid = vec2(facadeX*bays/lengthX, (y-lobby)/storey);
     vec2 tile = fract(grid), room = floor(grid);
     vec2 aa = clamp(.66*fwidth(grid),vec2(.0035),vec2(.38));
     float farFade = smoothstep(.12,.62,aa.x+aa.y);
-    float wallGap = curtain ? .024 : stone ? .188 : .06;
+    float wallGap = curtain ? .024 : tenement ? .204 : stone ? .188 : .06;
     float base = curtain ? .079 : paris ? .09 : stone ? .185 : .247;
     float top = curtain ? .872 : paris ? .909 : stone ? .861 : .817;
     float light = rfHash(vec2(room.x+seed,room.y));
@@ -160,6 +192,7 @@ const surface = /* glsl */ `
     float warm = rfHash(vec2(seed+123.,38.));
     vec3 brick = mix(vec3(.14,.166,.195), vec3(.50,.43,.345), warm);
     if (stone) brick = mix(vec3(.62,.54,.433),vec3(.395,.274,.21),paris ? .13 : warm);
+    if (tenement) brick = mix(vec3(.77,.56,.43),vec3(.52,.44,.43),warm);
     if (curtain) brick = mix(vec3(.036,.049,.07),vec3(.105,.15,.17),warm);
     vec3 glass = mix(vec3(.018,.052,.079),vec3(.061,.146,.185),floorTone);
     float horizon = smoothstep(-.23,.38,-eye.y + (light-.5)*.08);
@@ -208,6 +241,24 @@ const surface = /* glsl */ `
         brick *= 1.+(.95*rfBand(tile.y,.018,.065,aa.y)-.34*coping)*apron;
         float attic = smoothstep(vWall.z-storey-.4,vWall.z-storey+.3,y);
         brick = mix(brick,vec3(.135,.152,.165),attic);
+      } else if (tenement) {
+        // Running bond on the older walk-ups. Fade the mortar to a solid
+        // colour as soon as individual courses become sub-pixel.
+        vec2 bond=vec2(facadeX*4.56,y*13.08);
+        vec2 footprint=max(vec2(.002),fwidth(bond));
+        bond.x+=.5*mod(floor(bond.y),2.);
+        vec2 joint=.5-abs(fract(bond)-.5);
+        vec2 mortar=clamp(.5+(vec2(.022,.06)-joint)/footprint,0.,1.);
+        float grit=rfHash(floor(bond));
+        brick*=mix(1.,.78+.38*grit+.52*max(mortar.x,mortar.y),1.-smoothstep(.26,1.,footprint.y));
+        brick*=1.+.81*lip-.32*rfBand(tile.y,top,top+.067,aa.y);
+      } else if (deco) {
+        float wing = abs(tile.x-.5);
+        // Projecting limestone piers with bronze spandrels.
+        float trim=rfBand(wing,.335,.416,aa.x);
+        float bronze=rfBand(tile.x,wallGap,1.-wallGap,aa.x);
+        brick *= vec3(1.16,1.16,1.13)*(1.+.23*trim-.43*rfBand(wing,.297,.34,aa.x));
+        brick = mix(brick,vec3(.126,.105,.091)*(1.+.45*lip+.42*coping),bronze);
       } else if (manhattan && !curtain) {
         float pier = rfBand(fract(grid.x*.333333),.0,.069,aa.x*.35);
         brick *= vec3(.84,.77,.68)*(1.+.56*pier-.19*coping);
@@ -255,7 +306,7 @@ const surface = /* glsl */ `
       }
     } else if (lengthX > 5. && y > lobby && y < 24. && vWall.z>10.) {
       float adType = fract(((seed+37.+floor(lengthX))*251.+83.)/1024.);
-      float density = paris ? .028 : manhattan ? .59 : uCityStyle==0. ? .49 : .18;
+      float density = paris ? .028 : manhattan ? (era>0. ? .088 : .59) : uCityStyle==0. ? .49 : .18;
       float w = min(lengthX*.79,min(10.6,(vWall.z-lobby-.6)*.63));
       float h = w*1.46;
       float anchor = (lengthX-w)*mix(.12,.88,fract(((seed+13.)*251.+83.)/1024.));
@@ -286,7 +337,7 @@ export function finishFacades(shader: WebGLProgramParametersWithUniforms) {
       attribute vec4 wallProfile;
       ${varyings}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vFacadeUV = uv.y < -512. ? uv : vec2(wallProfile.x * .03125,uv.y);
+      vFacadeUV = uv.y < -512. || uv.y > 2048. ? uv : vec2(wallProfile.x * .03125,uv.y);
       vFacadeSurface = vec2(normal.y,position.y);
       vWallStyle = wallProfile.yzw * vec3(.03125,.03125,1.);
       vec3 toEye = cameraPosition - (modelMatrix*vec4(position,1.)).xyz;

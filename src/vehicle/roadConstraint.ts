@@ -1,3 +1,4 @@
+import { separated } from '../map/eastRiver'
 import type { RoadHit, RoadIndex } from '../map/roadIndex'
 import { sameNetwork, type Source } from '../map/types'
 import { roadSurfaceY } from '../map/roadSurface'
@@ -52,6 +53,7 @@ function near(px: number, pz: number, x: number, z: number, reach: number) {
  * not connect parallel carriageways. Across layers require an original way end
  * meeting an original vertex; display-tile clip cuts cannot invent an on-ramp. */
 function connected(a: RoadHit, b: RoadHit, x: number, z: number, halfCar: number, stepLength: number) {
+  if(separated(a.crossing,b.crossing,x,z))return false
   const sameLayer = a.line.layer === b.line.layer
   // Include the *corners* of the intersecting corridors as well as their
   // centre. A car hugging a kerb may be farther than either half-width away.
@@ -161,6 +163,10 @@ export class RoadConstraint {
   recenter() { this.requested = true; this.emptyRevision = -1 }
 
   shift(dx: number, dz: number) {
+    if(this.road?.crossing){
+      const axis=this.road.crossing
+      this.road.crossing={...axis,offset:axis.offset-dx*axis.east-dz*axis.south}
+    }
     if (this.departure) { this.departure.x += dx; this.departure.z += dz }
   }
 
@@ -227,7 +233,7 @@ export class RoadConstraint {
     if (prior && (this.driven || prior.source === hit.source || this.requested)) {
       let onDeck: RoadHit | undefined
       for (const h of this.index.query(m.x, m.z, 32)) {
-        if (h.line.layer !== prior.line.layer || strip(h, m.x, m.z, this.halfCar).error > 0.01) continue
+        if (h.line.layer !== prior.line.layer || separated(h.crossing,prior.crossing,m.x,m.z) || strip(h, m.x, m.z, this.halfCar).error > 0.01) continue
         if (!onDeck || h.distance < onDeck.distance) onDeck = h
       }
       if (onDeck) return onDeck

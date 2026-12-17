@@ -1,3 +1,4 @@
+import { promenade, riseAt } from '../map/eastRiver'
 import { Structure, type Point3, lerp, signs } from './structure'
 
 const oxide=0xbf4127, enamel=0xdc5030, deep=0x712924, zinc=0xadb5b9, buff=0xbca482
@@ -130,6 +131,7 @@ function flag(m:Structure,z:number) {
 }
 
 export function brooklynBridge(m:Structure) {
+  m.mirrorCutoff=4.6
   const span=243.4
   for (const d of signs) {
     const z=span*d
@@ -197,7 +199,10 @@ export function brooklynBridge(m:Structure) {
         if (Math.abs(Math.abs(z)-span)<8) continue
         const from=cable(z)
         m.box(x,from[1],z,.79,.84,.35,iron)
-        m.beam(from,[x,2.26,z],.119,.119,bronze,.19)
+        m.beam(from,[x,1.87,z],.116,.116,bronze,.19)
+        // Clevis plates capture the hanger at the two truss chords.
+        m.box(x,2.345,z,.225,1.173,.284,iron,.14)
+        m.box(x,2.764,z,.324,.232,.373,0xb79d75,.19)
         if (j%3===0) m.post(x,from[1]+.42,z,.28,.31,0xffca83,4.4)
       }
       for (const d of signs) for(let k=1;k<=13;k++) for(const f of signs) {
@@ -218,6 +223,50 @@ export function brooklynBridge(m:Structure) {
       m.post(s*1.5,3.55,z,.125,4.18,0x453439)
       m.post(s*1.5,5.75,z,.53,.76,tungsten,4.7)
       m.post(s*1.5,6.2,z,.72,.19,iron)
+    }
+  }
+  brooklynViaduct(m)
+  m.followSpan(z=>riseAt(z)-promenade)
+}
+
+/** Approaches beyond the main suspension spans. Use stone spandrels with
+ * open portals on both flanks. The transverse road beneath stays at grade. */
+function brooklynViaduct(m:Structure){
+  for(const side of signs){
+    const end=side<0?818:728
+    const n=Math.ceil((end-458)/20)
+    const step=(end-458)/n
+    const frost=0xc7bcae,face=0x947e67
+    for(let i=0;i<n;i++){
+      const z=side*(458+(i+.5)*step)
+      const off=Math.max(0,(Math.abs(z)-552)/150)
+      const w=side<0?34:34+off*1.7
+      const h=riseAt(z)
+      m.box(0,-.53,z,w,1.67,step+.025,face,.07,1)
+      for(const s of signs){
+        const x=s*(w*.5-.33)
+        m.box(x,-.143,z,.96,.98,step+.025,0x756456,.09,1)
+        m.box(x,.27,z,1.08,.22,step+.04,frost,.17)
+        m.box(x,.636,z,.29,.65,step+.025,0x978670,.106)
+        m.box(x,.996,z,.38,.13,step+.04,buff,.16)
+        if(!(i%2))roadLight(m,x,z,.4,iron)
+        if(h<2)continue
+        const p=z-side*step*.5
+        const height=Math.max(1,riseAt(p))
+        m.box(x,-height*.5-.79,p,1.43,height+1.4,2.8,face,.055,.85)
+        m.box(x,-1.73,p,1.68,1.06,3.51,frost,.18,.83)
+        if(h<5)continue
+        for(let j=0;j<12;j++){
+          const a=j*Math.PI/12,b=(j+1)*Math.PI/12
+          const arch=(t:number):Point3=>[x,-5.48+4.11*Math.sin(t),z+step*.456*Math.cos(t)]
+          m.beam(arch(a),arch(b),1.26,1.14,0xb5a28c,.14)
+          const k=(j+.5)*Math.PI/12
+          const x0=arch(k)
+          const depth=Math.max(.28,-1.14-x0[1])
+          m.box(x-s*.16,-1.15-depth*.5,x0[2],.93,depth,
+            step*.456*(Math.cos(a)-Math.cos(b))+.22,face,.057,.85)
+        }
+      }
     }
   }
 }

@@ -1,3 +1,4 @@
+import { elevated, type Crossing } from '../map/eastRiver'
 import { PerspectiveCamera, Vector3 } from 'three'
 
 export type CameraMode = 'chase' | 'cockpit' | 'tiltshift'
@@ -74,6 +75,7 @@ export class CameraRig {
   }
 
   grade?:import('../map/grade').Grade
+  crossing?:Crossing
   follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8) {
     const reset = snap || !this.initialized
     // Damp the angular bearing, not the absolute world position. Even when a
@@ -161,6 +163,15 @@ export class CameraRig {
       }else{
         this.eye.y+=this.grade.elevation(this.eye.x,this.eye.z)-surface
         this.target.y+=this.grade.elevation(this.target.x,this.target.z)-surface
+      }
+    }
+    if(this.crossing&&this.mode!=='tiltshift'){
+      const axis=this.crossing,datum=elevated(axis,car.x,car.z)
+      if(this.mode==='cockpit'){
+        this.target.y+=20*(elevated(axis,car.x+s*3,car.z-c*3)-elevated(axis,car.x-s*3,car.z+c*3))/6
+      }else{
+        this.eye.y+=elevated(axis,this.eye.x,this.eye.z)-datum
+        this.target.y+=elevated(axis,this.target.x,this.target.z)-datum
       }
     }
     const fov = reset ? targetFov : this.camera.fov + (targetFov - this.camera.fov) * (1 - Math.exp(-3.2 * dt))

@@ -7,6 +7,7 @@ import type { Crossings } from '../map/crossings'
 import type { RoadHit, RoadIndex } from '../map/roadIndex'
 import type { DriveSide } from '../core/cities'
 import type { Grade } from '../map/grade'
+import { elevated, separated } from '../map/eastRiver'
 import { setIncline } from './attitude'
 import { roadSurfaceY } from '../map/roadSurface'
 
@@ -188,6 +189,7 @@ export class Traffic {
     for (const h of this.index.query(x, z, JOIN)) {
       if (h.key === from.key || h.width < 2.1 || (this.highway && h.line.roadClass!=='primary')) continue
       const atA = h.t * h.length < JOIN, atB = (1 - h.t) * h.length < JOIN
+      if(separated(from.crossing,h.crossing,x,z))continue
       const changesLayer = from.line.layer !== h.line.layer
       // An endpoint-to-interior planar crossing cannot connect bridge decks.
       if (changesLayer && !(vertex && (atA && h.startVertex && (realEnd || h.startNode) ||
@@ -349,7 +351,7 @@ export class Traffic {
     let row = 0
     for (const [i, driver] of this.drivers.entries()) {
       if (!driver.presence || driver.covered) continue
-      const level=driver.y+(this.grade?.elevation(driver.x,driver.z)??0)
+      const level=driver.y+(this.grade?.elevation(driver.x,driver.z)??0)+elevated(driver.route?.hit.crossing,driver.x,driver.z)
       if (camera) {
         this.bound.center.set(driver.x,level+.8,driver.z)
         if (!this.view.intersectsSphere(this.bound)) continue
@@ -365,7 +367,7 @@ export class Traffic {
         if ((dx-t*ex)**2+(dz-t*ez)**2 < 2.75**2) continue
       }
       this.pose.position.set(driver.x, level, driver.z)
-      setIncline(this.pose.rotation,this.grade,driver.x,driver.z,driver.yaw)
+      setIncline(this.pose.rotation,this.grade,driver.x,driver.z,driver.yaw,driver.route?.hit.crossing)
       const model=fleetModel[i]
       this.motion.setXYZ(row,model,driver.spin,driver.steer)
       this.pose.scale.set(scale,scale,scale*(model===2?.904:model===1 || model===4?1.043:1))

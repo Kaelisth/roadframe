@@ -91,6 +91,43 @@ export class Structure {
       this.ox+a[0]+dx*.5,a[1]+dy*.5,this.oz+a[2]+dz*.5,1)
     set.add(color,glow,0)
   }
+  /** Grade a completed span before uploading either instance buffer. Split
+   * long horizontal deck runs into short chords. Every angled cable keeps
+   * its two attachment heights so the stays meet the sloping rail. */
+  followSpan(profile:(z:number)=>number){
+    for(const set of [this.prism,this.pipe]){
+      const matrix=set.matrix
+      const length=matrix.length
+      for(let i=0;i<length;i+=16){
+        const z=matrix[i+14],d=matrix[i+10]
+        if(Math.abs(d)>60&&Math.abs(matrix[i+8])<.001){
+          const n=Math.ceil(Math.abs(d)/9)
+          const at=i/16,part=matrix.slice(i,i+16)
+          part[10]=d/n
+          for(let j=0;j<n;j++){
+            const left=z+d*(j/n-.5),right=left+part[10]
+            part[14]=(left+right)*.5
+            part[13]=matrix[i+13]+(profile(left)+profile(right))*.5
+            part[9]=profile(right)-profile(left)
+            if(j+1===n){
+              for(let k=0;k<16;k++)matrix[i+k]=part[k]
+            }else{
+              matrix.push(...part)
+              set.color.push(...set.color.slice(at*3,at*3+3))
+              set.finish.push(set.finish[2*at],set.finish[2*at+1])
+            }
+          }
+          continue
+        }
+        const dz=Math.abs(matrix[i+6])>Math.abs(d)?matrix[i+6]:d
+        matrix[i+13]+=(profile(z+dz*.5)+profile(z-dz*.5))*.5
+        for(let j=0;j<12;j+=4){
+          const half=matrix[i+j+2]*.5
+          matrix[i+j+1]+=profile(z+half)-profile(z-half)
+        }
+      }
+    }
+  }
   join(group:Group,canyon=false,decorate?:(shader:import('three').WebGLProgramParametersWithUniforms)=>void) {
     const night={value:1}
     const material=new MeshStandardMaterial({roughness:.52,metalness:.19})

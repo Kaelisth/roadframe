@@ -8,6 +8,7 @@ import { settlement } from './chalets'
 import { lodge } from './lodge'
 import { mansard } from './mansard'
 import { spanInTile } from '../map/sights'
+import { crossingIn, elevated, sampleApproaches, type Crossing } from '../map/eastRiver'
 import { Basin, dropAt } from './basin'
 import { stationShell } from './transit'
 import type { Portal } from '../map/types'
@@ -39,6 +40,7 @@ export interface RoadOptions {
   plaza?: boolean
   cobbles?: boolean
   cable?:boolean
+  approach?:Crossing
 }
 
 const srgb = Array.from({ length: 256 }, (_, value) => {
@@ -61,6 +63,7 @@ interface UvFrame {
 }
 
 class Batch {
+  approach?:Crossing
   readonly positions: number[] = []
   readonly colors: number[] = []
   readonly normals: number[] = []
@@ -91,6 +94,16 @@ class Batch {
 
   vertex(p: Point, y: number, tint: number, ao = 1, nx = 0, ny = 1, nz = 0, u = 0, v = 0): number {
     const index = this.positions.length / 3
+    if(this.approach){
+      const t=this.approach
+      y+=elevated(t,p.x,p.z)
+      if(ny){
+        nx-=ny*(elevated(t,p.x+.5,p.z)-elevated(t,p.x-.5,p.z))
+        nz-=ny*(elevated(t,p.x,p.z+.5)-elevated(t,p.x,p.z-.5))
+        const length=Math.hypot(nx,ny,nz)||1
+        nx/=length;ny/=length;nz/=length
+      }
+    }
     this.positions.push(p.x, y+this.datum, p.z)
     this.colors.push(ao * srgb[(tint >> 16) & 255], ao * srgb[(tint >> 8) & 255], ao * srgb[tint & 255])
     this.normals.push(nx, ny, nz)
@@ -144,14 +157,14 @@ class Batch {
     return index
   }
 
-  wall(start: number, a: number, b: number, length: number, height: number, phase: number, slate:boolean,plinth=false) {
+  wall(start: number, a: number, b: number, length: number, height: number, phase: number, slate:boolean,plinth=false,era=0) {
     if (!plinth && b-a >= 2.9 && this.positions[3*start+1]-this.datum < 17) {
       this.near.push(start)
       this.footings.push(this.datum)
     }
     // Preserve the low twelve bits for the façade seed. The next bit flags
     // eligible roof fronts without a second copy of the roof polygons.
-    this.wallSpans.push(start,a,b,length,height,Math.round(phase/2.8)%4096+(slate?4096:0)+(plinth?8192:0))
+    this.wallSpans.push(start,a,b,length,height,Math.round(phase/2.8)%4096+(slate?4096:0)+(plinth?8192:0)+era*16384)
   }
 
   private facadeData() {
@@ -212,6 +225,7 @@ export class TileBuilder {
   private grade?:Grade
   private rural?:import('../map/terrainDecode').WildId
   private crossing?:ReturnType<typeof spanInTile>
+  private overpass?:ReturnType<typeof crossingIn>
   private readonly verandas:number[]=[]
   private waySequence = 0
 
@@ -236,6 +250,7 @@ export class TileBuilder {
   setBasin(id:TileId) {
     if(this.rural==='furka'&&this.grade)this.surveyed=settlement(this.batches.buildings,this.grade,this.span)
     this.crossing=spanInTile(id,this.span)
+    this.overpass=crossingIn(id,this.span)
     const drop=dropAt(id,this.span)
     if (drop && !this.planOnly && this.grade?.relief?.id!=='fuji') this.basin=new Basin(this.span,drop)
   }
@@ -269,6 +284,23 @@ export class TileBuilder {
       this.edges.footprint(rings)
     }
   }
+
+  /** Register measured base rings once. Extra storeys, recessed wings
+   * and roof sheds must not reserve ground or duplicate shop fronts. */
+  measuredLot(plots:Point[][][],height:number,tint:number,phase:number){
+    if(plots.some(r=>this.landmarks.some(site=>overlapsLandmark(site,r))))return
+    const shade=Math.max(.75,Math.min(3.4,height*.10))
+    for(const rings of plots){
+      this.trace(rings,Math.min(32767,Math.round(height)))
+      this.furniture.footprint(rings)
+      this.edges.footprint(rings)
+      this.furniture.frontage(rings[0],0,height,phase)
+      this.walls(rings,0,0,height,0,tint,phase,shade,false,true)
+    }
+    return this.batches.buildings
+  }
+
+  beacon(p:Point,y:number){this.furniture.beacon(p,y)}
 
   building(input: Point[][], height: number, base = 0, tint = 0xe1e2df, facadePhase = ((tint ^ Math.round(height * 10)) & 1023) * 2.8,
     surveyedHeight?: number, slate?:Point[][][], bespoke=false) {
@@ -346,7 +378,7 @@ export class TileBuilder {
   }
 
   private walls(rings: Point[][], bottom: number, top: number, height: number, base: number,
-    tint: number, facadePhase: number, shadowLength: number, slate=false) {
+    tint: number, facadePhase: number, shadowLength: number, slate=false,shadowOnly=false) {
     const batch = this.batches.buildings
     const ao = (y: number) => .64 + .31 * (y-base) / (height-base)
     rings.forEach((ring, ringIndex) => {
@@ -372,6 +404,7 @@ export class TileBuilder {
               -0.022, GROUND_COLOR, this.span, shade)
           }
         }
+        if(shadowOnly)continue
         const edge = clipLine(first, last, this.span)
         if (!edge) continue
         const [a, b] = edge
@@ -443,6 +476,12 @@ export class TileBuilder {
       if (crossing==='fuji') options={...options,lanes:2}
       if (crossing==='brooklyn') options={...options,width:12.94,lanes:3}
     }
+    if(this.overpass&&options.bridge&&(options.class==='trunk'||options.name==='Brooklyn Bridge')&&
+        (options.layer??0)>0&&this.overpass.follows(input)){
+      const approach=this.overpass.axis
+      options={...options,approach,width:12.94,lanes:3}
+      input=sampleApproaches(input,approach)
+    }
     if(this.cable && options.class==='tertiary' && !options.layer && !options.tunnel && !options.bridge &&
         input.length>1 && this.cable.serves(input[0],input[input.length-1])){
       options={...options,width:13.8,lanes:4,cable:true}
@@ -499,10 +538,11 @@ export class TileBuilder {
     for (let i = 0; i < segments.length; i++) {
       const a = pairs[i], b = pairs[i + 1]
       const batch = this.batches.roads
+      batch.approach=options.approach
       // Use triangles before clipping. Very sharp bends can produce a concave quad.
       const seg = segments[i]
       this.edges.add({
-        a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
+        approach:options.approach, a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
         width: options.width, lanes, cable:options.cable, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
         country:lot||town?undefined:alpine?'alpine':desert?'desert':coast?'coast':pass?'pass':this.rural?'road':undefined,
         winding: !!pass && !!options.oneWay && Math.max(Math.hypot(miters[i].x,miters[i].z), Math.hypot(miters[i+1].x,miters[i+1].z))>1.013,
@@ -514,12 +554,13 @@ export class TileBuilder {
       batch.roadTriangle(b[1], b[0], a[1], 0, options.width, length + seg.len, length, y, tint, this.span)
       if (!options.tunnel) {
         this.furniture.roadway(points[i], points[i + 1], half)
-        if (!crossing && town && rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
+        if (!crossing && !options.approach && town && rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
           y, seed, !options.bridge && !(options.layer ?? 0),
           !options.bridge && !(options.layer ?? 0) && options.class !== 'motorway' && options.class !== 'trunk', !!options.plaza)
       }
       length += seg.len
     }
+    this.batches.roads.approach=undefined
     this.recordLine(points, options)
   }
 
@@ -534,6 +575,7 @@ export class TileBuilder {
         oneWay: opts.oneWay ?? 0, access: opts.access ?? 'unspecified',
         startNode, endNode,
         ...(opts.cable && {cable:true}),
+        ...(opts.approach && {crossing:opts.approach}),
         ...(opts.name && { name: opts.name, nameEn: opts.nameEn }),
         brunnel: opts.bridge ? 'bridge' : opts.tunnel ? 'tunnel' : '',
       })

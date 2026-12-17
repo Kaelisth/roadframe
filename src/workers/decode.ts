@@ -10,6 +10,7 @@ import type { Portal } from '../map/types'
 import { label, readPlaces, StreetNames } from './locality'
 import { Etoile } from './etoile'
 import { Scramble } from './scramble'
+import { manhattanSurvey } from './manhattan'
 import { shibuyaSurvey } from './shibuya'
 import { TileBuilder, type RoadOptions } from './geometry'
 
@@ -73,7 +74,8 @@ export function buildLive(job: TileJob, compact = false): TileData {
   const places = poi && readPlaces(poi, local(poi.extent), job.size)
   const entrances = places?.filter(p=>p.kind === 'metro') ?? []
   const portals: Portal[] = []
-  const survey = tile.layers.building && (etoile?.survey(job.id,builder) ?? shibuyaSurvey(job.id,job.size,builder))
+  const survey = job.buildings && !job.planOnly ? manhattanSurvey(job.buildings,builder) :
+    tile.layers.building && (etoile?.survey(job.id,builder) ?? shibuyaSurvey(job.id,job.size,builder))
   const plaza = survey && tile.layers.transportation && Scramble.forTile(job.id, job.size)
   const structure=builder.streetsFirst?['transportation','building']:['building','transportation']
   for (const name of [...structure,'landcover','park','water']) {

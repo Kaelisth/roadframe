@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { Manhattan } from './manhattan'
 import { DistrictArchive, preferArchive, readPacked } from './archive'
 import { Grade, reliefAt, installRelief } from './grade'
 import { decodeRelief, type WildId } from './terrainDecode'
@@ -201,6 +202,7 @@ export class TileStream {
   private readonly depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
   private district='custom'
   private readonly archive=new DistrictArchive()
+  readonly manhattan=new Manhattan()
   private readonly native = new NativeTiles()
   private readonly materials?: TileMaterials
   readonly crossings:Crossings
@@ -336,10 +338,12 @@ export class TileStream {
     const fallback=()=>this.pool.run(job,controller.signal,priority)
     const load=async()=>{
       cell.archiveRevision=this.revision
-      const data=await this.archive.get(this.district,cell.id)
+      const [data,buildings]=await Promise.all([
+        this.archive.get(this.district,cell.id),this.planOnly?undefined:this.manhattan.get(cell.id),
+      ])
       if (data && !controller.signal.aborted) {
         try {
-          return await this.pool.run({...job,...data,source:'archive'},controller.signal,priority)
+          return await this.pool.run({...job,...data,buildings,source:'archive'},controller.signal,priority)
         } catch { /* Unsupported or damaged snapshots still have a deterministic grid. */ }
       }
       return fallback()
@@ -358,8 +362,12 @@ export class TileStream {
     const controller = new AbortController()
     cell.live = controller
     const sourceId = parentTile(cell.id, source.nativeZoom)
-    void this.native.read(tileUrl(source, sourceId), controller.signal).then(bytes => {
-      const job = { id: cell.id, planOnly: this.planOnly, size: this.frame.tileGroundSize(cell.id), source: 'live' as const, sourceId, bytes }
+    void Promise.all([
+      this.native.read(tileUrl(source, sourceId),controller.signal),
+      this.planOnly?undefined:this.manhattan.get(cell.id),
+    ]).then(([bytes,buildings]) => {
+      if(controller.signal.aborted)throw controller.signal.reason
+      const job = { id: cell.id, planOnly: this.planOnly, size: this.frame.tileGroundSize(cell.id), source: 'live' as const, sourceId, bytes, buildings }
       // Once bytes are available, decode the actual home square before
       // building additional placeholder blocks. Keep speculative work last.
       return this.pool.run(job, controller.signal, priority - .25)
@@ -394,6 +402,7 @@ export class TileStream {
     this.source = undefined
     this.native.clear()
     this.archive.clear()
+    this.manhattan.clear()
     this.metadataRetryAt = this.checkAt = 0
     this.liveRetryAt = 0
     for (const cell of this.cells.values()) {

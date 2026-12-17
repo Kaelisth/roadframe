@@ -1,6 +1,7 @@
 import {
   CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3,
 } from 'three'
+import { elevated, type Crossing } from '../map/eastRiver'
 import type { Grade } from '../map/grade'
 import { setIncline } from './attitude'
 import type { Decoration } from './options'
@@ -154,10 +155,11 @@ export class TestCar {
   }
 
   private ground=0
-  update(dt: number, roads?: Pick<RoadConstraint, 'step'>, grade?: Grade) {
+  private platform=0
+  update(dt: number, roads?: Pick<RoadConstraint, 'step'> & Partial<Pick<RoadConstraint,'road'>>, grade?: Grade) {
     // Suspension is integrated in road coordinates. At 120 km/h the lift
     // of a steep street can exceed 30 cm within a single displayed frame.
-    this.position.y-=this.ground
+    this.position.y-=this.ground+this.platform
     const {profile}=this
     const elapsed = Math.max(0, Math.min(dt, 0.05))
     const steps = Math.max(1, Math.ceil(elapsed * 120))
@@ -248,17 +250,22 @@ export class TestCar {
     this.coupe.animateWheels(this.steering, this.wheelAngle)
     this.coupe.setBraking(this.braking)
     this.ground=grade?.elevation(this.position.x,this.position.z)??0
-    this.position.y+=this.ground
-    setIncline(this.mesh.rotation,grade,this.position.x,this.position.z,-this.heading)
+    const axis=roads?.road?.crossing
+    this.platform=elevated(axis,this.position.x,this.position.z)
+    this.position.y+=this.ground+this.platform
+    setIncline(this.mesh.rotation,grade,this.position.x,this.position.z,-this.heading,axis)
   }
 
-  get deck(){return this.position.y-this.ground}
-  restart(position:{x:number;z:number;heading:number},deck:number,grade?:Grade) {
+  // Preserve the small layer clearance independently of terrain and bridges.
+  get deck(){return this.position.y-this.ground-this.platform}
+  get roadHeight(){return this.position.y-this.ground}
+  restart(position:{x:number;z:number;heading:number},deck:number,grade?:Grade,axis?:Crossing) {
     this.reset(position.heading)
     const {x,z}=position
     this.ground=grade?.elevation(x,z)??0
-    this.position.set(x,this.ground+deck,z)
-    setIncline(this.mesh.rotation,grade,x,z,-this.heading)
+    this.platform=elevated(axis,x,z)
+    this.position.set(x,this.ground+deck+this.platform,z)
+    setIncline(this.mesh.rotation,grade,x,z,-this.heading,axis)
   }
   reset(heading=-Math.PI/2) {
     this.clearInput()
@@ -267,6 +274,7 @@ export class TestCar {
     this.gearbox.reset()
     this.steerInput = this.rollRate = this.pitchRate = this.wheelAngle = 0
     this.coupe.animateWheels(0,0)
+    this.platform=0
     this.position.set(0, roadSurfaceY('minor', 0), 0)
     this.wheels.position.y = 0
     this.shadow.position.y = SHADOW_LIFT
