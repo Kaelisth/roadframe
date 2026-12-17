@@ -1,0 +1,149 @@
+.rf-run-key {
+  position:absolute; left:var(--rf-left); top:calc(var(--rf-above) + var(--rf-control) + 14px);
+  max-width:min(290px,75vw); min-height:43px; gap:10px; padding:7px 13px 7px 8px;
+  isolation:isolate; overflow:hidden; text-align:left; background:#0c1729cf;
+  border:1px solid #daeaff3d; border-radius:22px; backdrop-filter:blur(14px);
+  box-shadow:0 5px 21px #070f2220, inset 0 1px #ecf6ff14;
+}
+.rf-run-key:hover { background:#0c2034ee; border-color:#c6f4fc7a }
+.rf-run-key.is-guiding { border-radius:14px; min-height:55px; max-width:min(345px,84vw); padding:10px 14px 11px 10px }
+.rf-run-key .rf-run-turn {
+  display:grid; place-items:center; flex-shrink:0; width:28px; height:28px; color:#73efd7;
+  border-radius:15px; background:linear-gradient(150deg,#56ebc92c,#54cbd21c);
+}
+.rf-run-key.is-guiding .rf-run-turn { width:33px; height:33px; border-radius:9px }
+.rf-run-copy { display:grid; min-width:0; line-height:1.25; gap:1px }
+.rf-run-copy b { font-size:13px; font-weight:660; letter-spacing:-.01em }
+.rf-run-copy span { color:#becfdf; font-weight:500; font-size:11.5px }
+.rf-run-copy > * { text-overflow:ellipsis; overflow:hidden; max-width:175px }
+.rf-run-key kbd { margin-left:4px; border:1px solid #ffffff44; border-radius:4px; padding:2px 4px; font:600 11px Inter; color:#d4e2f8 }
+.rf-run-key .rf-run-time {
+  margin-left:4px; color:#82ffe6; font:italic 800 19px Barlow,sans-serif;
+  letter-spacing:-.02em; font-variant-numeric:tabular-nums
+}
+.rf-run-fill { position:absolute; bottom:0; left:0; width:100%; height:3px; transform-origin:left center; background:#5df5d6 }
+.rf-telemetry .rf-run-key, .rf-configuring .rf-run-key { display:none }
+.rf-runs {
+  width:min(802px,calc(100vw - var(--rf-left) - var(--rf-right)));
+  height:min(510px,calc(100dvh - var(--rf-above) - var(--rf-below) - 16px));
+  max-height:none; max-width:none; overflow:hidden; padding:0; pointer-events:auto;
+  color:#eef5ff; background:linear-gradient(135deg,#15263a,#101c2b 51%); border-radius:22px;
+  border:1px solid #c7dbf842; box-shadow:0 22px 94px #0008; --rf-gutter:22px;
+}
+.rf-runs::backdrop { background:#030a1691; backdrop-filter:blur(6px) }
+.rf-runs[open] { display:flex; flex-direction:column }
+.rf-runs .rf-panel-title > svg { color:#5ff2cc }
+.rf-run-body { display:grid; grid-template-columns:42% 1fr; flex:1; min-height:0 }
+.rf-run-select { display:flex; flex-direction:column; min-height:0; padding:13px 10px 8px }
+.rf-run-select nav { display:flex; padding:3px; background:#08121dc0; border-radius:11px }
+.rf-run-select nav button { font-size:12px; font-weight:640; height:38px; border-radius:8px; flex:1; color:#c1d2e7; gap:5px }
+.rf-run-select nav button[aria-pressed=true] { color:#fff; background:#314459; box-shadow:inset 0 1px #ffffff2a,0 1px 5px #02060f22 }
+.rf-run-select nav button[aria-pressed=true] svg { color:#75f6da }
+.rf-itinerary { display:flex; flex-direction:column; flex:1; min-height:0 }
+.rf-itinerary p {
+  margin:15px 10px 11px; color:#c3d4e9; font-size:12.5px; line-height:1.52; text-wrap:pretty;
+}
+.rf-run-list { overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; touch-action:pan-y }
+.rf-run-list > * {
+  display:flex; width:100%; padding:11px 10px; gap:10px; border-radius:10px; align-items:center; border:1px solid transparent;
+}
+.rf-run-list > * + * { margin-top:1px }
+.rf-run-list :is(button:hover,button[aria-pressed=true]) { background:#7bdcca12 }
+.rf-run-list button[aria-pressed=true] { border-color:#64ddc348 }
+.rf-run-list span {
+  display:grid; place-items:center; border-radius:50%; width:23px; height:23px; background:#70f1d41c;
+  color:#81f2d5; font-size:12px; font-weight:660; flex-shrink:0;
+}
+.rf-run-list strong { flex:1; text-align:left; font-weight:580; white-space:nowrap; overflow:hidden; font-size:13px; text-overflow:ellipsis }
+.rf-run-list small { font-size:12px; color:#afc5de; font-variant-numeric:tabular-nums }
+.rf-course { position:relative; min-height:0; isolation:isolate; background-color:#0c1927 }
+.rf-course canvas { position:absolute; inset:0; width:100%; height:100% }
+.rf-course::before { content:''; position:absolute; inset:0; z-index:1; box-shadow:inset 12px 0 20px #0510212e }
+.rf-run-total,.rf-run-info {
+  position:absolute; z-index:2; font-size:12px; line-height:1.4; font-weight:610; color:#f2f6fb;
+  background:#0c1829eb; padding:6px 12px; border-radius:10px; border:1px solid var(--rf-rule);
+  overflow:hidden; white-space:pre; max-width:calc(100% - 22px); text-overflow:ellipsis;
+}
+.rf-run-total { top:12px; left:12px }
+.rf-run-info { bottom:12px; right:12px; color:#99ffe4 }
+.rf-runs footer { display:flex; align-items:center; justify-content:space-between; padding:14px 18px; flex-shrink:0; gap:16px; border-top:1px solid var(--rf-rule) }
+.rf-runs footer button { height:42px; font-size:13px; font-weight:640; padding:0 14px; border-radius:11px }
+.rf-runs footer [data-action=other-trip] { color:#d7e6f7; border:1px solid #ffffff28 }
+.rf-runs footer .rf-go { min-width:150px }
+.rf-runs footer button:not(:disabled):hover { filter:brightness(1.15); border-color:#ffffff55 }
+@media (max-width:760px) {
+  .rf-run-body { grid-template-columns:50% 1fr }
+  .rf-run-select nav svg { display:none }
+  .rf-run-info { font-size:11px }
+}
+@media (max-width:595px) and (min-height:481px) {
+  .rf-runs { height:min(737px,100dvh - var(--rf-above) - var(--rf-below) - 14px); --rf-gutter:16px }
+  .rf-run-body { display:flex; flex-direction:column-reverse }
+  .rf-course { flex:0 1 42%; min-height:118px }
+  .rf-run-select { flex:1; padding:10px 11px 6px }
+  .rf-itinerary p { margin:10px 7px; font-size:12px }
+  .rf-run-list > * { padding:7px 8px }
+  .rf-run-info,.rf-run-total { padding:3px 9px; border-radius:8px; font-size:11px }
+  .rf-run-select nav svg { display:block }
+}
+@media (pointer:coarse), (max-width:595px), (max-height:520px) {
+  .rf-run-key { gap:7px; padding:6px 11px 6px 6px; min-height:40px; top:calc(var(--rf-above) + var(--rf-control) + 9px) }
+  .rf-run-copy b { font-size:12px }
+  .rf-run-copy span { font-size:10.5px }
+  .rf-run-key:not(.is-guiding) .rf-run-copy span,.rf-run-key kbd { display:none }
+  .rf-run-key.is-guiding { min-height:45px; padding:6px 10px 7px 7px }
+  .rf-run-key .rf-run-time { font-size:16px }
+  .rf-runs .rf-panel-title { padding-block:6px }
+  .rf-runs footer { padding:8px 10px; gap:6px }
+  .rf-runs footer button { height:38px; padding:0 10px; font-size:12px }
+  .rf-runs footer .rf-go { min-width:110px }
+}
+@media (max-height:480px) {
+  .rf-runs { border-radius:14px; --rf-gutter:14px }
+  .rf-run-body { grid-template-columns:minmax(240px,42%) 1fr }
+  .rf-run-select { padding:6px }
+  .rf-itinerary p { margin:6px 8px; font-size:11.5px; line-height:1.3 }
+  .rf-run-list > * { padding:5px 7px }
+  .rf-run-select nav button { height:31px }
+  .rf-run-key { min-height:34px; padding-block:3px }
+  .rf-run-key .rf-run-turn { width:24px; height:24px }
+  .rf-run-key.is-guiding { padding-block:4px; min-height:39px }
+}
+@media (max-height:480px) and (max-width:485px) {
+  .rf-run-body { display:block; overflow:auto }
+  .rf-run-select { height:100% }
+  .rf-course { height:155px }
+}
+
+/* On touch screens the radar and instruments live at the top, leaving
+ * a calculable central slot. Preserve a direct tap target down to 320px. */
+@media (pointer:coarse), (any-pointer:coarse) {
+  .rf-run-key {
+    --map-d:clamp(94px,min(16.5vw,23vh),152px);
+    --tach-d:clamp(121px,min(21vw,30vh),194px);
+    --lane-gap:calc(100vw - var(--rf-left) - var(--rf-right) - var(--map-d) - var(--tach-d) - 10px);
+    left:calc(var(--rf-left) + var(--map-d) + var(--lane-gap)/2 + 5px);
+    transform:translateX(-50%); max-width:var(--lane-gap);
+    top:calc(var(--rf-above) + var(--rf-control) + 15px);
+  }
+  .rf-run-key.is-guiding { max-width:var(--lane-gap) }
+}
+@media (any-pointer:coarse) and (max-height:520px) {
+  .rf-run-key { --map-d:clamp(70px,22vh,110px);--tach-d:clamp(100px,28vh,145px);top:calc(var(--rf-above) + var(--rf-control) + 8px) }
+}
+@media (any-pointer:coarse) and (max-width:513px) {
+  .rf-run-key.is-guiding {
+    display:grid; grid-template-columns:24px 1fr; width:min(176px,var(--lane-gap)); gap:5px 6px;
+    padding:7px 7px 8px; align-items:center;
+  }
+  .rf-run-key.is-guiding .rf-run-turn { width:24px; height:29px; grid-column:1; grid-row:1 }
+  .rf-run-key.is-guiding .rf-run-copy { gap:3px }
+  .rf-run-key.is-guiding .rf-run-time { grid-column:1/-1; text-align:center; font-size:17px; margin:0 }
+}
+@media (any-pointer:coarse) and (max-width:362px) {
+  .rf-run-key:not(.is-guiding) { padding:5px; width:42px }
+  .rf-run-key:not(.is-guiding) .rf-run-copy { display:none }
+  .rf-run-key.is-guiding { grid-template-columns:1fr; padding-inline:5px; gap:2px; text-align:center }
+  .rf-run-key.is-guiding .rf-run-turn { justify-self:center; height:22px }
+  .rf-run-key.is-guiding .rf-run-copy b { font-size:11px }
+}

@@ -1,4 +1,10 @@
 const paths = {
+  flag: '<path d="M4 21V4c5.4-4 10.7 4 16 0v11c-5.3 4-10.6-4-16 0"/><path fill="currentColor" stroke="none" d="M4 4q4-2 8 0v5q4 2 8 0v6q-4 2-8 0V9q-4-2-8 0Z"/>',
+  package: '<path d="m3 6.8 9-4.6 9 4.6v10.4l-9 4.6-9-4.6zM3 7l9 5 9-5m-9 5v9.5M7.5 4.5l9 5v4"/>',
+  straight: '<path d="M12 21V3m-7 7 7-7 7 7"/>',
+  turnRight: '<path d="M5 21v-7q0-6 6-6h9m-6-6 6 6-6 6"/>',
+  turnLeft: '<path d="M19 21v-7q0-6-6-6H4m6-6-6 6 6 6"/>',
+  uturn: '<path d="M19 21V9a7 7 0 0 0-14 0v9M1 14l4 4 4-4"/>',
   camera: '<path d="M3 9a2 2 0 0 1 2-2h2.3l1.6-2.5h6.2L16.8 7H19a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><circle cx="12" cy="13" r="3.7"/>',
   car: '<path d="M3 11 5.9 5H18l3 6v7H3zm0 0h18M6 14.5h2m8 0h2M5 18v2m14-2v2"/>',
   pedal: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 6v12m4-12v12"/>',

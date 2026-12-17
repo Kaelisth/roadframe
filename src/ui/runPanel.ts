@@ -1,0 +1,267 @@
+import type { Activity, Board, Trip } from '../game/itinerary'
+import { arrival, gates } from '../game/itinerary'
+import type { Point } from '../game/roadGraph'
+import type { CityRuns } from '../game/runs'
+import type { Guide, Session } from '../game/session'
+import { bindDrivingDialog } from './drivingDialog'
+import { distanceLabel } from './atlas'
+import type { AtlasPaint } from './atlasPaint'
+import { drawRoute } from './routePaint'
+import { icon } from './icons'
+import './runPanel.css'
+
+const names={sprint:'Time trial',delivery:'Delivery',explore:'Explore'}
+const symbols={sprint:'flag',delivery:'package',explore:'compass'} as const
+const actionIcon={left:'turnLeft',right:'turnRight',straight:'straight',return:'uturn',arrive:'flag',stop:'brake'} as const
+const instruction={left:'Turn left',right:'Turn right',straight:'Continue',return:'Turn around',arrive:'Checkpoint',stop:'Stop here'}
+const activityHint={
+  sprint:'Pass every gate in order. The timer starts when you move.',
+  delivery:'Stop for one second at each marker. Smooth driving protects your cargo.',
+  explore:'Follow the route to a nearby place. Set a pin on the city map to choose your own.',
+}
+export const runsMarkup=`
+  <button type="button" data-action="drives" class="rf-run-key" aria-label="City drives (J)" title="City drives (J)" aria-keyshortcuts="J" aria-haspopup="dialog">
+    <span class="rf-run-turn">${icon('flag',18)}</span>
+    <span class="rf-run-copy"><b>City drives</b><span hidden></span></span>
+    <kbd>J</kbd><span class="rf-run-time" hidden></span>
+    <span class="rf-run-fill" hidden></span>
+  </button>
+  <dialog class="rf-runs" aria-labelledby="rf-runs-title">
+    <header class="rf-panel-title">${icon('flag',19)}<h2 id="rf-runs-title">City drives</h2>
+      <button aria-label="Close" data-action="close-drives">${icon('close',17)}</button>
+    </header>
+    <div class="rf-run-body">
+      <div class="rf-run-select">
+        <nav aria-label="City drives">${(Object.keys(names) as Activity[]).map(k=>
+          `<button data-trip="${k}" type="button" aria-pressed="false">${icon(symbols[k],16)}<span>${names[k]}</span></button>`).join('')}</nav>
+        <div class="rf-itinerary">
+          <p role="status"></p>
+          <div class="rf-run-list"></div>
+        </div>
+      </div>
+      <div class="rf-course">
+        <canvas aria-label="Route preview"></canvas>
+        <span class="rf-run-total"></span>
+        <div class="rf-run-info"></div>
+      </div>
+    </div>
+    <footer>
+      <button type="button" data-action="other-trip">${icon('sync',16)}<span>Change route</span></button>
+      <button type="button" data-action="start-trip" class="rf-go"><span>Start drive</span>${icon('forward',17)}</button>
+    </footer>
+  </dialog>`
+
+export function clockFace(seconds:number) {
+  const cs=Math.max(0,Math.round(seconds*100))
+  return `${Math.floor(cs/6000)}:${String(Math.floor(cs/100)%60).padStart(2,'0')}.${String(cs%100).padStart(2,'0')}`
+}
+interface Locale { chinese:boolean; t:(s:string)=>string }
+const content=(el:HTMLElement,value:string)=>{ if (el.textContent!==value) el.textContent=value }
+const attr=(el:HTMLElement,key:string,value:string)=>{ if (el.getAttribute(key)!==value) el.setAttribute(key,value) }
+
+/** All external map strings go through textContent. Inline icons come only
+ * from the static SVG dictionary. The same route preview works without GL. */
+export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:AbortSignal,
+  language:Locale,togglePause:()=>void,pin:()=>Point|undefined) {
+  const {t}=language
+  const select=<T extends HTMLElement=HTMLElement>(s:string)=>root.querySelector<T>(s)!
+  const button=(a:string)=>select<HTMLButtonElement>(`[data-action="${a}"]`)
+  const open=button('drives'), title=select('.rf-run-copy b'), subtitle=select('.rf-run-copy span')
+  const turn=select('.rf-run-turn'), key=select('.rf-run-key kbd'), timer=select('.rf-run-time')
+  const bar=select('.rf-run-fill')
+  const modal=select<HTMLDialogElement>('.rf-runs')
+  const chart=select<HTMLCanvasElement>('.rf-course canvas')
+  const list=select('.rf-run-list'), hint=select('.rf-itinerary p'), info=select('.rf-run-info')
+  const tabs=Array.from(modal.querySelectorAll<HTMLButtonElement>('[data-trip]'))
+  const other=button('other-trip'), go=button('start-trip'), total=select('.rf-run-total')
+  let rows:Trip[]=[], board:Board|undefined, stage:Activity='sprint'
+  let request=0,index=0,offset=0,loading=false,street=''
+  let glyph='flag', lastDraw=-Infinity
+  let selected:Trip|undefined
+  const label=(p:{name?:string;nameEn?:string})=>!language.chinese && p.nameEn ? p.nameEn : t(p.name || 'Street stop')
+  const score=(trip:Trip,n:number)=>trip.mode==='delivery'?Math.round(n)+' / 1000':clockFace(n)
+  const show=bindDrivingDialog(modal,signal,togglePause,()=>{
+    request++
+    chart.width=chart.height=0;board=undefined;selected=undefined;rows=[]
+  })
+  function paintCourse() {
+    if (!selected || !modal.open || !chart.clientWidth) return
+    const w=chart.clientWidth,h=chart.clientHeight
+    const all=selected.legs.flatMap(l=>l.route.path)
+    const loX=Math.min(...all.map(p=>p.x)),hiX=Math.max(...all.map(p=>p.x))
+    const loZ=Math.min(...all.map(p=>p.z)),hiZ=Math.max(...all.map(p=>p.z))
+    const scale=Math.max(.038,Math.min((w-56)/Math.max(96,hiX-loX),(h-90)/Math.max(96,hiZ-loZ),1.38))
+    const x=(loX+hiX)*.5,z=(loZ+hiZ)*.5-4/scale
+    const start=all[0]
+    paint.draw(chart,{x,z,scale,bearing:0},{x:start.x,z:start.z,heading:0},
+      {preset:'night',finish:'ember',boundaries:false},true)
+    const g=chart.getContext('2d')!
+    g.save()
+    g.translate(w*.5,h*.5);g.scale(scale,scale);g.translate(-x,-z)
+    selected.legs.forEach((l,i)=>drawRoute(g,l.route,scale,i?'#ff984f':'#5df1cd',0,1.15))
+    const mark=(p:Point,fill:string,r:number,text?:string)=>{
+      g.save();g.translate(p.x,p.z);g.scale(1/scale,1/scale)
+      g.beginPath();g.arc(0,0,r,0,Math.PI*2)
+      g.fillStyle=fill;g.fill();g.lineWidth=1.65;g.strokeStyle='#fff';g.stroke()
+      if (text) {
+        g.fillStyle='#10253a';g.font='bold 10.5px Inter, sans-serif'
+        g.textAlign='center';g.textBaseline='middle';g.fillText(text,0,.5)
+      }
+      g.restore()
+    }
+    mark(start,'#f97130',6)
+    const points=selected.mode==='sprint'?gates(selected.legs[0].route):selected.legs.map(l=>arrival(l.route))
+    points.forEach((p,i)=>mark(p,i+1===points.length?'#ffad70':'#71f0cf',9.5,String(i+1)))
+    g.restore()
+  }
+  const observer=new ResizeObserver(paintCourse)
+  observer.observe(chart)
+  signal.addEventListener('abort',()=>{request++;observer.disconnect();chart.width=chart.height=0},{once:true})
+
+  function row(tag:string,name:string,distance:string,action?:()=>void,pressed=false) {
+    const el=document.createElement(action?'button':'div')
+    const no=document.createElement('span'), line=document.createElement('strong'), value=document.createElement('small')
+    no.textContent=tag;line.textContent=name;value.textContent=distance
+    el.append(no,line,value)
+    if (action) {
+      el.setAttribute('aria-pressed',String(pressed))
+      el.addEventListener('click',action)
+    }
+    list.append(el)
+  }
+
+  function render() {
+    if (!modal.open) return
+    const live=runs.active
+    const active=live && !live.stopped
+    if (live) stage=live.trip.mode
+    modal.classList.toggle('rf-run-result',!!live)
+    for (const tab of tabs) {
+      tab.disabled=!!live && tab.dataset.trip!==stage
+      tab.setAttribute('aria-pressed',String(tab.dataset.trip===stage))
+    }
+    list.replaceChildren()
+    rows=board && stage==='explore' ? [...(board.pin?[board.pin]:[]),...board.sights] : []
+    selected=live?.trip??(stage==='explore'?rows[index]:board?.[stage])
+    go.disabled=!selected && !live
+    const more=stage==='explore'
+    content(go.querySelector('span')!,t(live?(active?'Resume':'More drives'):'Start drive'))
+    content(other.querySelector('span')!,t(live?(active?'End drive':'Free drive'):more?'Refresh':'Change route'))
+    other.disabled=loading && !live
+    chart.hidden=!selected
+    info.hidden=!selected
+    total.hidden=!selected
+    if (!selected) {
+      content(hint,t(loading?'Finding connected streets…':'No route nearby. Drive to a connected road and try again.'))
+      return
+    }
+    const trip=selected
+    total.textContent=distanceLabel(trip.length)+'  ·  '+t(names[trip.mode])
+    const preview=runs.preview(trip)
+    const best=preview?.best
+    const summary=trip.mode==='sprint'?
+      t('Gold')+'  '+clockFace(preview?.target || 0)+'   ·   '+gates(trip.legs[0].route).length+' '+t('gates') :
+      trip.mode==='delivery'?t('Keep cargo intact'):label(trip.legs[0])
+    info.textContent=summary+(best?'    /    '+t('Best')+'  '+score(trip,best):'')
+    if (live) {
+      const result=live.result
+      content(hint,t(result?'Drive complete':live.ended?'Route expired':'In progress'))
+      if (live.ended) content(info,t(live.ended==='newSource'?'The street network changed. Choose a fresh route.':'Unable to reconnect to the route.'))
+      if (result) {
+        content(info,t(result.improved?'New personal best':'Drive complete')+'   ·   '+score(trip,result.value))
+        row('✓',t(result.grade),clockFace(result.seconds))
+      }
+      if (trip.mode==='delivery') row('%',t('Cargo condition'),Math.round(live.condition)+'%')
+      live.checks.forEach((gate,i)=>{
+        const name=trip.mode==='sprint'?t('Checkpoint')+' '+(i+1):label(trip.legs[i])
+        row(String(i+1),name,live.splits[i] ? clockFace(live.splits[i]):distanceLabel(gate.s))
+      })
+    } else if (more) {
+      content(hint,t(pin()&&!board?.pin?'The pin is outside the reachable streets.':activityHint.explore))
+      rows.forEach((trip,i)=>row(trip===board?.pin?'◆':String(i+1),label(trip.legs[0]),distanceLabel(trip.length),()=>{
+        index=i;render()
+        const target=list.children[i] as HTMLElement
+        target?.focus({preventScroll:true})
+      },i===index))
+    } else {
+      content(hint,t(activityHint[trip.mode]))
+      const a=trip.legs[0]
+      if (trip.mode==='sprint') row('●',street||t('Current position'),'0 m')
+      trip.legs.forEach((leg,i)=>row(trip.mode==='delivery'?String(i+1):'◆',label(leg),distanceLabel(leg.route.length)))
+      if (trip.mode==='sprint') row('◷',t('Gold target'),clockFace(preview?.target || 0))
+      else if (trip.mode==='delivery') row('◷',t('Delivery target'),clockFace(preview?.target || 0))
+      if (a.route.length>0 && best) row('★',t('Best'),score(trip,best))
+    }
+    paintCourse()
+  }
+  async function load() {
+    const token=++request
+    board=undefined;index=0;loading=true
+    render()
+    const data=await runs.offers(pin(),offset)
+    if (request!==token || !modal.open) return
+    loading=false;board=data
+    if (data && !data.sprint && stage==='sprint') stage=data.delivery?'delivery':'explore'
+    render()
+  }
+  for (const tab of tabs) tab.addEventListener('click',()=>{
+    stage=tab.dataset.trip as Activity;index=0;list.scrollTop=0;render()
+  },{signal})
+  other.addEventListener('click',()=>{
+    if (runs.active) {runs.cancel();modal.close();return}
+    offset++;void load()
+  },{signal})
+  go.addEventListener('click',()=>{
+    if (runs.active?.stopped) { runs.cancel();offset++;void load();return }
+    if (!runs.active && selected && !runs.start(selected)) {void load();return}
+    modal.close()
+  },{signal})
+  button('close-drives').addEventListener('click',()=>modal.close(),{signal})
+  modal.addEventListener('click',e=>{ if (e.target===modal) modal.close() },{signal})
+  function iconFor(name:keyof typeof actionIcon|undefined,done=false) {
+    const next=done?'check':name?actionIcon[name]:'flag'
+    if (next!==glyph) {turn.innerHTML=icon(next,18);glyph=next}
+  }
+  function updateRun(s:Session,g:Guide) {
+    const delivery=s.trip.mode==='delivery'
+    const progress=(s.stage+1)+'/'+s.checks.length
+    const detail=s.trip.mode==='sprint'?t('Gate')+' '+progress:
+      (delivery ? t(s.stage===0?'Collect':'Deliver')+' · ' : '')+label(s.leg)
+    content(title,!s.started?t('Accelerate to start'):s.hold>0?t('Stay stopped'):g.lost?t('Recalculating…'):
+      t(instruction[g.direction])+' · '+distanceLabel(g.distance))
+    const road=g.street.name&&['left','right'].includes(g.direction)?' · '+label(g.street):''
+    content(subtitle,detail+road)
+    content(timer,delivery && s.stage===1 ? Math.round(s.condition)+'%' :
+      s.trip.mode==='explore'?distanceLabel(Math.max(0,g.goal.s-g.cursor)):clockFace(s.elapsed))
+    bar.style.transform=`scaleX(${(s.hold>0?s.hold:s.progress).toFixed(3)})`
+    iconFor(s.started?g.direction:undefined)
+  }
+  return {
+    get open() {return modal.open},
+    toggle(paused:boolean) {
+      if (modal.open) { modal.close();return }
+      show(paused)
+      if (runs.active) { loading=false;render();return }
+      if (pin()) stage='explore'
+      void load()
+    },
+    street(name?:string,nameEn?:string) {street=language.chinese?name||'':nameEn||name||''},
+    update(time:number) {
+      if (time-lastDraw<65) return
+      lastDraw=time
+      const s=runs.active
+      open.classList.toggle('is-guiding',!!s)
+      key.hidden=!!s; timer.hidden=!s;bar.hidden=!s||s.stopped
+      subtitle.hidden=!s&&!street
+      if (!s) {
+        content(title,t('City drives'));content(subtitle,street);iconFor(undefined)
+      } else if (s.result || s.ended) {
+        content(title,t(s.result?s.result.improved?'New personal best':'Drive complete':'Route expired'))
+        content(subtitle,t(s.result?.grade || 'More drives'))
+        content(timer,s.result?score(s.trip,s.result.value):'')
+        iconFor(undefined,true)
+      } else updateRun(s,s.guide)
+      attr(open,'aria-label',[t('City drives (J)'),title.textContent,subtitle.textContent].filter(Boolean).join(' · '))
+    },
+  }
+}

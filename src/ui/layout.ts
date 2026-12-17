@@ -1,3 +1,4 @@
+import { runsMarkup } from './runPanel'
 import { atlasMarkup } from './atlas'
 import { driveSettingsMarkup } from './driveSettings'
 import { icon } from './icons'
@@ -112,6 +113,7 @@ function help() {
       <div class="rf-camera-key"><dt>Cycle camera</dt><dd><kbd>C</kbd></dd></div>
       <div class="rf-orbit-key"><dt>Orbit while parked</dt><dd>Drag the scene</dd></div>
       <div><dt>Mute / unmute</dt><dd><kbd>M</kbd></dd></div>
+      <div><dt>City drives</dt><dd><kbd>J</kbd></dd></div>
       <div><dt>City map</dt><dd><kbd>G</kbd></dd></div>
       <div><dt>Toggle telemetry</dt><dd><kbd>H</kbd></dd></div>
       <div><dt>Cycle lighting</dt><dd><kbd>T</kbd></dd></div>
@@ -137,6 +139,7 @@ function help() {
 export function layout() {
   return `<div class="rf-shade" aria-hidden="true"></div>
     ${toolbar()}
+    ${runsMarkup}
     <aside class="rf-map" aria-label="Local map">
       ${mapMarkup}
       <span class="rf-pin-meter" hidden></span>

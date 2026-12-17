@@ -4,6 +4,8 @@ import type { LightingPreset } from '../visuals/atmosphere'
 import type { Quality } from '../visuals/quality'
 import { bindDriveSettings, type DriveSettingsState, type DriveSettingsActions } from './driveSettings'
 import { bindDrivingDialog } from './drivingDialog'
+import type { CityRuns } from '../game/runs'
+import { bindRuns } from './runPanel'
 import { bindAtlas } from './atlas'
 import type { AtlasPaint } from './atlasPaint'
 import type { PadCommand } from '../vehicle/gamepad'
@@ -29,7 +31,7 @@ export interface HudState extends DriveSettingsState {
   source: 'OSM Live' | 'Mock Fallback'
   mode: 'auto' | 'mock'
   paused: boolean
-  road: (Pick<RoadLine, 'roadClass' | 'layer' | 'brunnel' | 'oneWay'> & { againstTraffic: boolean }) | null
+  road: (Pick<RoadLine, 'roadClass' | 'layer' | 'brunnel' | 'oneWay' | 'name' | 'nameEn'> & { againstTraffic: boolean }) | null
   sliding: boolean
   boundaries: boolean
   preset: LightingPreset
@@ -59,7 +61,7 @@ const number = new Intl.NumberFormat('en-US')
 const compassPoints = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 
 export function createHud(root: HTMLElement, actions: HudActions, index: RoadIndex, frame: LocalFrame, paint: AtlasPaint,
-  mapOnly?: HTMLCanvasElement) {
+  runs:CityRuns,mapOnly?: HTMLCanvasElement) {
   const events = new AbortController()
   const signal = events.signal
   root.innerHTML = layout()
@@ -75,7 +77,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   })
   const { t } = language
   const settings = bindDriveSettings(root, actions, signal, t)
-  const atlas = bindAtlas(root,frame,index,paint,signal,t,actions.onPause,mapOnly)
+  const atlas = bindAtlas(root,frame,index,paint,signal,t,actions.onPause,runs,mapOnly)
   query('.rf-map-notice').hidden = !mapOnly
   const imageryCredit = query<HTMLElement>('.rf-google-credit')
   const googleLogo = imageryCredit.querySelector<HTMLImageElement>('img')!
@@ -155,6 +157,15 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     releaseAll()
     atlas.toggle(paused)
   }
+  const trips=bindRuns(root,runs,paint,signal,language,actions.onPause,()=>atlas.point)
+  function showRuns() {
+    settings.close()
+    photoMode(false)
+    toggleTelemetry(false)
+    releaseAll()
+    trips.toggle(paused)
+  }
+  onClick('drives',showRuns)
   onClick('map', showMap)
   onClick('cycle-camera', settings.cycleCamera)
   onClick('sound', actions.onToggleMute)
@@ -170,10 +181,11 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   }, { signal })
   window.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || dialog.open) return
+    if (trips.open && event.code!=='KeyJ') return
     if (atlas.open && event.code !== 'KeyG') return
     if (event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return
-    if (!['KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','Escape','Slash'].includes(event.code)) return
+    if (!['KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','KeyJ','Escape','Slash'].includes(event.code)) return
     event.preventDefault()
     switch (event.code) {
       case 'KeyB': actions.onToggleBoundaries(); break
@@ -181,6 +193,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
       case 'KeyM': actions.onToggleMute(); break
       case 'KeyH': photoMode(false); toggleTelemetry(); break
       case 'KeyC': if (!mapOnly) settings.cycleCamera(); break
+      case 'KeyJ': showRuns(); break
       case 'KeyG': showMap(); break
       case 'KeyP': photoMode(); break
       case 'KeyT': actions.onLighting(presets[(presets.indexOf(activePreset) + 1) % presets.length]); break
@@ -258,7 +271,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   const hud = {
     clearMap: atlas.clear,
     get allowGamepad() {
-      return !dialog.open && !atlas.open && !root.classList.contains('rf-configuring')
+      return !dialog.open && !atlas.open && !trips.open && !root.classList.contains('rf-configuring')
     },
     gamepad(command: PadCommand) {
       if (command === 'pause') actions.onPause()
@@ -267,11 +280,13 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     },
     instruments(time:number,x:number,z:number,heading:number,speed:number,throttle:number) {
       atlas.update(x,z,heading,speed)
-      instruments.update(time,x,z,heading,speed,throttle,atlas.point)
+      instruments.update(time,x,z,heading,speed,throttle,runs.guiding?undefined:atlas.point,runs.guiding)
+      trips.update(time)
     },
     update(state: HudState, translated = false) {
       lastState = state
       atlas.style(state)
+      trips.street(state.road?.name,state.road?.nameEn)
       if (translated) {
         fullscreen.title = t(document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen')
         fullscreen.setAttribute('aria-label', fullscreen.title)

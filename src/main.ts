@@ -1,3 +1,5 @@
+import { CityRuns } from './game/runs'
+import { Guidance } from './visuals/guidance'
 import { Scene, Vector3 } from 'three'
 import { Startup, useMapMode } from './core/startup'
 import { AtlasPaint } from './ui/atlasPaint'
@@ -37,6 +39,8 @@ function start(boot: Startup) {
   const landmarks = view && new Landmarks(scene, frame)
   const index = new RoadIndex(stream, frame)
   const district = view && new District(scene, frame, stream, index)
+  const runs = new CityRuns(frame,index,stream)
+  const guidance = view && new Guidance(scene)
   const constraint = new RoadConstraint(index, CAR_HALF_WIDTH)
   const debug = new RoadDebug(scene, index, CAR_HALF_WIDTH)
   const traffic = new Traffic(scene, index, stream.crossings)
@@ -163,7 +167,10 @@ function start(boot: Startup) {
       stream.setWetness(wet ? 0.85 : 0)
       drawHud()
     },
-    onSource(mode) { stream.setMode(mode) },
+    onSource(mode) {
+      if (mode!==stream.stats().mode) { runs.reset();guidance?.dispose() }
+      stream.setMode(mode)
+    },
     onPause() {
       paused = !paused
       car.clearInput()
@@ -178,12 +185,14 @@ function start(boot: Startup) {
     onDrive(code, pressed) {
       if (touch[code] && !paused) car.setInput(touch[code], pressed)
     },
-  }, index, frame, atlasPaint, view ? undefined : canvas)
+  }, index, frame, atlasPaint, runs, view ? undefined : canvas)
 
   function teleport(destination: Destination) {
     const refreshWeather = weatherSync !== 'manual'
     ++weatherRevision
     liveWeather.cancel()
+    runs.reset()
+    guidance?.dispose()
     hud.clearMap()
     city = destination
     frame.reset(city.lon, city.lat)
@@ -248,7 +257,7 @@ function start(boot: Startup) {
     const info = view?.renderer.info
     const hit = constraint.road
     const road = hit ? {
-      roadClass: hit.line.roadClass, layer: hit.line.layer, brunnel: hit.line.brunnel, oneWay: hit.line.oneWay,
+      name:hit.line.name,nameEn:hit.line.nameEn,roadClass: hit.line.roadClass, layer: hit.line.layer, brunnel: hit.line.brunnel, oneWay: hit.line.oneWay,
       againstTraffic: hit.line.oneWay !== 0 && car.vx * hit.directionX + car.vz * hit.directionZ < -0.6,
     } : null
     hud.update({
@@ -278,6 +287,8 @@ function start(boot: Startup) {
       car.position.z += delta.z
       view?.shift(delta.x, delta.z)
       traffic.shift(delta.x, delta.z)
+      runs.shift(delta.x,delta.z)
+      guidance?.invalidate()
       constraint.shift(delta.x,delta.z)
       stream.rebase()
       landmarks?.rebase()
@@ -288,6 +299,12 @@ function start(boot: Startup) {
     debug.update(car.position.x, car.position.z)
     view?.follow(car.position, car.heading, dt, !wasPlaced && !!constraint.road, car.speed, city.driveSide, constraint.road?.width)
     const movingDt = paused ? 0 : dt
+    const current=constraint.road
+    runs.update(document.hidden ? 0 : movingDt,current ? {
+      x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
+      speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
+    } : undefined)
+    guidance?.update(movingDt,runs.guiding,runs.active?.trip.mode==='delivery')
     stream.advanceStreetLife(movingDt, weather === 'rain')
     traffic.advance(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
     landmarks?.update(car.position.x, car.position.z)
@@ -374,6 +391,8 @@ function start(boot: Startup) {
     document.removeEventListener('focusin', onFocus)
     document.removeEventListener('visibilitychange', onVisibility)
     google?.dispose()
+    runs.reset()
+    guidance?.dispose()
     district?.dispose()
     landmarks?.dispose()
     traffic.dispose()

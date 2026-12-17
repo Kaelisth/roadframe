@@ -1,3 +1,4 @@
+import type { CityRuns } from '../game/runs'
 import type { LocalFrame } from '../core/geo'
 import type { RoadIndex } from '../map/roadIndex'
 import { landmarkSites } from '../map/landmarkFootprints'
@@ -42,7 +43,7 @@ export const distanceLabel = (n: number) => n >= 1000 ? (n/1000).toFixed(2)+' km
 /** An overview of the actual resident roads. Waypoints store geographic
  * coordinates; a floating-origin shift can never change their destination. */
 export function bindAtlas(root: HTMLElement, frame: LocalFrame, roads: RoadIndex, paint: AtlasPaint,
-  signal: AbortSignal, t: (value:string)=>string, togglePause: () => void, fallback?: HTMLCanvasElement) {
+  signal: AbortSignal, t: (value:string)=>string, togglePause: () => void, runs:CityRuns, fallback?: HTMLCanvasElement) {
   const dialog = root.querySelector<HTMLDialogElement>('.rf-atlas')!
   const canvas = dialog.querySelector('canvas')!
   const g = canvas.getContext('2d')!
@@ -86,7 +87,7 @@ export function bindAtlas(root: HTMLElement, frame: LocalFrame, roads: RoadIndex
     if (!w || !h) return
     previousWidth = w
     previousHeight = h
-    paint.draw(canvas,overview,player,style,true)
+    paint.draw(canvas,overview,player,style,true,0,runs.guiding)
     const anchor = screenPoint(player,overview,w,h)
     const location = frame.toGeo(player.x,player.z)
     coords.textContent = location.lat.toFixed(5)+'°, '+location.lon.toFixed(5)+'°'
@@ -226,7 +227,8 @@ export function bindAtlas(root: HTMLElement, frame: LocalFrame, roads: RoadIndex
       if (dialog.open) { dialog.close();return }
       openMap(paused)
       site=landmarkSites.find(s=>measure(position(s))<Math.min(1800,frame.tileSize(15)*1.45))
-      center(pin ?? site)
+      const goal=runs.guiding?.goal
+      center(goal ? {...frame.toGeo(goal.x,goal.z),name:''} : pin ?? site)
       redraw()
     },
     get open() { return dialog.open },
@@ -251,7 +253,7 @@ export function bindAtlas(root: HTMLElement, frame: LocalFrame, roads: RoadIndex
       } else if (fallback) {
         const scale = Math.min(fallback.clientHeight/72,fallback.clientWidth/52,11)/(1+Math.abs(speed)*.012)
         const lead = 6 + Math.min(14,Math.abs(speed)*.44)
-        paint.draw(fallback,{x:x+Math.sin(bearing)*lead,z:z-Math.cos(bearing)*lead,scale,bearing},player,style,false,roads.revision)
+        paint.draw(fallback,{x:x+Math.sin(bearing)*lead,z:z-Math.cos(bearing)*lead,scale,bearing},player,style,false,roads.revision,runs.guiding)
       }
     },
     dispose() {

@@ -1,3 +1,5 @@
+import type { Guide } from '../game/session'
+import { drawGuidance } from './routePaint'
 import { engineNote } from '../audio/engineAudio'
 import type { LocalFrame } from '../core/geo'
 import type { RoadIndex } from '../map/roadIndex'
@@ -63,6 +65,7 @@ class Radar {
   private z = Infinity
   private angle = Infinity
   private pin?: {x:number; z:number}
+  private route?:Guide['route']
   private last = -Infinity
   private zoom = .40
   constructor(canvas: HTMLCanvasElement, private index: RoadIndex, private frame: LocalFrame) {
@@ -82,8 +85,9 @@ class Radar {
     this.revision = this.index.revision
   }
 
-  draw(now: number, x: number, z: number, heading: number, speed: number, pin?: {x:number; z:number}) {
-    const marked = this.pin?.x !== pin?.x || this.pin?.z !== pin?.z
+  draw(now: number, x: number, z: number, heading: number, speed: number, pin?: {x:number; z:number},guide?:Guide) {
+    const marked = this.route!==guide?.route || this.pin?.x !== pin?.x || this.pin?.z !== pin?.z
+    this.route=guide?.route
     this.pin = pin
     const changed = this.index.revision !== this.revision || Math.hypot(x-this.cx,z-this.cz) > 45
     const zoom = .4 - Math.min(1,Math.abs(speed)*.03)*.14
@@ -113,6 +117,7 @@ class Radar {
       g.strokeStyle = style.color
       g.stroke(this.paths[i])
     }
+    if (guide) drawGuidance(g,guide,this.zoom,true)
     g.restore()
     for (const site of this.monuments) {
       const dx = (site.x - x)*this.zoom, dz = (site.z - z)*this.zoom
@@ -168,8 +173,8 @@ export function bindInstruments(root: HTMLElement, index: RoadIndex, frame: Loca
   const speedo = root.querySelector<HTMLElement>('[data-field=speed]')!
   const gear = root.querySelector<HTMLElement>('[data-field=gear]')!
   let lastGear=0, lastRPM=0
-  const update = (time: number, x: number, z: number, heading: number, speed: number, throttle: number, pin?: {x:number; z:number}) => {
-    radar.draw(time,x,z,heading,speed,pin)
+  const update = (time: number, x: number, z: number, heading: number, speed: number, throttle: number, pin?: {x:number; z:number},guide?:Guide) => {
+    radar.draw(time,x,z,heading,speed,pin,guide)
     const note = engineNote(speed,throttle,lastGear)
     lastGear = note.gear
     const label = speed < -.1 ? 'R' : speed < .1 && !throttle ? 'N' : String(lastGear+1)

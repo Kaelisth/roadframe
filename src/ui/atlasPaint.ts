@@ -1,3 +1,5 @@
+import type { Guide } from '../game/session'
+import { drawGuidance } from './routePaint'
 import type { LocalFrame } from '../core/geo'
 import type { TileStream } from '../map/stream'
 import type { TileData } from '../map/types'
@@ -197,7 +199,7 @@ export class AtlasPaint {
     g.drawImage(p.image,p.x-p.span*.5,p.z-p.span*.5,p.span,p.span)
   }
 
-  draw(canvas: HTMLCanvasElement, view: ChartView, player: Driver, style: MapStyle, overview: boolean, revision = 0) {
+  draw(canvas: HTMLCanvasElement, view: ChartView, player: Driver, style: MapStyle, overview: boolean, revision = 0, guide?:Guide) {
     const w = canvas.clientWidth, h = canvas.clientHeight
     if (!w || !h) return
     const ratio = Math.min(window.devicePixelRatio||1,2,Math.sqrt(2_500_000/(w*h)))
@@ -217,6 +219,7 @@ export class AtlasPaint {
     const extent = Math.hypot(w,h)*.5/zoom
     if (overview) this.paintBlocks(g,view,style,true,extent)
     else this.background(g,view,style,extent,revision)
+    if (guide) drawGuidance(g,guide,zoom)
     if (overview) {
       g.lineWidth = 1/zoom
       g.strokeStyle = '#b5e4ff0c'

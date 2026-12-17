@@ -4,6 +4,19 @@ export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  'City drives':'城市任务','City drives (J)':'城市任务 (J)', 'Time trial':'计时赛',Delivery:'城市配送',Explore:'寻访',
+  'Pass every gate in order. The timer starts when you move.':'依次通过全部检查点，起步时自动开始计时。',
+  'Stop for one second at each marker. Smooth driving protects your cargo.':'在取货点和送达点各停稳一秒。平稳驾驶，保持货物完好。',
+  'Follow the route to a nearby place. Set a pin on the city map to choose your own.':'沿路线前往附近地点，也可以先在城市地图上标记目的地。',
+  'Finding connected streets…':'正在规划通行路线…','No route nearby. Drive to a connected road and try again.':'附近没有可用路线，请驶入连通的街道再试。',
+  'Route preview':'路线预览','Change route':'换一条路线','More drives':'更多任务','Start drive':'出发','End drive':'结束任务','Free drive':'自由驾驶',
+  'Current position':'当前位置','Gold target':'金牌目标','Delivery target':'目标用时','Street stop':'街道停靠点',gates:'个检查点',
+  'Keep cargo intact':'尽量保持货物完好','Cargo condition':'货物完好度','Turn left':'左转','Turn right':'右转',
+  Continue:'直行','Turn around':'掉头',Checkpoint:'检查点','Stop here':'在此停车',Gate:'检查点',Collect:'取货',Deliver:'送达',
+  'Accelerate to start':'加速起步','Stay stopped':'保持停车','Recalculating…':'重新规划中…','Drive complete':'任务完成','New personal best':'刷新个人纪录',
+  'In progress':'任务进行中','Route expired':'路线已失效','The street network changed. Choose a fresh route.':'当前路网已更换，请重新选择路线。',
+  'The pin is outside the reachable streets.':'标记点不在当前可达范围内。','Unable to reconnect to the route.':'无法返回原路线。',
+  Close:'关闭',Best:'最佳',Refresh:'刷新',Gold:'金牌',Silver:'银牌',Bronze:'铜牌',Finish:'已抵达',
   Tokyo: '东京', Shibuya: '涩谷', Japan: '日本', 'San Francisco': '旧金山', 'Financial District': '金融区',
   'New York': '纽约', Manhattan: '曼哈顿', 'United States': '美国', Paris: '巴黎', 'Arc de Triomphe': '凯旋门',
   France: '法国', 'Custom location': '自定义地点', Coordinates: '坐标', 'Change destination': '更改目的地',
