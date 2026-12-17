@@ -5,6 +5,7 @@ import { hotelFootprint, SWISS_WIDTH } from '../map/belvedere'
 import { Grade } from '../map/grade'
 import { inCableDistrict } from '../map/california'
 import { tramway } from './tramway'
+import { bayAxis,bayHeight,bayWidth } from '../map/bayBridge'
 import { drape } from './drape'
 import { settlement } from './chalets'
 import { lodge } from './lodge'
@@ -65,6 +66,7 @@ interface UvFrame {
 }
 
 class Batch {
+  suspended?:Set<number>
   approach?:Crossing
   readonly positions: number[] = []
   readonly colors: number[] = []
@@ -98,10 +100,12 @@ class Batch {
     const index = this.positions.length / 3
     if(this.approach){
       const t=this.approach
-      y+=elevated(t,p.x,p.z)
+      const lift=(x:number,z:number)=>t.bay?bayHeight(t,x,z,true):elevated(t,x,z)
+      if(t.bay)(this.suspended??=new Set()).add(index)
+      y+=lift(p.x,p.z)
       if(ny){
-        nx-=ny*(elevated(t,p.x+.5,p.z)-elevated(t,p.x-.5,p.z))
-        nz-=ny*(elevated(t,p.x,p.z+.5)-elevated(t,p.x,p.z-.5))
+        nx-=ny*(lift(p.x+.5,p.z)-lift(p.x-.5,p.z))
+        nz-=ny*(lift(p.x,p.z+.5)-lift(p.x,p.z-.5))
         const length=Math.hypot(nx,ny,nz)||1
         nx/=length;ny/=length;nz/=length
       }
@@ -109,8 +113,17 @@ class Batch {
     this.positions.push(p.x, y+this.datum, p.z)
     this.colors.push(ao * srgb[(tint >> 16) & 255], ao * srgb[(tint >> 8) & 255], ao * srgb[tint & 255])
     this.normals.push(nx, ny, nz)
+    let lanes=this.laneCount
+    if(this.roadInfo&&this.approach?.bay){
+      const a=this.approach
+      // Use the unused top lane values in the packed six-bit field.
+      // Longitudinal UVs are the survey station, shared with all lights
+      // along both decks. Neither is affected by a tile cut or a rebase.
+      lanes+=a.bay==='west'?18:36
+      v=a.offset+p.x*a.east+p.z*a.south
+    }
     this.uvs?.push(u, v)
-    this.roadInfo?.push(this.roadWidth, this.laneCount, this.finishKind)
+    this.roadInfo?.push(this.roadWidth, lanes, this.finishKind)
     return index
   }
 
@@ -230,6 +243,7 @@ export class TileBuilder {
   private grade?:Grade
   private rural?:import('../map/terrainDecode').WildId
   private crossing?:ReturnType<typeof spanInTile>
+  private bay?:ReturnType<typeof bayAxis>
   private eastRiver?:ReturnType<typeof manhattanIn>
   private overpass?:ReturnType<typeof crossingIn>
   private readonly verandas:number[]=[]
@@ -253,7 +267,8 @@ export class TileBuilder {
 
   get streetsFirst(){return this.rural==='fuji'&&!this.planOnly}
 
-  setBasin(id:TileId) {
+  setBasin(id:TileId,unregistered=false) {
+    if(!unregistered)this.bay=bayAxis(id,this.span)
     if(this.rural==='furka'&&this.grade)this.surveyed=settlement(this.batches.buildings,this.grade,this.span)
     this.crossing=spanInTile(id,this.span)
     this.overpass=crossingIn(id,this.span)
@@ -490,8 +505,17 @@ export class TileBuilder {
       this.furniture.park(rings, signedArea(rings[0]) > 0)
       if (this.basin) return this.basin.green(rings)
     }
-    this.surface(this.batches.surfaces, rings,
+    const batch=this.batches.surfaces
+    const water=kind==='water'&&openWater&&this.grade&&!this.grade.relief
+    const start=batch.positions.length/3
+    this.surface(batch, rings,
       kind === 'park' ? 0.025 : openWater && this.basin ? -this.basin.drop : 0.04, tint ?? (kind === 'park' ? 0x9fb59b : 0x93b7bd))
+    // Open water in the San Francisco street grid is level. Never drape
+    // it up an embankment or delete its water shader's elevation tag.
+    if(water) {
+      const keep=batch.suspended??=new Set<number>()
+      for(let j=start;j<batch.positions.length/3;j++)keep.add(j)
+    }
   }
 
   portal(portal: Portal, rings: Point[][]) {
@@ -511,7 +535,7 @@ export class TileBuilder {
     // OMT omits surveyed widths on these spans. In particular the default
     // 13 m motorway overlaps the opposite carriageway on the Golden Gate.
     // Correct *both* the corridor and the mesh before clipping into tiles.
-    let crossing:ReturnType<NonNullable<typeof this.crossing>>|'manhattan'
+    let crossing:ReturnType<NonNullable<typeof this.crossing>>|'manhattan'|'bay'
     if (this.crossing && options.bridge) {
       for (let i=1;i<input.length;i++) {
         const a=input[i-1],b=input[i]
@@ -521,6 +545,14 @@ export class TileBuilder {
       if (crossing==='gate') options={...options,width:8.88,lanes:3}
       if (crossing==='fuji') options={...options,lanes:2}
       if (crossing==='brooklyn') options={...options,width:12.94,lanes:3}
+    }
+    if(this.bay&&options.class==='motorway'){
+      const match=this.bay.match(input,options.oneWay??0,options.layer??0)
+      if(match){
+        input=match.points
+        options={...options,width:bayWidth,lanes:5,approach:match.axis,name:options.name||'Bay Bridge'}
+        crossing='bay'
+      }
     }
     if(this.overpass&&options.bridge&&(options.class==='trunk'||options.name==='Brooklyn Bridge')&&
         (options.layer??0)>0&&this.overpass.follows(input)){

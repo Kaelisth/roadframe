@@ -13,6 +13,9 @@ import type { Exhibit } from './exhibits'
 export class Scenery {
   private anchors:{site:Sight;x:number;z:number;scale:number}[]=[]
   private current?:Exhibit
+  private bay?:import('./baySpan').BaySpan
+  private bayRecipe?:typeof import('./baySpan')
+  private bayPending=false
   private skyline?:import('./horizon').Horizon
   private disposed=false
   private module?:typeof import('./exhibits')
@@ -26,6 +29,7 @@ export class Scenery {
     },()=>{})
   }
   rebase() {
+    this.bay?.rebase(this.frame)
     this.skyline?.rebase()
     this.quarter.rebase()
     this.anchors=sights.map(site=>({
@@ -45,8 +49,9 @@ export class Scenery {
     this.current.root.scale.set(anchor.scale,1,anchor.scale)
     this.current.rebase(this.frame)
   }
-  get baseMap(){return this.quarter.baseMap}
-  get baseMapRadius(){return this.quarter.baseMapRadius}
+  get inlet(){return this.bay?.basin?.loaded??false}
+  get baseMap(){return this.inlet?this.bay!.root:this.quarter.baseMap}
+  get baseMapRadius(){return this.inlet?12000:this.quarter.baseMapRadius}
   get auxiliary(){return this.quarter.auxiliary}
   get revision(){return this.quarter.revision}
   get field(){return this.quarter.field}
@@ -56,6 +61,21 @@ export class Scenery {
     if (this.disposed) return 0
     this.quarter.update(x,z,allow,dt,atmospheres[preset].nightFactor,weather==='rain',high)
     this.skyline?.update(allow?city:'',x,z,preset,weather)
+    let clarity=0
+    if(allow&&city==='san-francisco'){
+      if(!this.bayRecipe&&!this.bayPending){
+        this.bayPending=true
+        void import('./baySpan').then(mod=>{this.bayRecipe=mod},()=>{})
+      }
+      if(this.bayRecipe){
+        this.bay??=new this.bayRecipe.BaySpan(this.scene,this.frame,this.stream.water)
+        this.bay.basin?.update(preset,weather,Math.hypot(x-this.bay.root.position.x,z-this.bay.root.position.z))
+        clarity=this.bay.update(dt,x,z,atmospheres[preset].nightFactor,high)
+      }
+    }else if(this.bay){
+      this.bay.dispose()
+      this.bay=undefined
+    }
     const point=allow ? this.anchors.find(a=>
       (a.x-x)**2+(a.z-z)**2<(a.site.radius+(this.current?.site===a.site?100:0))**2
     ) : undefined
@@ -69,7 +89,7 @@ export class Scenery {
       this.scene.add(this.current.root)
       if (this.current.relief) this.scene.add(this.current.relief.mesh)
     }
-    if (!point||!this.current) return 0
+    if (!point||!this.current) return clarity
     this.current.riverside(this.scene,this.stream,this.frame,revision)
     const range=Math.hypot(x-point.x,z-point.z)
     this.current.update(preset,weather,dt,high,range)
@@ -77,6 +97,8 @@ export class Scenery {
   }
   dispose() {
     this.disposed=true
+    this.bay?.dispose()
+    this.bay=undefined
     this.quarter.dispose()
     this.current?.dispose()
     this.current=undefined

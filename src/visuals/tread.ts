@@ -1,11 +1,12 @@
 import {
   BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, ShaderMaterial, type Scene,
 } from 'three'
+import { elevated,moveAxis,type Crossing } from '../map/eastRiver'
 import type { Grade } from '../map/grade'
 
 const capacity=470, lifetime=14
 interface Track {
-  x:number;z:number;deck:number;heading:number
+  x:number;z:number;deck:number;heading:number;crossing?:Crossing
 }
 interface Patch extends Track { distance:number;opacity:number;stamp:number }
 
@@ -88,7 +89,7 @@ export class TireMarks {
           const side=(wheel-.5)*1.754+(edge-.5)*.296
           const x=q.x+c*side-s*1.335,z=q.z+s*side+c*1.335
           const j=k+wheel*4+i*2+edge
-          pos.setXYZ(j,x,q.deck+.019+(grade?.elevation(x,z)??0),z)
+          pos.setXYZ(j,x,q.deck+.019+(grade?.elevation(x,z)??0)+elevated(q.crossing,x,z),z)
           attr.setXYZW(j,edge?1:-1,q.distance,q.stamp,q.opacity)
         }
       }
@@ -105,7 +106,10 @@ export class TireMarks {
     geometry.setDrawRange(0,Math.min(++this.count,capacity)*12)
   }
   shift(dx:number,dz:number) {
-    if(this.prev){this.prev.x+=dx;this.prev.z+=dz}
+    if(this.prev){
+      this.prev.x+=dx;this.prev.z+=dz
+      if(this.prev.crossing)this.prev.crossing=moveAxis(this.prev.crossing,dx,dz)
+    }
     if(!this.mesh)return
     const pos=this.mesh.geometry.getAttribute('position') as BufferAttribute
     for(let i=0;i<Math.min(this.count,capacity)*8;i++){

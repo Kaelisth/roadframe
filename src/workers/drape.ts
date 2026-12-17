@@ -1,6 +1,6 @@
 import type { Grade } from '../map/grade'
 
-type Mesh={finish?:(i:number)=>number|undefined;positions:number[];normals:number[];indices:number[];cut:(a:number,b:number,t:number)=>number}
+type Mesh={suspended?:Set<number>;finish?:(i:number)=>number|undefined;positions:number[];normals:number[];indices:number[];cut:(a:number,b:number,t:number)=>number}
 
 /**
  * Intersect every triangle with the same three line families that form the
@@ -59,6 +59,7 @@ export function drape(batch:Mesh,grade:Grade) {
     // Metal beams have their own longitudinal tessellation. Splitting
     // every 9 cm flange at all three terrain line families would dwarf
     // the entire asphalt mesh on a mountain pass.
+    if(batch.suspended?.has(a)){result.push(a,b,c);continue}
     const kind=batch.finish?.(a)
     if(grade.relief && (kind===3 || kind===2 || kind===4)){result.push(a,b,c);continue}
     if(grade.precision>1)scale=grade.inSwitchbacks(
@@ -70,6 +71,7 @@ export function drape(batch:Mesh,grade:Grade) {
   for(let j=0;j<result.length;j++)indices[j]=result[j]
   for(let i=0;i<p.length;i+=3) {
     const x=p[i],z=p[i+2]
+    if(batch.suspended?.has(i/3))continue
     p[i+1]+=grade.elevation(x,z)
     if(!n[i+1])continue
     const nx=n[i]-n[i+1]*grade.rise(x,z,1,0,6)

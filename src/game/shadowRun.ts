@@ -6,6 +6,7 @@ import { models, type VehicleModel } from '../vehicle/garage'
 
 export interface ShadowPose extends Point {
   y:number
+  absolute?:boolean
   pitch?:number
   heading:number
   steering:number
@@ -27,11 +28,11 @@ interface Tape { course:string; model:VehicleModel; splits:number[]; data:string
 type Store=Pick<Storage,'getItem'|'setItem'>
 
 function relative(frame:Driver,centre:Point):ShadowPose {
-  return {x:frame.x-centre.x,z:frame.z-centre.z,y:frame.deck??.37,
+  return {x:frame.x-centre.x,z:frame.z-centre.z,y:frame.deck??.37,absolute:frame.absolute,
     heading:frame.heading,braking:!!frame.braking,steering:frame.steering??0}
 }
 function between(a:ShadowPose,b:ShadowPose,f:number):ShadowPose {
-  return {x:lerp(a.x,b.x,f),z:lerp(a.z,b.z,f),y:lerp(a.y,b.y,f),
+  return {x:lerp(a.x,b.x,f),z:lerp(a.z,b.z,f),y:lerp(a.y,b.y,f),absolute:a.absolute,
     heading:a.heading+angle(a.heading,b.heading)*f,steering:lerp(a.steering,b.steering,f),
     braking:f<.5?a.braking:b.braking}
 }
@@ -49,10 +50,14 @@ function pack(samples:ShadowPose[]) {
   for (let i=0;i<samples.length;i++){
     const p=samples[i],k=i*stride
     put(view,k,p.x);put(view,k+3,p.z)
-    view.setInt16(k+6,Math.round(p.y*1000))
+    // Keep the existing 12-byte format. Two formerly spare flag bits
+    // mark 5 mm vertical units and levels relative to the water datum.
+    // Millimetres alone overflow above 32.767 m on the longer bridges.
+    const wide=!!p.absolute||Math.abs(p.y)>30
+    view.setInt16(k+6,Math.round(p.y*(wide?200:1000)))
     view.setUint16(k+8,Math.round(p.heading/turn*65536))
     view.setInt8(k+10,Math.round(p.steering*127))
-    view.setUint8(k+11,+p.braking)
+    view.setUint8(k+11,+p.braking|(wide?2:0)|(p.absolute?4:0))
   }
   let body=''
   for(let k=0;k<bytes.length;k+=8192)body+=String.fromCharCode(...bytes.subarray(k,k+8192))
@@ -60,8 +65,9 @@ function pack(samples:ShadowPose[]) {
 }
 function unpack(b:DataView,i:number):ShadowPose{
   const k=i*stride
-  return {x:get(b,k),z:get(b,k+3),y:b.getInt16(k+6)*.001,
-    heading:b.getUint16(k+8)*turn/65536,steering:b.getInt8(k+10)/127,braking:!!b.getUint8(k+11)}
+  const flags=b.getUint8(k+11)
+  return {x:get(b,k),z:get(b,k+3),y:b.getInt16(k+6)*(flags&2?.005:.001),absolute:!!(flags&4),
+    heading:b.getUint16(k+8)*turn/65536,steering:b.getInt8(k+10)/127,braking:!!(flags&1)}
 }
 
 export class Recorder {
@@ -137,9 +143,8 @@ export class TapeShelf {
       const i=Math.min(last-1,Math.floor(t*rate))
       const a=unpack(view,i),b=unpack(view,i+1)
       const d=gap(a,b)
-      // Heights are encoded as signed millimetres. Admit the East River
-      // crossing but reject impossible deck changes in local recordings.
-      if(d>4 || a.y< -1 || b.y< -1 || a.y>30 || b.y>30 || Math.abs(b.y-a.y)>1)return
+      // Retain strict continuity even for the highest bridge recordings.
+      if(d>4 || a.y< -1 || b.y< -1 || a.y>100 || b.y>100 || Math.abs(b.y-a.y)>1)return
       const factor=clip((t*rate-i)/(i===last-1?record*rate-i:1))
       const p=between(a,b,factor)
       if(p.y>1&&d>.04)p.pitch=Math.atan2(b.y-a.y,d)
@@ -185,7 +190,7 @@ export function paceCar(session:Session,model:VehicleModel):Rival {
     const d=ds*(low+q*(v[low]*2+q*(v[high]-v[low]))/(v[low]+v[high]))
     const p=pointAt(route,d)
     const pitch=p.y>1?Math.atan2(pointAt(route,d+1.5).y-pointAt(route,d-1.5).y,3):undefined
-    return {x:p.x,z:p.z,y:p.y,pitch,heading:bearing(d),
+    return {x:p.x,z:p.z,y:p.y,absolute:p.absolute,pitch,heading:bearing(d),
       steering:Math.max(-1,Math.min(1,angle(bearing(d-3),bearing(d+3)))),braking:v[high]<v[low]-.2}
   }}
 }

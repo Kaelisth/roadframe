@@ -1,3 +1,4 @@
+import { bayAngle, bayCity, pointST } from './bayBridge'
 import { WORLD_SIZE, tileCorner, mercatorOf } from '../core/geo'
 import type { TileId } from './types'
 
@@ -31,7 +32,18 @@ function harbourMask({x,z,yaw,w:width,d:depth}:typeof waterfront.ambrose){
     east:x*Math.cos(base.yaw)+z*Math.sin(base.yaw),south:z*Math.cos(base.yaw)-x*Math.sin(base.yaw)}
 }
 const {x,z,yaw,tower}=manhattanSpan
+// OpenMapTiles records concrete piers and suspension towers in the
+// building layer. Only these surveyed footprints are replaced.
+const bayPiers=[
+  [257,3,32,11],[963,3.5,34,12],[1343,3.5,36,69],
+  [1722,3.6,35,14],[2427,3.8,35,13],[2913,4,52,6],
+  [3894,76,19,27],[3800,58,56,23],[3539,25,25,24],
+].map(([u,t,width,depth])=>{
+  const p=pointST(u,t)
+  return {...bayCity,east:p.x,south:p.z,width,depth,yaw:Math.PI-bayAngle}
+})
 export const structureMasks=[
+  ...bayPiers,
   ...Object.values(waterfront).map(harbourMask),
   ...[-tower,tower].map(u=>harbourMask({x:x+u*Math.sin(yaw),z:z+u*Math.cos(yaw),yaw,w:36,d:14})),
   ...sights.flatMap(site=>site.footprints.map(([along,width,depth])=>({

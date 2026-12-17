@@ -8,7 +8,7 @@ export type Section = {
   distance: number; length: number; curb: boolean; rail: boolean; sidewalk: boolean
   approach?:import('../map/eastRiver').Crossing
   country?:'alpine'|'coast'|'pass'|'desert'|'road'; winding?:boolean
-  paint: boolean; cable?:boolean; span?: 'gate'|'brooklyn'|'manhattan'|'fuji'|'eiffel'|'tokyo-tower'
+  paint: boolean; cable?:boolean; span?: 'gate'|'brooklyn'|'bay'|'manhattan'|'fuji'|'eiffel'|'tokyo-tower'
 }
 export interface RoadBatch extends FacetBatch {
   approach?:import('../map/eastRiver').Crossing
@@ -61,7 +61,7 @@ export function paintRoad(batch: RoadBatch, s: Section, left: Interval[], right:
   }
   for (const side of [-1,1]) for (const [start,end] of side<0 ? left : right) {
     const x = (half-.29)*side
-    patch(start*s.length,end*s.length,x-.059,x+.059,s.span==='gate' && side<0?0xf0b447:0xc7c8bf,.006)
+    patch(start*s.length,end*s.length,x-.059,x+.059,(s.span==='gate'||s.span==='bay') && side<0?0xf0b447:0xc7c8bf,.006)
   }
   const bars = Math.max(4,Math.round((s.width-1)/.825))
   const pitch = (s.width-1)/bars

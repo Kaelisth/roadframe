@@ -81,9 +81,10 @@ function course(code,model,t){
   for(let i=0;i<21;i++)car.update(.05,constraint,terrain)
   const state=()=>({x:car.position.x,z:car.position.z,heading:car.heading,layer:constraint.road?.line.layer,
     speed:car.speed,sliding:constraint.sliding,source:'archive',key:constraint.road?.key,model,steering:car.steering,
-    deck:car.deck,recovering:constraint.recovering,driveSide:site.driveSide})
+    deck:constraint.road?.crossing?.bay?car.position.y:car.deck,absolute:!!constraint.road?.crossing?.bay,
+    recovering:constraint.recovering,driveSide:site.driveSide})
   const origin=state(),stage=stageAt(frame,origin)
-  const roads=index.query(origin.x,origin.z,id==='monument'?5300:1800)
+  const roads=index.query(origin.x,origin.z,id==='monument'||stage?.continuation==='bay'?5300:1800)
   extendStage(stage,frame,index,roads)
   const trip=plan({roads,origin,places:[],stage}).board.sprint
   const route=trip.legs[0].route
@@ -265,4 +266,52 @@ test('R4 tripmaster shares road-book chainage, reads the hill and never mistakes
   assert.ok(Math.abs(parseFloat(display[3])-chart.levels[0])<3)
   assert.deepEqual(tripReading({...origin,guide:{...guide,lost:true}}).slice(0,2),['OFF','682 m'])
   assert.deepEqual(tripReading({heading:-Math.PI/2,x:0,z:0}),['W','270°','UNIT','R4.19'])
+})
+
+for(const [code,way,metres,gates,layers] of [
+  ['bay-bridge','west',3055,9,[2]],
+  ['eastbound','east',6898,17,[1,0,-2,0,2]],
+  ['skyway','west',7012,17,[2,3,-1,2]],
+])test(`${code} · maintain the surveyed deck through layer changes, shifts and full tape playback`,t=>{
+  const {car,advance,constraint,origin,state,route,runs,trip}=course(code,'gt',t)
+  assert.ok(Math.abs(route.length-metres)<7,route.length+' m')
+  assert.equal(route.controls.length,gates-1)
+  assert.ok(runs.start(trip,true))
+  const session=runs.active,trace=new Recorder(origin,true)
+  const anchor={...origin},samples=[],actual=[]
+  let shifts=0,worst=0,limit=0,height=0,last=car.position.y
+  for(let i=0;i<7000&&!session.stopped;i++){
+    const dt=.05,input=runs.cruiseInput(dt,false)
+    assert.ok(input,`Assist lost at ${session.guide.cursor} m`)
+    car.setAnalog(input)
+    const delta=advance(dt)
+    if(delta){anchor.x+=delta.x;anchor.z+=delta.z;shifts++}
+    const driver=state()
+    runs.update(dt,driver)
+    const at=session.guide.cursor
+    assert.equal(constraint.road?.crossing?.bay,way,at+' m')
+    assert.ok(driver.absolute&&!driver.recovering&&!driver.sliding,at+' m')
+    if(driver.layer!==actual.at(-1))actual.push(driver.layer)
+    const step=Math.abs(driver.deck-last)
+    assert.ok(step<.05,`${step} m step at ${at}`)
+    last=driver.deck
+    height=Math.max(height,last)
+    limit=Math.max(limit,driver.speed)
+    worst=Math.max(worst,locate(route,driver,at).offset)
+    if(i%17===0)samples.push([session.elapsed,last])
+    trace.take(session.elapsed,driver,anchor)
+  }
+  assert.deepEqual(actual,layers)
+  assert.equal(shifts,gates===9?1:3)
+  assert.equal(session.result?.grade,'Finish')
+  assert.equal(session.splits.length,gates)
+  assert.ok(worst<.24 && limit*3.6>87,`${worst} m, ${limit*3.6} km/h`)
+  assert.ok(Math.abs(height-(way==='west'?79.4:71.36))<.12)
+  const shelf=new TapeShelf()
+  shelf.replace(code,trace.finish(code,session.splits))
+  const playback=shelf.rival(code,session.elapsed)
+  for(const [time,y] of samples){
+    const pose=playback.sample(time,anchor)
+    assert.ok(pose.absolute&&Math.abs(pose.y-y)<.006,`${pose.y} vs ${y} at ${time} s`)
+  }
 })

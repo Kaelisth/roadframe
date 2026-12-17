@@ -95,8 +95,8 @@ export class GhostCar {
     }
     const mesh=this.mesh
     mesh.visible=true
-    mesh.position.set(p.x,p.y+(grade?.elevation(p.x,p.z)??0),p.z)
-    setIncline(mesh.rotation,grade,p.x,p.z,-p.heading)
+    mesh.position.set(p.x,p.y+(p.absolute?0:grade?.elevation(p.x,p.z)??0),p.z)
+    setIncline(mesh.rotation,p.absolute?undefined:grade,p.x,p.z,-p.heading)
     if(p.pitch!==undefined)mesh.rotation.x=p.pitch
     mesh.material.uniforms.presence.value=Math.min(1,(d-2.9)/5,(209-d)/78)
     mesh.material.uniforms.braking.value=+p.braking

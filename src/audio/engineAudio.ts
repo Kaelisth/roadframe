@@ -63,12 +63,28 @@ function makeGraph(ctx: AudioContext) {
   noise.connect(airflow)
   noise.connect(scrub)
   drops.connect(patter)
+  // First reflections from about 10 m to each wall. Two damped,
+  // slightly unequal paths spread out the harmonic comb. No audio
+  // files, extra oscillators, feedback loop or unbounded delay tail.
+  const echo=gain(ctx,0,master)
+  const surfaces:AudioNode[]=[]
+  if(ctx.createDelay){
+    for(const [seconds,frequency] of [[.052,1830],[.091,1085]]){
+      const filter=filtered(ctx,'lowpass',frequency,.62,echo)
+      const delay=ctx.createDelay(.14)
+      delay.delayTime.value=seconds
+      exhaust.connect(delay)
+      rubber.connect(delay)
+      delay.connect(filter)
+      surfaces.push(delay,filter)
+    }
+  }
   const sources = [crank, sub, noise, drops]
   for (const source of sources) source.start()
-  return { master, exhaust, tone, crank, sub, wind, airflow, rubber, scrub, rain,
+  return { master, echo, exhaust, tone, crank, sub, wind, airflow, rubber, scrub, rain,
     stop() {
       for (const source of sources) { source.stop(); source.disconnect() }
-      for (const node of [body, tone, exhaust, wind, airflow, rubber, scrub, rain, patter, master]) node.disconnect()
+      for (const node of [body, tone, exhaust, wind, airflow, rubber, scrub, rain, patter, echo, ...surfaces, master]) node.disconnect()
       noise.buffer = drops.buffer = null
     },
   }
@@ -142,7 +158,7 @@ export class EngineAudio {
     return this.active
   }
 
-  update(speed: number, throttle: number, handbrake: boolean, raining: boolean, paused: boolean, voice=1, reading?:TachReading) {
+  update(speed: number, throttle: number, handbrake: boolean, raining: boolean, paused: boolean, voice=1, reading?:TachReading, exposure?:{shelter:number;tunnel:number}) {
     if (this.paused !== paused) { this.paused = paused; this.volume() }
     const ctx = this.context, g = this.graph
     if (!ctx || !g || !this.active || paused || ctx.state !== 'running') return
@@ -159,10 +175,12 @@ export class EngineAudio {
     g.tone.frequency.setTargetAtTime(185 + .14 * note.rpm * voice + 350 * load, now, .11)
     g.exhaust.gain.setTargetAtTime(.088 + .055 * load + .018 * v, now, .08)
     g.airflow.frequency.setTargetAtTime(380 + 1230 * v, now, .22)
-    g.wind.gain.setTargetAtTime((voice<1?.274:.19) * v * v, now, .22)
+    const shelter=exposure?.shelter??0,tunnel=exposure?.tunnel??0
+    g.echo.gain.setTargetAtTime(.108*shelter+.194*tunnel,now,.136)
+    g.wind.gain.setTargetAtTime((voice<1?.274:.19) * v * v * (1-.27*shelter), now, .22)
     g.scrub.frequency.setTargetAtTime(1450 + 710 * v, now, .10)
     g.rubber.gain.setTargetAtTime(handbrake ? Math.min(.12, v * .42) : 0, now, .055)
-    g.rain.gain.setTargetAtTime(raining ? .105 : 0, now, .3)
+    g.rain.gain.setTargetAtTime(raining ? .105*(1-.96*shelter) : 0, now, .3)
   }
 
   dispose(): Promise<void> {

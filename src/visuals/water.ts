@@ -9,6 +9,8 @@ export class WaterFinish {
   private target={value:null as Texture|null}
   private elevation={value:0}
 
+  get optics(){return {projector:this.projection,enabled:this.elevation,skyline:this.target,phase:this.phase}}
+
   constructor(surface:MeshLambertMaterial,chart:{value:Vector3},night:{value:number},style={value:0}) {
     surface.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,{
@@ -92,7 +94,7 @@ export class WaterFinish {
           #ifdef USE_FOG
             float factor=waterType<-.5 ? .048 : waterType>.5 && shore.y<-.6 ? .109 : .36;
             float haze=factor*pow(fogDensity*vFogDepth,2.);
-            if(uRiverCity==3.){
+            if(uRiverCity==3.||uRiverCity==4.){
               float weather=max(0.,fogDensity-.00305);
               haze=max(0.,vFogDepth)*(.168*fogDensity+.63*weather);
             }

@@ -15,6 +15,7 @@ try {
   const {unpackDistrict,atlasRadius,firstRow,lastColumn}=await load('map/archive')
   const {buildLive}=await load('workers/decode')
   const limit=process.argv.slice(3)
+  const rawSpans=process.env.ROADFRAME_RAW_CROSSING==='1'
   for(const city of DEPARTURES.filter(c=>(limit.length?limit:['san-francisco','paris','eiffel']).includes(c.id))) {
     const raw=gunzipSync(await readFile('src/data/atlas/'+city.id+'.bin'))
     const db=unpackDistrict(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength))
@@ -26,11 +27,12 @@ try {
       const bytes=db.get((sourceId.y<<14)+sourceId.x)
       const t=frame.tileTransform(id)
       const p=(x,z)=>[Math.round((t.x+x*t.scale)*100)/100,Math.round((t.z+z*t.scale)*100)/100]
-      const {plan,centerlines}=buildLive({id,size:frame.tileGroundSize(id),source:'archive',sourceId,bytes:bytes.slice().buffer,planOnly:true})
+      const {plan,centerlines}=buildLive({id,size:frame.tileGroundSize(id),source:'archive',sourceId,bytes:bytes.slice().buffer,planOnly:true,unregistered:rawSpans})
       for(const line of centerlines) {
         const lakeside=city.id==='fuji' && y===home.y-1 && (x===home.x||x===home.x+1)
         const major=lakeside&&['primary','secondary','trunk'].includes(line.roadClass)
-        if((major||city.id==='furka'&&line.roadClass==='primary')&&line.access!=='private'&&line.access!=='no'){
+        const crossing=city.id==='san-francisco'&&line.crossing?.bay
+        if((crossing||major||city.id==='furka'&&line.roadClass==='primary')&&line.access!=='private'&&line.access!=='no'){
           // Quantise against each tile's true ground span. Endpoints on
           // the bounds are exact and interior samples are within 7 mm.
           const buf=Buffer.alloc(11+line.points.length*2)
@@ -40,6 +42,7 @@ try {
           buf.writeInt8(line.oneWay,8);buf.writeInt8(line.layer,9)
           buf[10]=Number(line.brunnel==='bridge')+2*Number(line.brunnel==='tunnel')+
             4*Number(line.startNode)+8*Number(line.endNode)+
+            64*Number(crossing==='west')+128*Number(crossing==='east')+
             16*Number(line.roadClass==='trunk')+32*Number(line.roadClass==='secondary')
           const c=65535/frame.tileGroundSize(id)
           line.points.forEach((v,i)=>buf.writeUInt16LE(Math.round(v*c),11+2*i))
@@ -70,8 +73,8 @@ try {
         else if(blocks.length) blocks.at(-1).push(ring)
       }
     }
-    await writeFile(cache+'/'+city.id+'-plan.json',JSON.stringify({lon:city.lon,lat:city.lat,streets,blocks,runs,...(water.length?{water}:{})}))
-    if(pass.length)await writeFile('src/data/atlas/habitat/'+(city.id==='fuji'?'northShore':'route19')+'.bin',Buffer.concat(pass))
+    await writeFile(cache+'/'+(rawSpans?'uncorrected.json':city.id+'-plan.json'),JSON.stringify({lon:city.lon,lat:city.lat,streets,blocks,runs,...(water.length?{water}:{})}))
+    if(!rawSpans&&pass.length)await writeFile('src/data/atlas/habitat/'+(city.id==='fuji'?'northShore':city.id==='san-francisco'?'i80':'route19')+'.bin',Buffer.concat(pass))
     if(connections.length)await writeFile('src/data/atlas/approach.json',JSON.stringify(connections)+'\n')
     console.log(city.id,streets.length,blocks.length)
   }

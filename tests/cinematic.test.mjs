@@ -128,3 +128,21 @@ test('street bloom keeps five scales in eight draws, restores renderer state and
   }
   assert.equal(released,1)
 })
+
+test('small-screen AA reuses the final output pass and bypasses on High without extra textures',async()=>{
+  const {fitRoadAA}=await server.ssrLoadModule('/src/visuals/roadAA.ts')
+  const output=new OutputPass()
+  const fit=fitRoadAA(output)
+  const {fragmentShader,uniforms}=output.material
+  assert.equal(uniforms,output.uniforms)
+  assert.match(fragmentShader,/uniform vec2 uFastTexel/)
+  assert.match(fragmentShader,/gl_FragColor.rgb=roadAA/)
+  assert.deepEqual(uniforms.uFastTexel.value.toArray(),[0,0])
+  fit(true,388,830)
+  assert.deepEqual(uniforms.uFastTexel.value.toArray(),[1/388,1/830])
+  fit(true,1920,1080)
+  assert.deepEqual(uniforms.uFastTexel.value.toArray(),[1/1920,1/1080])
+  fit(false,1920,1080)
+  assert.deepEqual(uniforms.uFastTexel.value.toArray(),[0,0])
+  output.dispose()
+})

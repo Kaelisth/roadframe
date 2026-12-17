@@ -6,9 +6,14 @@
 
 ## Offline districts
 
-Each `<departure>.bin` is a GZip stream containing four native z14 records (six for Golden Gate, nine for each of Big Sur, Irohazaka, the East River and Lake Kawaguchi, twelve for downtown San Francisco, 25 for each of Monument Valley and Furka Pass) in little-endian order. Each record contains a 16-bit unsigned tile column, a 16-bit unsigned row, a 32-bit unsigned byte count and that many bytes of [Mapbox Vector Tile](https://github.com/mapbox/vector-tile-spec) data. The origin is the northwest corner. The original tile coordinates and path winding are retained. The worker clips these parents into z15 display tiles.
+Each `<departure>.bin` is a GZip stream containing four native z14 records (six for Golden Gate, nine for each of Big Sur, Irohazaka, the East River and Lake Kawaguchi, 24 for San Francisco and the East Bay, 25 for each of Monument Valley and Furka Pass) in little-endian order. Each record contains a 16-bit unsigned tile column, a 16-bit unsigned row, a 32-bit unsigned byte count and that many bytes of [Mapbox Vector Tile](https://github.com/mapbox/vector-tile-spec) data. The origin is the northwest corner. The original tile coordinates and path winding are retained. The worker clips these parents into z15 display tiles.
 
 `districts.mjs` removes unrelated layers, unused tags, non-motorized transport classes, some remote building footprints and remote POIs, then re-encodes the features. The initial 3 × 3 tiles surround each of the thirteen regions. Golden Gate includes two extra rows to reach the north anchorage. Each extract is independent of the MLIT and elevation data in the parent directory.
+
+## Bay crossing
+
+- `habitat/i80.json` records the OSM-derived westbound and eastbound centre lines in bridge coordinates, in metres. Both run from San Francisco towards Oakland in ascending station order. `habitat/i80.bin` carries the same corrected drivable paths for distant route planning. Each record contains little-endian z15 x, y, vertex count, width in cm (all uint16), signed direction and layer bytes, flags and uint16 coordinate pairs quantised to the tile extent. The top two flag bits identify the west or east carriageway.
+- `habitat/basin.bin` combines OSM water outlines with Mapzen DEM and NAIP-derived terrain statistics. The GZip payload starts with `BAY1` and four uint32 counts for water vertices, water triangles, ground vertices and ground triangles. Water points use two int32 quarter metres, land points use two int16 metres and one int16 sixteenth metre elevation. Horizontal offsets are relative to (3072, −2048) metres east and south of the financial district origin. Triangle indices are uint16 triplets after each vertex block. The final 3 bytes per land vertex describe brightness, vegetation and urban density. See [the data recipe](../../../scripts/geodata/README.md#海湾大桥与耶尔巴布埃纳岛) for separate lidar inputs.
 
 ## Distant skylines
 

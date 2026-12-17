@@ -15,7 +15,7 @@ export type Competitor=0|1|2
 
 export interface RacePose {
   id:Competitor
-  x:number; y:number; z:number
+  x:number; y:number; z:number; absolute?:boolean
   heading:number; pitch:number; roll:number; steer:number
   speed:number; braking:boolean; spin:number
   s:number; lane:number
@@ -155,6 +155,7 @@ export class Race {
     car.x=p.x+mix*(a.x+b.x-2*p.x)+Math.cos(heading)*offset
     car.z=p.z+mix*(a.z+b.z-2*p.z)+Math.sin(heading)*offset
     car.y=p.y
+    car.absolute=p.absolute
     car.heading=heading+car.steer
     car.pitch=Math.atan2(b.y-a.y,Math.max(.01,b.s-a.s))
     car.roll=clamp(-value(this.line[car.id].turn,s)*car.speed*.008,-.056,.056)

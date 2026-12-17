@@ -8,7 +8,11 @@ export function pixelRatio(quality: Quality, width: number, height: number, devi
   const pixels = quality==='high' ? 4_194_304 : 1_638_400
   const native = Math.min(device || 1,quality==='high' ? 1.5 : 1.25,
     Math.sqrt(pixels/(width*height)),maxTexture/Math.max(width,height))
-  return Math.max(1/Math.min(width,height),native*scale)
+  // Small portrait viewports used to fall below 0.15 MP on the lowest
+  // adaptive tier. Preserve a readable windscreen without supersampling
+  // beyond either the requested DPR or the texture and memory ceilings.
+  const floor=Math.min(native,Math.sqrt(327_680/(width*height)))
+  return Math.max(1/Math.min(width,height),floor,native*scale)
 }
 
 const scales = [1,.86,.73,.62] as const

@@ -1,4 +1,5 @@
 import { mercatorOf, tileCorner, WORLD_SIZE } from '../core/geo'
+import { bayHeight, type BayWay } from './bayBridge'
 import survey from '../data/city/river.json'
 import { roadSurfaceY } from './roadSurface'
 import { manhattanSpan, sights } from './sights'
@@ -9,7 +10,18 @@ type Point={x:number;z:number}
  * Only the matched carriageway carries this attribute. A cross street in
  * the exact same X/Z position is still at ground level. */
 export type ManhattanDeck='lower'|'east'|'west'
-export interface Crossing { offset:number; east:number; south:number; deck?:ManhattanDeck }
+export interface Crossing {
+  offset:number; east:number; south:number; deck?:ManhattanDeck
+  bay?:BayWay; transverse?:number; bias?:number
+}
+
+/** Convert both axes together. Transverse coordinates determine the
+ * correction for the surveyed ground beneath a given lane. */
+export function moveAxis(axis:Crossing,x:number,z:number,scale=1):Crossing {
+  const east=axis.east/scale,south=axis.south/scale
+  return {...axis,east,south,offset:axis.offset-x*east-z*south,
+    ...(axis.bay&&{transverse:axis.transverse!+x*south-z*east})}
+}
 const site=sights.find(s=>s.id==='brooklyn')!
 const center=mercatorOf(site.lon,site.lat),cos=Math.cos(site.yaw),sin=Math.sin(site.yaw)
 const latitude=Math.cos(site.lat*Math.PI/180)
@@ -62,6 +74,7 @@ export function manhattanRiseAt(u:number,deck:ManhattanDeck){
 
 export function elevated(axis:Crossing|undefined,x:number,z:number){
   if(!axis)return 0
+  if(axis.bay)return bayHeight(axis,x,z,false)
   const u=axis.offset+axis.east*x+axis.south*z
   return axis.deck?manhattanRiseAt(u,axis.deck):riseAt(u)
 }
@@ -69,7 +82,7 @@ export function elevated(axis:Crossing|undefined,x:number,z:number){
 /** OSM's local layer numbers can coincide even when two independent
  * bridge decks still have several metres of vertical clearance. */
 export function separated(a:Crossing|undefined,b:Crossing|undefined,x:number,z:number){
-  if(!a&&!b||a&&b&&a.deck===b.deck)return false
+  if(!a&&!b||a&&b&&a.deck===b.deck&&a.bay===b.bay)return false
   return Math.abs(elevated(a,x,z)-elevated(b,x,z))>.28
 }
 

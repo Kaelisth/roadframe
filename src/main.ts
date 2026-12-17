@@ -456,7 +456,7 @@ function start(boot: Startup) {
     runs.update(document.hidden ? 0 : movingDt,current ? {
       x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
       vx:car.vx,vz:car.vz,handbrake:car.handbrake,
-      model,driveSide:city.driveSide,deck:car.roadHeight,steering:car.steering,braking:car.braking,
+      model,driveSide:city.driveSide,deck:current.crossing?.bay?car.position.y:car.roadHeight,absolute:!!current.crossing?.bay,steering:car.steering,braking:car.braking,
       speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
     } : undefined)
     const round=runs.drift.round
@@ -486,21 +486,25 @@ function start(boot: Startup) {
     landmarks?.setGrade(stream.grade)
     google?.update(car.position)
     view?.updateWeather(movingDt)
+    const cover=view?.cover
+    const exposed=(cover?.shelter??0)<.69
+    const windscreen=weather==='rain' && exposed
+    car.setNightFactor(Math.max(atmospheres[preset].nightFactor,.85*(cover?.tunnel??0)))
     const driven=runs.position
     const skid=driven&&!driven.sliding&&!driven.recovering&&driven.speed>5?
       Math.max(0,Math.min(1,(Math.abs(slip(driven))-6.5)/21+(driven.handbrake?.43:0))):0
-    if(driven)marks?.update(movingDt,{x:driven.x,z:driven.z,deck:car.roadHeight,heading:car.heading},skid,wet,stream.grade)
-    view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && cameraMode==='chase',
+    if(driven)marks?.update(movingDt,{x:driven.x,z:driven.z,deck:car.deck,crossing:current?.crossing,heading:car.heading},skid,wet,stream.grade)
+    view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && exposed && cameraMode==='chase',
       !wet && cameraMode!=='cockpit'?skid:undefined)
-    wipe=cameraMode==='cockpit' && !photo && weather==='rain'?Math.max(0,wipe)+movingDt:-1
+    wipe=cameraMode==='cockpit' && !photo && windscreen?Math.max(0,wipe)+movingDt:-1
     const modeled=!!(view && cabin?.update(view.camera,cameraMode==='cockpit' && !photo && quality==='high'?{
       model,side:city.driveSide,steering:car.steering,speed:car.speed,dt:movingDt,throttle:car.throttle,
       braking:car.braking,cruise:runs.touring,preset,wipe,tach:car.gearbox.reading,
       onboard:model==='r4'?{guide:runs.guiding,grade:stream.grade,heading:car.heading,x:car.position.x,z:car.position.z}:undefined,
     }:undefined))
     const film=view?.glass(modeled?wipe:-1,city.driveSide,car.speed)
-    cockpit?.update(movingDt, car.steering, car.speed, weather === 'rain' && !(film&&modeled), city.driveSide, car.throttle, preset, modeled, wipe,car.gearbox.reading)
-    audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice,car.gearbox.reading)
+    cockpit?.update(movingDt, car.steering, car.speed, windscreen && !(film&&modeled), city.driveSide, car.throttle, preset, modeled, wipe,car.gearbox.reading)
+    audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice,car.gearbox.reading,cover)
     audio.race(runs.guiding?runs.race:undefined,driven)
     if (view && (cameraMode !== 'cockpit' || photo)) stream.reflectStreet(car.reflections,car.position,index.revision)
     if (view && quality === 'high' && wet) {
@@ -510,6 +514,7 @@ function start(boot: Startup) {
     if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
       !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt,quality==='high')
     if (view) {
+      view.inlet=!!scenery?.inlet && !!current?.crossing?.bay
       view.baseMap(scenery?.baseMap,scenery?.baseMapRadius)
       view.auxiliary=scenery?.auxiliary
       view.lookingGlass=cabin?.auxiliary

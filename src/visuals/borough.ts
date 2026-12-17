@@ -85,7 +85,7 @@ class Outline {
     geometry.setAttribute('parcel',new InterleavedBufferAttribute(packed,3,3))
     const indices=this.indices.slice(0,this.cursor)
     geometry.setIndex(new BufferAttribute(indices.slice(),1).setUsage(DynamicDrawUsage))
-    const material=new ShaderMaterial({uniforms,vertexShader,fragmentShader})
+    const material=new ShaderMaterial({uniforms,vertexShader,fragmentShader,defines:bay?{INLET:1}:{}})
     const mesh=new Mesh(geometry,material)
     mesh.name=(bay?'San Francisco':'Manhattan')+' · surveyed skyline'
     mesh.frustumCulled=false
@@ -236,7 +236,11 @@ const fragmentShader=/*glsl*/`
           (smoothstep(.80,.84,level)*.59+.79*step(.991,level));
       }
     }
-    float blend=exp(-.00065*d)*(.762+.094*level)*(1.-storm);
+    #ifdef INLET
+      float blend=exp(-.000216*d)*(.797+.147*level)*(1.-storm);
+    #else
+      float blend=exp(-.00065*d)*(.762+.094*level)*(1.-storm);
+    #endif
     blend*=.78+.22*smoothstep(.0,.3,level);
     gl_FragColor=vec4(mix(horizon,color,blend),1.);
   }`

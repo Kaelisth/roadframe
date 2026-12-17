@@ -10,10 +10,12 @@ import type { Point, Route, RoutePoint } from '../game/roadGraph'
 /** A single depth-tested ribbon. All markers share one buffer; only cursor
  * and clock change while driving. Layer selection comes from the route. */
 function ribbon(route:Route, goal:RoutePoint,grade?:Grade,cursor=0) {
+  const suspended=new Set<number>()
   const xyz:number[]=[], st:number[]=[], indices:number[]=[]
   function pair(p:Point,y:number,nx:number,nz:number,s:number,kind:number,weld:boolean) {
     const i=xyz.length/3
     for (const side of [-1,1]) {
+      if((kind?goal:(p as RoutePoint)).absolute)suspended.add(xyz.length/3)
       xyz.push(p.x+side*nx,y,p.z+side*nz)
       st.push(side,s,kind)
     }
@@ -41,7 +43,7 @@ function ribbon(route:Route, goal:RoutePoint,grade?:Grade,cursor=0) {
       pair(post,floor+j*3.65,tz*.29,-tx*.29,j,2,j>0)
     }
   }
-  if(grade)drape({positions:xyz,normals:[],indices,cut(a,b,t){
+  if(grade)drape({suspended,positions:xyz,normals:[],indices,cut(a,b,t){
     const i=xyz.length/3
     for (const data of [xyz,st])for(let j=0;j<3;j++)
       data.push(data[a*3+j]+t*(data[b*3+j]-data[a*3+j]))

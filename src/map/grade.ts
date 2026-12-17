@@ -1,10 +1,11 @@
+import island from '../data/city/yerba.bin?url&inline'
 import hills from '../data/nob-hill.bin?url&inline'
 import { mercatorOf, tileCorner, WORLD_SIZE, type LocalFrame } from '../core/geo'
 import type { TileId } from './types'
 import { vergeIndex,type Relief,type WildId } from './terrainDecode'
 import { EXCURSIONS,ROAD_TRIPS } from '../core/cities'
 
-export const GRADE_N=240
+export const GRADE_N=330
 type Survey={lat:number;lon:number;spacing:number;n:number;url?:string;id?:WildId}
 const sites:Survey[]=[
   {lat:37.7913,lon:-122.4014,url:hills,spacing:20,n:GRADE_N},
@@ -31,24 +32,37 @@ export function installRelief(data:Relief) {
   site.relief=data
 }
 
+function chart(url:string,width:number,height:number){
+  const row=atob(url.slice(url.indexOf(',')+1))
+  const h=new Float32Array(width*height)
+  // Delta of deltas, in 1/32 m. Runs below 128 skip flat intervals.
+  let p=0
+  for(let i=0;i<row.length;) {
+    const k=row.charCodeAt(i++)
+    if(k<128)p+=k
+    else {
+      const d=k===128?(row.charCodeAt(i++)|row.charCodeAt(i++)<<8)<<16>>16:k-192
+      h[p++]=d/32
+    }
+  }
+  if(p!==h.length)throw Error('Incomplete street grade')
+  for(let i=1;i<h.length;i++)if(i%width)h[i]+=h[i-1]
+  for(let i=width;i<h.length;i++)h[i]+=h[i-width]
+  return h
+}
+
 function grid(region:typeof districts[number]) {
   if(!region.heights){
-    const row=atob(region.url!.slice(region.url!.indexOf(',')+1))
-    const h=new Float32Array((region.n+1)**2)
-    // Delta of deltas, in 1/32 m. Runs below 128 skip flat intervals.
+    // Disjoint surveys on the same 20 m grid. Reconstruct only once.
+    // Zero is bay level. The western origin remains exactly on a vertex.
     const stride=region.n+1
-    let p=0
-    for(let i=0;i<row.length;) {
-      const k=row.charCodeAt(i++)
-      if(k<128)p+=k
-      else {
-        const d=k===128?(row.charCodeAt(i++)|row.charCodeAt(i++)<<8)<<16>>16:k-192
-        h[p++]=d/32
-      }
+    const h=new Float32Array(stride*stride)
+    const copy=(url:string,x:number,z:number,w:number,n:number)=>{
+      const data=chart(url,w,n)
+      for(let i=0;i<n;i++)h.set(data.subarray(i*w,(i+1)*w),(z+i)*stride+x)
     }
-    if(p!==h.length)throw Error('Incomplete street grade')
-    for(let i=1;i<h.length;i++)if(i%stride)h[i]+=h[i-1]
-    for(let i=stride;i<h.length;i++)h[i]+=h[i-stride]
+    copy(region.url!,0,90,241,241)
+    copy(island,240,43,81,91)
     region.heights=h
   }
   return region.heights
@@ -74,6 +88,7 @@ export class Grade {
     this.relief=region.relief
     this.apron=radius(region)/region.spacing-this.n*.5
     this.precision=region.relief?.inset?.pages?4:region.relief?.inset?8:1
+    if(region.url){x+=900*unit;z-=900*unit}
     this.lowX=x-this.step*this.n*.5
     this.lowZ=z-this.step*this.n*.5
     this.highX=x+this.step*this.n*.5
@@ -84,7 +99,7 @@ export class Grade {
       if(!site.url&&!site.relief)continue
       const {x,z}=frame.toLocal(site.lon,site.lat)
       const scale=frame.tileSize(0)/(WORLD_SIZE*site.unit)
-      if(Math.max(Math.abs(x),Math.abs(z))<radius(site)*scale+3600)
+      if(Math.max(Math.abs(x+(site.url?900*scale:0)),Math.abs(z-(site.url?900*scale:0)))<radius(site)*scale+3600)
         return new Grade(site,x,z,scale)
     }
   }
@@ -104,8 +119,8 @@ export class Grade {
     for(const site of districts){
       if(!site.url&&!site.relief)continue
       const x=(site.x-corner.x)*conversion,z=(site.z-corner.z)*conversion
-      const unit=conversion/site.unit,r=radius(site)*unit
-      if(x< -r||x>span+r||z< -r||z>span+r)continue
+      const unit=conversion/site.unit,r=radius(site)*unit,d=site.url?900*unit:0
+      if(x+d< -r||x+d>span+r||z-d< -r||z-d>span+r)continue
       return new Grade(site,x,z,unit)
     }
   }

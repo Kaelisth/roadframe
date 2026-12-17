@@ -69,15 +69,19 @@ export function paceNotes(route:Route) {
 /** Sample in route metres once. No positions are retained, so a world
  * rebase never invalidates the profile or the pace notes. */
 export function surveyRoute(route:Route,grade?:Grade):Roadbook|undefined {
-  if(!grade?.relief || route.length<65)return
+  const bridge=!!route.path[0]?.absolute&&route.path.every(p=>p.absolute)
+  if((!bridge&&!grade?.relief)||route.length<65)return
   const n=Math.ceil(route.length/4),spacing=route.length/n
-  const levels=new Float32Array(n+1),base=datum[grade.relief.id]
+  const levels=new Float32Array(n+1),base=grade?.relief?datum[grade.relief.id]:0
   let high=-Infinity,low=Infinity
   for(let i=0;i<=n;i++){
     const p=pointAt(route,i*spacing)
-    const apron=grade.apron*grade.step
-    if(p.x<grade.lowX-apron || p.z<grade.lowZ-apron || p.x>grade.highX+apron || p.z>grade.highZ+apron)return
-    const h=grade.elevation(p.x,p.z)+base
+    let h=p.y
+    if(!bridge&&grade){
+      const apron=grade.apron*grade.step
+      if(p.x<grade.lowX-apron || p.z<grade.lowZ-apron || p.x>grade.highX+apron || p.z>grade.highZ+apron)return
+      h=grade.elevation(p.x,p.z)+base
+    }
     levels[i]=h;low=Math.min(h,low);high=Math.max(h,high)
   }
   // Reject quantisation chatter in the accumulated gain, keeping the
@@ -110,10 +114,10 @@ export function roadReading(profile:Roadbook,s:number) {
 /** The HUD and the onboard trip computer must read the same notes. A
  * route keeps its chainage across rebases. A discarded route owns no
  * permanent elevation data, including after source changes. */
-const books=new WeakMap<Route,{id:WildId;profile?:Roadbook}>()
+const books=new WeakMap<Route,{id:WildId|'bay';profile?:Roadbook}>()
 export function routeBook(route:Route,grade?:Grade) {
-  if(!grade?.relief)return
-  const id=grade.relief.id
+  const id=grade?.relief?.id??(route.path[0]?.absolute?'bay':undefined)
+  if(!id)return
   const old=books.get(route)
   if(old?.id===id)return old.profile
   const profile=surveyRoute(route,grade)

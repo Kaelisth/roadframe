@@ -1,3 +1,4 @@
+import { exposure } from '../map/bayBridge'
 import { elevated, type Crossing } from '../map/eastRiver'
 import { PerspectiveCamera, Vector3 } from 'three'
 
@@ -7,6 +8,9 @@ export type CameraMode = 'chase' | 'cockpit' | 'tiltshift'
  * walking speed the same camera eases back into the normal driving rig. */
 const viewpoints:Record<string,{fov:number;eye:number;side:number;lead:number;rise:number;back:number}>={
   paris:{fov:64,eye:1.61,side:0,lead:0,rise:1.65,back:6.93},
+  'bay-bridge':{fov:51,eye:2.43,side:2.26,lead:.5,rise:.64,back:8.06},
+  skyway:{fov:48,eye:2.26,side:-2.21,lead:.58,rise:.53,back:8.66},
+  eastbound:{fov:56,eye:1.64,side:1.53,lead:1.04,rise:.09,back:7.86},
   embarcadero:{fov:52,eye:1.85,side:-2.34,lead:.9,rise:.78,back:8.11},
   hyde:{fov:53,eye:2.35,side:1.6,lead:.75,rise:-.33,back:7.71},
   'nob-hill':{fov:52,eye:2.48,side:-2.24,lead:.86,rise:-.79,back:7.42},
@@ -92,6 +96,7 @@ export class CameraRig {
       this.resetOrbit()
     } else if (!this.canOrbit) this.resetOrbit()
     const speedRatio = Math.min(1, Math.abs(speed) / (120 / 3.6))
+    const {compact}=exposure(this.crossing,car)
     let targetFov: number
     switch (this.mode) {
       case 'chase': {
@@ -142,6 +147,19 @@ export class CameraRig {
         const orbitRadius = back * Math.cos(this.pitch) + Math.abs(Math.sin(angle-this.yaw))*portrait*(etoile?3.7:7.3)
         this.eye.set(car.x - sin * orbitRadius + cos * side, car.y + height + back*Math.sin(this.pitch),
           car.z + cos * orbitRadius + sin * side)
+        if(compact){
+          this.eye.y=Math.min(this.eye.y,car.y+4.15+(1-compact)*8)
+          // An orbit from the outer lane must stay inside the side wall.
+          const axis=this.crossing!,e=axis.east,n=axis.south
+          const across=(car.x-this.eye.x)*n+(this.eye.z-car.z)*e
+          const station=axis.offset+car.x*e+car.z*n
+          const wall=axis.transverse!-car.x*n+car.z*e-(2.974+.000343*station)
+          if(station<3100){
+            const delta=wall+across-Math.max(-9.06,Math.min(9.06,wall+across))
+            this.eye.x+=n*delta*compact
+            this.eye.z-=e*delta*compact
+          }
+        }
         targetFov = blend(56 + 9 * speedRatio,preset && preset.fov+(tower?4:preset===viewpoints.fuji?7:preset===viewpoints.monument?9:0)*tall)
         break
       }
@@ -156,10 +174,18 @@ export class CameraRig {
         // Fixed compass bearing makes successive turns readable in the miniature.
         this.eye.set(car.x - 49, car.y + 89, car.z + 65)
         this.target.set(car.x + 3 * s, car.y + 1.3, car.z - 3 * c)
-        targetFov = 29
+        if(compact){
+          // A miniature from directly overhead would show only the upper
+          // carriageway or the hill. Drop behind the car before the portal.
+          const dx=-s*14.63,dz=c*14.63
+          this.eye.x+=(dx+49)*compact
+          this.eye.z+=(dz-65)*compact
+          this.eye.y-=84.83*compact
+        }
+        targetFov = 29+6*compact
         break
     }
-    if(this.grade && this.mode!=='tiltshift') {
+    if(!this.crossing&&this.grade && this.mode!=='tiltshift') {
       const surface=this.grade.elevation(car.x,car.z)
       if(this.mode==='cockpit'){
         this.target.y+=20*this.grade.rise(car.x,car.z,s,-c,7.5)
@@ -168,13 +194,16 @@ export class CameraRig {
         this.target.y+=this.grade.elevation(this.target.x,this.target.z)-surface
       }
     }
-    if(this.crossing&&this.mode!=='tiltshift'){
-      const axis=this.crossing,datum=elevated(axis,car.x,car.z)
+    if(this.crossing&&(this.mode!=='tiltshift'||compact>0)){
+      const axis=this.crossing
+      const h=(x:number,z:number)=>elevated(axis,x,z)+(this.grade?.elevation(x,z)??0)
+      const datum=h(car.x,car.z)
       if(this.mode==='cockpit'){
-        this.target.y+=20*(elevated(axis,car.x+s*3,car.z-c*3)-elevated(axis,car.x-s*3,car.z+c*3))/6
+        this.target.y+=20*(h(car.x+s*3,car.z-c*3)-h(car.x-s*3,car.z+c*3))/6
       }else{
-        this.eye.y+=elevated(axis,this.eye.x,this.eye.z)-datum
-        this.target.y+=elevated(axis,this.target.x,this.target.z)-datum
+        const f=this.mode==='tiltshift'?compact:1
+        this.eye.y+=(h(this.eye.x,this.eye.z)-datum)*f
+        this.target.y+=(h(this.target.x,this.target.z)-datum)*f
       }
     }
     const fov = reset ? targetFov : this.camera.fov + (targetFov - this.camera.fov) * (1 - Math.exp(-3.2 * dt))

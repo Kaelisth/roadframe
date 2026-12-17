@@ -77,7 +77,7 @@ export class RaceCars {
     if(!this.parts)return
     for(const c of race.cars){
       const {mesh,light,motion}=this.parts.grid[c.id]
-      const height=c.y+(grade?.elevation(c.x,c.z)??0)
+      const height=c.y+(c.absolute?0:grade?.elevation(c.x,c.z)??0)
       const x=c.x-player.x,z=c.z-player.z,dx=eye.x-player.x,dz=eye.z-player.z
       // Fade only if a car cuts through the player or fills the chase
       // camera. Adjacent side-by-side racing should stay fully opaque.
@@ -93,7 +93,7 @@ export class RaceCars {
       mesh.visible=light.z>.015
       if(!mesh.visible)continue
       mesh.position.set(c.x,height,c.z)
-      setIncline(mesh.rotation,grade,c.x,c.z,-c.heading)
+      setIncline(mesh.rotation,c.absolute?undefined:grade,c.x,c.z,-c.heading)
       if(c.y>1 || Math.abs(c.pitch)>.015)mesh.rotation.x+=c.pitch
       motion.set(c.spin,c.steer-.86*c.roll,c.roll,c.braking?-.024:.003)
     }

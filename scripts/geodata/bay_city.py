@@ -32,7 +32,7 @@ def survey(cache):
     return json.loads(roof.read_text()),json.loads(workers.read_text())
 
 
-def scan(cache,name='survey',contains=None):
+def scan(cache,name='survey',contains=None,*,source=USGS,depth=6,deck=False):
     """Load returns to depth six. Preserve NAVD88 heights, classify the
     ground separately, remove USGS low/high noise and water. Bound the
     import to the playable part of the financial district and Nob Hill."""
@@ -43,31 +43,38 @@ def scan(cache,name='survey',contains=None):
     if contains is None:
         def contains(x,z,margin):
             return (abs(x+170)<1500+margin)&(abs(z)<1380+margin)
-    root=json.loads(fetch(cache,USGS+'ept.json','ept.json').read_text())
+    cache.mkdir(exist_ok=True,parents=True)
+    root=json.loads(fetch(cache,source+'ept.json','ept.json').read_text())
     x0,z0,y0,x1,_,_=root['bounds']
     span=x1-x0
-    nodes=json.loads(fetch(cache,USGS+'ept-hierarchy/0-0-0-0.json','0-0-0-0.json').read_text())
+    def directory(node):
+        return json.loads(fetch(cache,source+'ept-hierarchy/'+node+'.json',node+'.json').read_text())
     chosen=[]
     def overlaps(key):
         n,x,z,y=map(int,key.split('-'))
         step=span/2**n
-        if n<3 or n>6 or y0+y*step>368 or y0+(y+1)*step< -8:
+        if n>depth or y0+y*step>368 or y0+(y+1)*step< -8:
             return False
         dx=(x0+(x+.5)*step-ORIGIN[0])*K
         dz=(ORIGIN[1]-z0-(z+.5)*step)*K
         return contains(dx,dz,step*K/2)
-    for key in nodes:
-        if overlaps(key):
-            chosen.append(key)
+    def walk(root):
+        for key,count in directory(root).items():
+            if not overlaps(key):continue
+            if count==-1 and key!=root and int(key.split('-')[0])<depth:
+                walk(key)
+            elif int(key.split('-')[0])>=3:
+                chosen.append(key)
+    walk('0-0-0-0')
     print('Processing',len(chosen),'3DEP nodes',flush=True)
     def part(key):
-        packet=fetch(cache,USGS+'ept-data/'+key+'.laz',key+'.laz')
+        packet=fetch(cache,source+'ept-data/'+key+'.laz',key+'.laz')
         r=laspy.read(packet,laz_backend=laspy.LazBackend.Lazrs)
         x=(np.asarray(r.x)-ORIGIN[0])*K
         z=(ORIGIN[1]-np.asarray(r.y))*K
         h=np.asarray(r.z)
         c=np.asarray(r.classification)
-        good=contains(x,z,0)&(h<368)&(h> -6)&((c==1)|(c==2)|(c==6))
+        good=contains(x,z,0)&(h<368)&(h> -6)&((c==1)|(c==2)|(c==6)|(deck&(c==17)))
         return np.stack([arr[good] for arr in [x,z,h,c,np.asarray(r.intensity)]],axis=1).astype('f4')
     with ThreadPoolExecutor(max_workers=4) as pool:
         result=[]

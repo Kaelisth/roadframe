@@ -100,6 +100,24 @@ python scripts/geodata/bay_city.py ../sf-cache
 - [USGS、USDA NAIP 航片](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer) 的四幅 2048 × 2048 样本仅用于估计屋顶色彩。按户剔除遮挡与极端回波，依据屋面高度分布和内缩范围重建楼翼。`src/data/city/downtown-sf.bin` 使用 gzip、`SFC1` 小端分瓦片索引，量化单位为 1/32 米。共 7,329 组轮廓，2,050 组有多层退台，5,362 组有层数信息。跨瓦片保留同一地基和完整多边形，在工作线程裁切。远景只保留可辨识的天际线。
 - 钟塔、181 Fremont的斜撑、Salesforce Tower 的弧形幕墙、教堂的玫瑰窗和海德街的凸窗为造型复原。体块颜色、门窗分格和楼顶造型含推断。实测数据年代不一，个别屋顶缺测，建筑与道路可能局部相交。地图只用于游戏。
 
+## 海湾大桥与耶尔巴布埃纳岛
+
+先按上节准备旧金山测绘环境。还需要 pydelatin 0.4.0、Shapely 2.1 或更新版本（含 GEOS 3.10 以上的约束三角化）。若保留仓库中的 24 块旧金山 z14 数据，可以跳过第一步。开放地图更新后，必须重新核对 `bay_crossing.py` 的车道段序号与方向。提取时会校验类别、单行标志、里程单调性与接缝。
+
+```sh
+node scripts/geodata/districts.mjs ../osm-cache san-francisco
+ROADFRAME_RAW_CROSSING=1 node scripts/geodata/plan.mjs ../sf-cache san-francisco
+python scripts/geodata/bay_crossing.py ../sf-cache
+node scripts/geodata/plan.mjs ../sf-cache san-francisco
+node scripts/geodata/bay_basin.mjs ../osm-cache ../sf-cache/ridges
+python scripts/geodata/bay_ridges.py ../sf-cache
+```
+
+- 对 [CA_SanFrancisco_1_B23](https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/ept.json) 与 [CA_AlamedaCo_2_2021](https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_2_2021/ept.json) 两区的 USGS 3DEP 点云做空间和层级筛选。用桥面分类点沿轴线每 7 米取中位数，稳健拟合连续高程。`suspension.json` 保存插值节点。下层不可见段按两层间距推算，隧道内由洞口实测约束。桁架、塔柱、灯光与指路牌依据道路位置重新绘制，采用适合游戏视距和通行净空的间距。
+- `yerba.bin` 是岛体地面和隧道底部的高度网格。`tunnel.bin` 保存上方山体的 117 × 37 个五米间隔剖面样点，每单位 0.5 米。`eucalyptus.bin` 保存 4,111 个根据非地面回波估计的候选树冠，运行时会排除桥面和净空区域。未辨识真实树种。
+- 远景取 [Mapzen Terrarium](https://registry.opendata.aws/terrain-tiles/) 的高程、© OpenStreetMap contributors 的水域边界与 USGS、USDA NAIP 的地表统计。四幅航片只参与取样。水面和地形分别为 9,571 和 33,505 个三角形。相关派生数据库依据 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 发布。[编码](../../src/data/atlas/README.md#bay-crossing)
+- 生产包检查可执行 `python tests/browser/bayBridge.py http://127.0.0.1:3000/`，加 `--east --phone` 检查触屏竖屏和东行下层。固定步长验证流送、车高、声场切换与资源回收，不能据此推断设备帧率。
+
 ## 大苏尔海岸和日光伊吕波山道
 
 `bixby` 和 `iroha` 将开放的 [Terrarium](https://registry.opendata.aws/terrain-tiles/) 地形数值与 © OpenStreetMap contributors 的路网和土地利用图层结合。离线路网、林地格网与地形派生数据库依据 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供，格式见 [atlas](../../src/data/atlas/README.md)。桥拱与机件按桥面实长、山谷剖面和典型结构比例重建。路标、林分与路面坡度均经过适合驾驶的调整。

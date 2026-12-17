@@ -619,6 +619,7 @@ export class TileStream {
   }
 
   /** Borrowed by the continuous lake sheet. The stream owns the material. */
+  get water(){return this.materials?.water}
   get lakeMaterial(){return this.materials?.surfaces}
 
   /** A nine-bit mask limits cutouts to resident tiles which supply their own

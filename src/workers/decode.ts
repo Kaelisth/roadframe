@@ -65,7 +65,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
   const childX = ((job.id.x % factor) + factor) % factor
   const childY = job.id.y % factor
   const builder = new TileBuilder(job.size, job.id, job.planOnly, compact)
-  builder.setBasin(job.id)
+  builder.setBasin(job.id,job.unregistered)
   const local = (extent: number) => {
     const m = factor * job.size / extent
     return (p: {x: number; y: number}) => ({ x: p.x * m - childX * job.size, z: p.y * m - childY * job.size })

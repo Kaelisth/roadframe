@@ -16,7 +16,7 @@ export function skylineMesh(key:string) {
   const bytes=Uint8Array.from(atob(url.slice(url.indexOf(',')+1)),c=>c.charCodeAt(0))
   const village=key==='fuji'
   const grid=new DataView(bytes.buffer), material=new ShaderMaterial({
-    defines:village?{KAWAGUCHI:1}:key==='brooklyn'||key==='new-york'||key==='san-francisco'?{EAST_RIVER:1}:{},
+    defines:key==='san-francisco'?{EAST_RIVER:1,INLET:1}:village?{KAWAGUCHI:1}:key==='brooklyn'||key==='new-york'?{EAST_RIVER:1}:{},
     uniforms:{
       horizon:{value:new Color()},sunlight:{value:new Vector3()},night:{value:1},dusk:{value:0},storm:{value:0},
     },
@@ -97,7 +97,11 @@ export function skylineMesh(key:string) {
         float haze=(1.-exp(-.000365*d))*(1.-.21*level);
         float blend=(1.-haze)*smoothstep(410.,630.,d)*(1.-storm);
         #ifdef EAST_RIVER
-          blend=exp(-.00069*d)*(.74+.092*level)*(1.-storm);
+          #ifdef INLET
+            blend=exp(-.000248*d)*(.79+.14*level)*(1.-storm);
+          #else
+            blend=exp(-.00069*d)*(.74+.092*level)*(1.-storm);
+          #endif
           blend*=.79+.21*smoothstep(.01,.37,level);
         #else
           blend*=.07+.93*smoothstep(.01,.37,level);
@@ -236,7 +240,7 @@ export class Horizon {
       }
     }
     if (!this.mesh) return
-    this.mesh.visible=weather!=='fog' && Math.hypot(this.mesh.position.x-x,this.mesh.position.z-z)<3550
+    this.mesh.visible=weather!=='fog' && Math.hypot(this.mesh.position.x-x,this.mesh.position.z-z)<(key==='san-francisco'?9600:3550)
     if (this.mode===preset+weather) return
     this.mode=preset+weather
     const u=this.mesh.material.uniforms

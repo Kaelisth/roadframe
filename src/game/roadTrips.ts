@@ -1,3 +1,4 @@
+import { bayCity,bayPoint } from '../map/bayBridge'
 import { passRoads } from '../map/scenicRoads'
 import highway from '../data/atlas/approach.json'
 import { RoadIndex, type RoadHit } from '../map/roadIndex'
@@ -11,7 +12,7 @@ export const bends=curveNames.map(([label,x,z],i)=>({
 }))
 export interface Checkpoint extends Point {label:string}
 export type Rally={
-  name:string; note:string; checks:Checkpoint[]; end:Point; continuation?:'us163'|'furka'|'fuji'; via?:Anchor[]
+  name:string; note:string; checks:Checkpoint[]; end:Point; continuation?:'us163'|'furka'|'fuji'|'bay'; via?:Anchor[]
 }
 
 /** Long stages exceed the resident 3×3. Project only the missing
@@ -20,7 +21,7 @@ export type Rally={
 export function extendStage(stage:Rally|undefined,frame:LocalFrame,current:RoadIndex,roads:RoadHit[]){
   if(!stage?.continuation)return
   const farther=new RoadIndex({onCenterlines(send){
-    if(stage.continuation==='furka'||stage.continuation==='fuji'){
+    if(stage.continuation!=='us163'){
       // Several bridge ends can share a tile. Emit one load per tile,
       // preserving the direction, genuine vertices and layer transitions.
       for(const {tile,lines} of passRoads(frame,stage.continuation)) {
@@ -40,10 +41,41 @@ export function extendStage(stage:Rally|undefined,frame:LocalFrame,current:RoadI
   farther.dispose()
 }
 
+function bayRoute(frame:LocalFrame,driver:Point):Rally|undefined {
+  const a=frame.toLocal(bayCity.lon,bayCity.lat)
+  if(Math.abs(driver.x-a.x)>7040||Math.abs(driver.z-a.z)>3800)return
+  const k=frame.tileSize(0)/(WORLD_SIZE*Math.cos(bayCity.lat*Math.PI/180))
+  function point(u:number,label='',east=false){
+    const p=bayPoint(u,east?'east':'west')
+    return {x:a.x+k*p.x,z:a.z+k*p.z,label}
+  }
+  const near=(p:Point)=>Math.hypot(p.x-driver.x,p.z-driver.z)<41
+  const whole=near(point(6120))
+  const reverse=near(point(-215,'',true))
+  if(!whole&&!reverse&&!near(point(2660)))return
+  const west:[number,string][]=[
+    [2428,'East pier'],[2040,'Bay lights'],[1722,'Channel'],[1343,'Central anchorage'],
+    [963,'City view'],[630,'The truss'],[257,'West anchorage'],[0,'Rincon Hill'],
+  ]
+  const east:[number,string][]=[
+    [3005,'Double tunnel'],[3390,'Yerba Buena'],[3730,'East span'],[3894,'White tower'],
+    [4460,'The sweep'],[5070,'The viaduct'],[5640,'Tide flats'],[5910,'Oakland'],
+  ]
+  const labels=reverse?[...west.reverse(),...east]:whole?[...east.reverse(),...west]:west
+  return {
+    name:reverse?'To Oakland':whole?'Into San Francisco':'Twin suspensions',
+    note:reverse?'Drive the lower deck to the island and emerge on the skyway.':
+      whole?'Take the skyway, tunnel and west span to the waterfront.':'Cross both suspension spans above the bay.',
+    continuation:'bay',checks:labels.map(([u,label])=>point(u,label,reverse)),end:point(reverse?6160:-395,'',reverse),
+  }
+}
+
 /** Use the same chart scale as the road archive. Return small control
  * points to the route worker, never a second, unconditional racing line. */
 export function stageAt(frame:LocalFrame,driver:Point) {
   if(!frame?.toLocal)return
+  const bay=bayRoute(frame,driver)
+  if(bay)return bay
   for(const city of [...ROAD_TRIPS,...EXCURSIONS]) {
     const a=frame.toLocal(city.lon,city.lat)
     if(Math.hypot(a.x-driver.x,a.z-driver.z)>(city.id==='furka'?3150:1200))continue

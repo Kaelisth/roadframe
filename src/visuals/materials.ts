@@ -23,6 +23,7 @@ const CHART_PERIOD = 8192
 const CHART_SCALE = CHART_PERIOD / (WORLD_SIZE / 4096)
 const roadVaryings = `
   varying float vRoadDistance;
+  flat varying float vBayDeck;
   varying vec4 vRoad; // lateral metres, road width, lanes, surface kind
   #ifdef USE_NORMALMAP
     varying vec3 vRoadWorld;
@@ -170,6 +171,8 @@ export class TileMaterials {
           vRoad = roadInfo.y>=128.
             ? vec4(uv.x,roadInfo.x*.001,mod(roadInfo.y,64.)-8.,floor(roadInfo.y/64.)-4.)
             : vec4(uv.x, roadInfo);
+          vBayDeck = vRoad.z>=36.?2.:vRoad.z>=18.?1.:0.;
+          vRoad.z -= 18.*vBayDeck;
           vRoadDistance = uv.y;
           #ifdef USE_NORMALMAP
             vRoadWorld = (modelMatrix * vec4(position, 1.0)).xyz;
@@ -192,6 +195,13 @@ export class TileMaterials {
           ${basinNoise}`)
         .replace('#include <map_fragment>', `
           bool asphalt = vRoad.w < .5;
+          bool bridge = vBayDeck>.5;
+          float covered=0.,bore=0.;
+          if(bridge){
+            float u=vRoadDistance;
+            bore=smoothstep(-4.,14.,min(u-2912.,3086.-u));
+            if(vBayDeck>1.5)covered=1.-smoothstep(3170.,3420.,u);
+          }
           float grain = 0.5;
           float wheelWear = 0.0;
           float edgeAO = 0.0;
@@ -353,7 +363,7 @@ export class TileMaterials {
                 float depth = rfDepression(vRoadWorld.xz * uRoadChart.z + uRoadChart.xy) + .04*wheelWear + .045*edgeAO + .082*tar;
                 float level = 1.075 - .558*uWetness;
                 float bank = .032 + min(.10, fwidth(depth));
-                water = smoothstep(level-bank,level+bank,depth) * smoothstep(.04,.45,uWetness);
+                water = smoothstep(level-bank,level+bank,depth) * smoothstep(.04,.45,uWetness) * (1.-max(.68*covered,.95*bore));
                 if (uRainPhase >= 0. && water > .05) {
                   float proximity = 1.-smoothstep(9.,24.,length(cameraPosition-vRoadWorld));
                   if (proximity > 0.) {
@@ -399,6 +409,8 @@ export class TileMaterials {
         .replace('#include <fog_fragment>',`
           if (uRural) {
             ${hazeOnPass('(uDesert?.071:.168)')}
+          } else if (bridge) {
+            ${hazeOnPass('.171')}
           } else {
             #include <fog_fragment>
           }`)
@@ -506,6 +518,33 @@ export class TileMaterials {
               outgoingLight += vec3(3.6,.060,.017) * reflection * energy * visible;
             }
           #endif
+          if (bridge) {
+            float lateral=abs(vRoad.x-.5*vRoad.y);
+            float side=1.-smoothstep(4.9,9.,lateral);
+            float delta=vRoadDistance-2912.;
+            float pool=.5-.5*cos(1.7333*delta);
+            float ribs=.5+.5*cos(.4363*vRoadDistance-.722);
+            float arm=smoothstep(0.,4.,lateral)*(1.-smoothstep(6.,9.,lateral));
+            float ceiling=max(covered*.63,bore);
+            outgoingLight*=mix(1.,.19,ceiling);
+            vec3 tube=vec3(.173,.238,.293)*(.17+.58*arm)*(.32+ribs*.28);
+            vec3 gallery=vec3(.413,.243,.105)*(.49+arm*.57)*(.81+.17*pool);
+            outgoingLight+=diffuseColor.rgb*mix(tube*covered,gallery,bore);
+            outgoingLight*=.84+.16*side;
+            if(!asphalt)outgoingLight+=.096*diffuseColor.rgb*max(uNightFactor,ceiling);
+            // Black expansion joints and paired ceramic lane markers.
+            if(asphalt) {
+              float gap=abs(mod(vRoadDistance+36.,72.)-36.);
+              float joint=1.-smoothstep(.045-alongSoft,.062+alongSoft,gap);
+              outgoingLight*=1.-.64*joint*(1.-smoothstep(.06,.29,alongSoft));
+              float rib=abs(mod(vRoad.x+.1,3.572)-.252);
+              float bead=abs(mod(vRoadDistance+.5,13.)-.85);
+              float stud=(1.-smoothstep(.036-edgeSoft,.061+edgeSoft,rib))
+                          *(1.-smoothstep(.047-alongSoft,.082+alongSoft,bead));
+              float flash=.37+uNightFactor*.81;
+              outgoingLight+=vec3(.87,.82,.64)*stud*flash*(1.-smoothstep(.05,.5,alongSoft));
+            }
+          }
           // Stop a near headlight on a painted barrier from feeding an
           // unbounded hot pixel to all five bloom bands. Retain hue.
           if(vRoad.w>1.5){

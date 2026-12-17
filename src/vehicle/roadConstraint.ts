@@ -1,4 +1,4 @@
-import { separated } from '../map/eastRiver'
+import { moveAxis, separated } from '../map/eastRiver'
 import type { RoadHit, RoadIndex } from '../map/roadIndex'
 import { sameNetwork, type Source } from '../map/types'
 import { roadSurfaceY } from '../map/roadSurface'
@@ -165,7 +165,7 @@ export class RoadConstraint {
   shift(dx: number, dz: number) {
     if(this.road?.crossing){
       const axis=this.road.crossing
-      this.road.crossing={...axis,offset:axis.offset-dx*axis.east-dz*axis.south}
+      this.road.crossing=moveAxis(axis,dx,dz)
     }
     if (this.departure) { this.departure.x += dx; this.departure.z += dz }
   }
@@ -197,6 +197,16 @@ export class RoadConstraint {
     // location. Do not carry this offset into the first live street selection.
     const origin = !this.requested && this.departure ? this.departure : m
     let hit = this.index.nearest(origin.x, origin.z)
+    if(hit?.crossing?.bay&&!this.requested&&!this.driven){
+      // The two tunnel drives have identical projected positions. Select
+      // the signed deck before applying the one-way spawn heading.
+      const dx=Math.sin(origin.heading),dz=-Math.cos(origin.heading)
+      if(hit.directionX*dx+hit.directionZ*dz<0){
+        const other=this.index.query(origin.x,origin.z,hit.distance+.6)
+          .find(h=>h.source===hit!.source&&h.crossing?.bay&&h.directionX*dx+h.directionZ*dz>0)
+        if(other)hit=other
+      }
+    }
     // The Financial District pin falls between a four-metre loading alley
     // and Bush St. Prefer an equally close through street for this departure
     // only. Ordinary searches, emergency respawns and manual R stay exact.

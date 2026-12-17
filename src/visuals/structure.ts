@@ -162,12 +162,12 @@ export class Structure {
       }
     }
   }
-  join(group:Group,canyon=false,decorate?:(shader:import('three').WebGLProgramParametersWithUniforms)=>void) {
+  join(group:Group,canyon=false,decorate?:(shader:import('three').WebGLProgramParametersWithUniforms)=>void,variant='shelf-details') {
     const night={value:1}
     const material=new MeshStandardMaterial({roughness:.52,metalness:.19})
     const depth=new MeshDepthMaterial({depthPacking:RGBADepthPacking})
     material.name='Painted structural steel and cut stone'
-    material.customProgramCacheKey=()=>decorate?'shelf-details':canyon?'concrete-arches':'structural-frame'
+    material.customProgramCacheKey=()=>decorate?variant:canyon?'concrete-arches':'structural-frame'
     material.onBeforeCompile=shader=>{
       shader.uniforms.uFloodlights=night
       const varying='varying vec3 vFramePos; flat varying vec2 vFinish; flat varying float vPlane;'

@@ -15,8 +15,10 @@ import { skyVector } from '../visuals/observatory'
 import { CitySky, groundFinish } from '../visuals/sky'
 import { Landscape } from '../visuals/landscape'
 import { TireSpray } from '../visuals/spray'
+import { exposure, skyExposure } from '../map/bayBridge'
 import { RainField } from '../visuals/weather'
 import { CinematicPost, protectHighlights } from '../visuals/cinematicPass'
+import { fitRoadAA } from '../visuals/roadAA'
 import { pixelRatio, ResolutionBudget, type Quality } from '../visuals/quality'
 import { PhotoLens, photoRatio } from './photo'
 import { OrbitInput } from './orbit'
@@ -48,6 +50,7 @@ export class DrivingScene {
   private readonly fog = new FogExp2(atmospheres.night.background, atmospheres.night.fogDensity)
   private readonly hdr: boolean
   private readonly reflections = new Map<LightingPreset, WebGLRenderTarget>()
+  cover=skyExposure
   private readonly rain = new RainField(this.scene)
   private spray?: TireSpray
   private land?:Landscape
@@ -62,6 +65,7 @@ export class DrivingScene {
   private readonly mirror: StreetMirror
   private readonly waterMirror: StreetMirror
   private baseDensity:number = atmospheres.night.fogDensity
+  inlet=false
   panorama=0
   private readonly budget = new ResolutionBudget()
   private departure=''
@@ -120,6 +124,10 @@ export class DrivingScene {
     }
     this.composer.addPass(this.bloom)
     const output = this.output = new OutputPass()
+    const resolve=fitRoadAA(output)
+    // The composer supplies the physical target size on both shutter
+    // captures and adaptive scale changes, including restored frames.
+    output.setSize=(w,h)=>resolve(this.quality==='fast',Math.floor(w),Math.floor(h))
     this.composer.addPass(output)
     this.cinematic = new CinematicPost(this.composer, output, this.camera)
     this.cinematic.setActive(true)
@@ -154,6 +162,8 @@ export class DrivingScene {
 
   updateWeather(dt: number) {
     this.dome.advance(dt,this.quality==='high')
+    this.rain.setEnabled(this.weather==='rain' && this.cover.shelter<.999)
+    this.rain.streaks.material.opacity=.38*(1-this.cover.shelter)
     this.rain.update(dt, this.camera.position)
   }
 
@@ -345,13 +355,8 @@ export class DrivingScene {
     this.land=grade?.relief?new Landscape(this.scene,grade):undefined
     this.ground.visible=!this.land
     this.ground.geometry=hillside(this.land?undefined:grade)
-    if (grade) {
-      this.ground.position.x=(grade.lowX+grade.highX)*.5
-      this.ground.position.z=(grade.lowZ+grade.highZ)*.5
-    }else {
-      this.contactNormal.set(0,1,0)
-      this.ground.position.x=this.ground.position.z=0
-    }
+    if(!grade)this.contactNormal.set(0,1,0)
+    this.ground.position.x=this.ground.position.z=0
     this.refreshScenery()
   }
 
@@ -373,6 +378,7 @@ export class DrivingScene {
 
   follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8,crossing?:Crossing) {
     this.rig.crossing=crossing
+    this.cover=exposure(crossing,car)
     this.driveSpeed=speed
     this.driveDt=dt
     if (snap) {
@@ -394,15 +400,17 @@ export class DrivingScene {
     this.undercarriage.copy(car)
     this.land?.update(car.x,car.z,this.quality==='high',this.preset)
     const g=this.rig.grade
-    if(g) {
+    if(g&&!crossing) {
       this.contactNormal.set(-g.rise(car.x,car.z,1,0,3.8),1,-g.rise(car.x,car.z,0,1,3.8)).normalize()
     }else{
       if(crossing) {
-        const h=(x:number,z:number)=>elevated(crossing,x,z)
+        const h=(x:number,z:number)=>elevated(crossing,x,z)+(g?.elevation(x,z)??0)
         this.contactNormal.set(h(car.x-1,car.z)-h(car.x+1,car.z),2,h(car.x,car.z-1)-h(car.x,car.z+1)).normalize()
       }else this.contactNormal.set(0,1,0)
-      this.ground.position.x = car.x
-      this.ground.position.z = car.z
+      if(!g){
+        this.ground.position.x = car.x
+        this.ground.position.z = car.z
+      }
     }
   }
 
@@ -449,8 +457,10 @@ export class DrivingScene {
     this.dome.pixelScale(this.canvas.height)
     this.dome.mesh.position.copy(this.camera.position)
     const p = this.undercarriage
-    const waterDepth=stream.basinFrame(this.plaza.basin)
+    const waterDepth=stream.basinFrame(this.plaza.basin)||(this.inlet&&this.cover.tunnel<.1?-.126:0)
     if(this.land?.survey.volcano)this.land.setLake(stream.lakeMaterial)
+    const floor=this.ground
+    floor.geometry.userData.restrict?.(this.camera.position.x-floor.position.x,this.camera.position.z-floor.position.z,this.plaza.regional.z>3e7)
     const visibility=this.weather==='fog'?0:this.weather==='rain'?.65:1
     this.fog.density=this.baseDensity*(1-visibility*(this.land?.46:.22*this.panorama))
     stream.sightline.update(this.camera, p.x, this.deck, p.z,!!this.lens)

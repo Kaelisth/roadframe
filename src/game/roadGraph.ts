@@ -1,5 +1,6 @@
 import type { RoadHit } from '../map/roadIndex'
 import type { RoadClass, RoadLine } from '../map/types'
+import { bayHeight } from '../map/bayBridge'
 import { elevated, separated } from '../map/eastRiver'
 import { roadSurfaceY } from '../map/roadSurface'
 
@@ -9,6 +10,8 @@ export interface RoutePoint extends Point {
   /** Cumulative metres. Road properties describe the outgoing link (last point uses the arrival link). */
   s:number
   y:number
+  /** Surveyed bridges store absolute level, independent of the island underneath. */
+  absolute?:boolean
   width:number
   layer:number
   kind: RoadClass
@@ -156,7 +159,9 @@ function explore(start:Vertex,heading:number) {
 
 function node(p:Point,s:number,h:RoadHit):RoutePoint {
   const { layer, roadClass:kind, name, nameEn }=h.line
-  return { x:p.x,z:p.z,s,key:h.key,layer,kind,name,nameEn,width:h.width,y:roadSurfaceY(kind,layer)+elevated(h.crossing,p.x,p.z) }
+  const axis=h.crossing
+  const y=roadSurfaceY(kind,layer)+(axis?.bay?bayHeight(axis,p.x,p.z,true):elevated(axis,p.x,p.z))
+  return {x:p.x,z:p.z,s,key:h.key,layer,kind,name,nameEn,width:h.width,y,...(axis?.bay&&{absolute:true})}
 }
 
 function trace(target:Target):Route|undefined {

@@ -104,6 +104,8 @@ export interface TileData {
 export interface TileJob {
   requestId: number
   planOnly?: boolean
+  /** Authoring only. Export the original lane positions for survey registration. */
+  unregistered?: boolean
   /** Standalone demo grids in the mountains must not follow the canyon floor. */
   flatGrid?: boolean
   id: TileId

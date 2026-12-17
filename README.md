@@ -87,6 +87,8 @@ npm run dev
 
 **旧金山的坡道和海滨**　`?city=embarcadero&source=atlas&time=dusk&car=gt&paint=alpine&wet=1&lang=zh` 从渡轮大厦钟塔前起步。`?city=hyde&source=atlas&car=s72&paint=garnet&time=day&wet=0&lang=zh` 穿过彩色凸窗住宅，`?city=nob-hill&time=day&source=atlas&lang=zh` 可沿加州街追随缆车。市区用 7,329 组建筑轮廓和 3DEP 激光点云还原地形、退台与天际线。玻璃幕墙、钢斜撑、教堂花窗和车站拱廊都是独立建模的细节。外观与路况经过游戏化处理。
 
+**横跨旧金山湾**　从 `?city=skyway&source=atlas&time=dusk&car=gt&paint=alpine&wet=1&lang=zh` 向西，穿岛后在上层看金融区天际线。用 `?city=eastbound&source=atlas&time=night&weather=rain&lang=zh` 走下层，按 **M** 听桥下的雨声衰减和隧道回响。两条路线分别长约 7.01 和 6.90 公里。只想看双悬索段可用 `?city=bay-bridge&source=atlas&time=dusk&lang=zh`。在起点按 **J** 选择计时、比赛或观光巡航。桥面纵坡、海岸和岛体使用公开测绘数据，遮挡部位按两端高度推算。[数据与建模说明](scripts/geodata/README.md#海湾大桥与耶尔巴布埃纳岛)
+
 **瑞士山路**　`?city=gletsch&time=day&source=atlas&wet=0&lang=zh` 从格莱奇驱车经 19 号公路爬升到富尔卡山口，按 **J** 可开计时或观光巡航。`?city=belvedere&car=s72&paint=garnet&time=day&source=atlas&wet=0&lang=zh` 在冰川平台朝向历史酒店出发，按 **K** 拍摄。近处山坡、冰川、原有建筑和路面纵断采用 © swisstopo 开放测绘数据。[制作与许可](scripts/geodata/README.md#富尔卡山口与冰川酒店)
 
 选择目的地后按 **前往**。自定义坐标先填纬度、再填经度，通行侧默认右行，可手动切换。通行侧决定驾驶员位置和车流的车道偏移。纬度受 Web Mercator 限制，超出约 ±85.05113° 的值会投影到地图边缘。
@@ -112,7 +114,7 @@ npm run dev
 | --- | --- | --- |
 | 柏油与光照 | 骨料法线、积水、雨纹、近景平面反射、有限范围阴影、轮胎水雾 | 简化路面着色，保留路缘、标线、护栏和灯光 |
 | 街道 | 镂空叶簇、灌木、行人、分层橱窗和车流 | 低面数实体树冠，省略灌木、行人，减少雨丝 |
-| 后处理 | 支持 HDR 时开启 Bloom，可关闭电影后处理 | 旁路 Bloom、SMAA、暗角及速度模糊 |
+| 后处理 | 支持 HDR 时开启 Bloom，可关闭电影后处理 | 在最终输出合并细线抗锯齿，旁路 Bloom、SMAA、暗角及速度模糊 |
 | 场景分辨率上限 | 1.5 倍像素比，约 419 万像素 | 1.25 倍像素比，约 164 万像素 |
 
 [在同一街口对比 High 与 Fast](docs/validation.md#同一视角的画质对比)

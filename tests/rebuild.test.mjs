@@ -113,6 +113,12 @@ test('adaptive quality ignores hitches, steps down on sustained load, then resto
   assert.equal(budget.scale,1)
   assert.equal(pixelRatio('high',390,844,3,1,8192),1.5)
   assert.equal(pixelRatio('fast',390,844,3,1,8192),1.25)
+  assert.equal(pixelRatio('fast',320,480,1,.62,8192),1)
+  for(const mode of ['high','fast']){
+    const floor=pixelRatio(mode,390,844,2,.62,8192)
+    assert.ok(floor<=1 && Math.abs(floor*floor*390*844-327680)<1)
+    assert.ok(pixelRatio(mode,390,844,2,.62,512)<=512/844)
+  }
   for (const mode of ['fast','high']) {
     const r = pixelRatio(mode,5120,2880,3,1,4096)
     assert.ok(r*5120<=4096 && r*r*5120*2880<=(mode==='high'?4194304:1638400)+.001)
