@@ -6,6 +6,7 @@ const rangeForShadows = 115
 /** The secondary wet-road camera shares the same XZ frustum. A small overscan
  * keeps a margin for head bob, reflections, and fast turns between updates. */
 export class StreetView {
+  buildingRange=470
   private readonly direction = new Vector3()
   private readonly last = new Vector3(Infinity, Infinity, Infinity)
   private forwardX = 0
@@ -92,7 +93,7 @@ export class BlockWindow {
     let changed = !this.initialized
     for (let i = 0; i < b.length; i += 6) {
       const active = Number(view.includes((b[i]+b[i+2])*.5, (b[i+1]+b[i+3])*.5,
-        .5 * Math.hypot(b[i+2]-b[i],b[i+3]-b[i+1]), this.shadow ? 470 : Infinity, this.shadow))
+        .5 * Math.hypot(b[i+2]-b[i],b[i+3]-b[i+1]), this.shadow ? view.buildingRange : Infinity, this.shadow))
       changed ||= this.visible[i/6] !== active
       this.visible[i/6] = active
     }

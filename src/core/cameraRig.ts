@@ -9,6 +9,7 @@ const viewpoints:Record<string,{fov:number;eye:number;side:number;lead:number;ri
   'nob-hill':{fov:52,eye:2.48,side:-2.24,lead:.86,rise:-.79,back:7.42},
   'rocky-creek':{fov:53,eye:3.46,side:-3.59,lead:.65,rise:-1.48,back:6.94},
   belvedere:{fov:35.7,eye:2.04,side:-1.61,lead:.58,rise:.94,back:11.44},
+  tenjo:{fov:55,eye:2.83,side:1.71,lead:.71,rise:.16,back:8.32},
   gletsch:{fov:53.2,eye:2.56,side:-1.57,lead:.68,rise:.23,back:8.41},
   furka:{fov:45,eye:2.34,side:1.45,lead:.9,rise:.03,back:8.88},
   monument:{fov:18,eye:2.7,side:-.57,lead:1.13,rise:.03,back:23.68},

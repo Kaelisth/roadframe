@@ -2,20 +2,20 @@ import hills from '../data/nob-hill.bin?url&inline'
 import { mercatorOf, tileCorner, WORLD_SIZE, type LocalFrame } from '../core/geo'
 import type { TileId } from './types'
 import { vergeIndex,type Relief,type WildId } from './terrainDecode'
-import { ROAD_TRIPS } from '../core/cities'
+import { EXCURSIONS,ROAD_TRIPS } from '../core/cities'
 
 export const GRADE_N=128
 type Survey={lat:number;lon:number;spacing:number;n:number;url?:string;id?:WildId}
 const sites:Survey[]=[
   {lat:37.7913,lon:-122.4014,url:hills,spacing:32,n:GRADE_N},
-  ...ROAD_TRIPS.map(city=>({lat:city.lat,lon:city.lon,spacing:city.id==='monument'?16:city.id==='furka'?12:8,n:512,id:city.id as WildId})),
+  ...[...ROAD_TRIPS,...EXCURSIONS.filter(city=>city.id==='fuji')].map(city=>({lat:city.lat,lon:city.lon,spacing:city.id==='monument'?16:city.id==='furka'?12:8,n:512,id:city.id as WildId})),
 ]
 const districts=sites.map(site=>({...site,...mercatorOf(site.lon,site.lat),unit:Math.cos(site.lat*Math.PI/180),
   heights:null as null|Float32Array,relief:undefined as Relief|undefined}))
 
 // The regular driving apron extends three kilometres past the finer
 // lidar grid. Keep the high resolution grid indices unchanged on rebase.
-const radius=(site:Survey)=>site.id==='monument'?7168:site.id==='furka'?6144:site.n*.5*site.spacing
+const radius=(site:Survey)=>site.id==='monument'?7168:site.id==='furka'?6144:site.id==='fuji'?4096:site.n*.5*site.spacing
 
 export function reliefAt(frame:LocalFrame){
   for(const site of districts) {

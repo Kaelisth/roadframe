@@ -31,6 +31,9 @@ export async function notices() {
     '日光・いろは坂　出典：国土地理院ウェブサイト https://maps.gsi.go.jp/development/ichiran.html#dem5a\n' +
     '国土地理院の標高タイル（基盤地図情報数値標高モデル DEM5A）を加工して作成\n' +
     'https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html · PDL 1.0',
+    '河口湖・富士山　出典：国土地理院ウェブサイト https://maps.gsi.go.jp/development/ichiran.html\n' +
+    '地理院タイル（標高タイル DEM・DEM5A 及び全国最新写真（シームレス））を加工して作成\n' +
+    'https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html · PDL 1.0',
     'Contains modified Copernicus Sentinel data 2024, 2025\n' +
     'Vegetation, seasonal colour and shore masks derived from Sentinel-2 L2A, accessed via Earth Search.\n' +
     'https://registry.opendata.aws/sentinel-2-l2a-cogs/ · https://dataspace.copernicus.eu/',

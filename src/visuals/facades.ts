@@ -66,7 +66,37 @@ const surface = /* glsl */ `
   vec3 interior = vec3(0.);
   if (vFacadeUV.y < 0. && vWallStyle.z<8192.) {
     diffuseColor.rgb *= vec3(.60,.64,.66);
-    if(vFacadeUV.y < -1400.) {
+    if(vFacadeUV.y < -2048.) {
+      // A row of shōji and dark timber studs registered to the same bay
+      // spacing and sill as the physical joinery, including clipped edges.
+      float levels=floor((-vFacadeUV.y-2048.)/128.+.5);
+      float y=vFacadeUV.y+2048.+128.*levels;
+      vec2 grid=vec2(vFacadeUV.x,y);
+      vec2 st=fract(grid),aa=clamp(fwidth(grid),.006,.24);
+      float high=1.-smoothstep(.12,.62,max(aa.x,aa.y));
+      float sill=rfBand(st.y,.20,.799,aa.y);
+      float lower=smoothstep(-.12,.03,y);
+      float lintel=rfBand(st.y,.167,.849,aa.y);
+      float frame=rfBand(st.x,.089,.911,aa.x)*lintel;
+      float bay=rfBand(st.x,.126,.874,aa.x)*sill;
+      float divider=1.-smoothstep(.008,.013+aa.x,abs(st.x-.5));
+      float screen=high*max(divider,.7*(1.-smoothstep(.019,.019+aa.x*4.,abs(fract(st.x*4.+.5)-.5))));
+      float post=1.-smoothstep(.017,.032+aa.x,abs(st.x-.5)-.466);
+      float timber=max(post,1.-rfBand(st.y,.05,.947,aa.y));
+      float inside=1.-smoothstep(levels-.041,levels+.032,y);
+      float room=inside*lower;
+      vec3 wood=vec3(.108,.054,.035)*(.8+.28*cos(grid.y*91.));
+      vec3 plaster=diffuseColor.rgb*mix(.69,.96,smoothstep(.05,.38,st.y));
+      vec3 cladding=mix(plaster,wood,max(frame,timber*high)*room);
+      vec3 baseStone=vec3(.15,.139,.128)*(.8+.19*rfHash(floor(grid*vec2(4.,9.))));
+      vec3 glass=mix(vec3(.018,.038,.051),vec3(.095,.157,.187),st.y);
+      glass=mix(glass,wood,screen);
+      pane=bay*room;
+      diffuseColor.rgb=mix(baseStone,mix(cladding,glass,pane),lower);
+      float occupied=rfHash(floor(grid));
+      float glow=occupied>.47?1.:.049;
+      interior=vec3(1.87,.869,.312)*glow*(.21+.68*st.y)*(1.-.811*screen);
+    } else if(vFacadeUV.y < -1400.) {
       // Recessed cottage windows with voile, pelmet and a cool sky reflection.
       vec2 st = vec2(vFacadeUV.x,mod(vFacadeUV.y,256.));
       float open = rfBand(st.x,.14,.84,.057);

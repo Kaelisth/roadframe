@@ -1,9 +1,9 @@
-export type WildId='bixby'|'iroha'|'monument'|'furka'
+export type WildId='bixby'|'iroha'|'monument'|'furka'|'fuji'
 export type HeadlandMesh={vertices:Float32Array;indices:Uint16Array|Uint32Array}
 type Inset={x:number;z:number;width:number;height:number;levels:Int16Array;pages?:Uint16Array}
 export type Relief={
   id:WildId; road:Float32Array; floor:Float32Array
-  clearance:Uint8Array; range:Float32Array; ecology:Uint8Array; inset?:Inset; coast?:HeadlandMesh; mesas?:HeadlandMesh;alps?:HeadlandMesh
+  clearance:Uint8Array; range:Float32Array; ecology:Uint8Array; inset?:Inset; coast?:HeadlandMesh; mesas?:HeadlandMesh;alps?:HeadlandMesh; volcano?:HeadlandMesh; lakeshore?:Uint8Array
 }
 const cells=513*513,far=177*177
 export const FIELD_SIZE=768
@@ -22,11 +22,12 @@ export function vegetationAt(data:Relief,x:number,z:number) {
 export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
   if(buffer.byteLength<minimum+8)throw Error('Invalid terrain length')
   const view=new DataView(buffer)
-  const mesh=id!=='iroha',desert=id==='monument',alpine=id==='furka'
+  const mesh=id!=='iroha',desert=id==='monument',alpine=id==='furka',lake=id==='fuji'
   const n=mesh?view.getUint32(minimum,true):0
   const faces=mesh?view.getUint32(minimum+4,true):0
   const length=minimum+8+(mesh?6*(n+faces):2*1184*576)
-  const invalid=alpine?buffer.byteLength<length+4||n>145000||faces>290000:
+  const invalid=lake?buffer.byteLength!==length+4*1024**2||n>170000||faces>340000:
+    alpine?buffer.byteLength<length+4||n>145000||faces>290000:
     buffer.byteLength!==length||n>65535||faces>131072
   if(invalid || (mesh && (n<256||faces<256)))throw Error('Invalid terrain length')
   let k=0
@@ -43,7 +44,7 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
     return values
   }
   const road=rows(513,1/16)
-  const floor=id==='bixby'?road.slice():road
+  const floor=id==='bixby'||lake?road.slice():road
   for(let i=0;i<cells;i++){
     floor[i]+=view.getInt16(k,true)/16
     k+=2
@@ -68,14 +69,15 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
   let inset:Inset|undefined,coast:HeadlandMesh|undefined
   if(mesh){
     k+=8
-    const vertices=new Float32Array(n*3),indices=alpine?new Uint32Array(faces*3):new Uint16Array(faces*3)
+    const vertices=new Float32Array(n*3),indices=alpine||lake?new Uint32Array(faces*3):new Uint16Array(faces*3)
     for(const axis of [0,2,1]){
       let value=0
       for(let i=0;i<n;i++,k+=2){
         value+=view.getInt16(k,true)
-        if(alpine || (desert && axis!==1))value=(value<<16)>>16
-        if(Math.abs(value)>(axis===1?32767:desert||alpine?20480:2048))throw Error('Invalid relief vertex')
-        vertices[i*3+axis]=axis===1?value/(alpine?16:32):value
+        if(alpine || lake || (desert && axis!==1))value=(value<<16)>>16
+        if(Math.abs(value)>(axis===1?32767:lake?27900:desert||alpine?20480:2048))throw Error('Invalid relief vertex')
+        const height=lake && value>16384 ? (value-8192)/8 : value/(alpine||lake?16:32)
+        vertices[i*3+axis]=axis===1?height:value
       }
     }
     let a=0
@@ -98,7 +100,21 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
     for(let j=0;j<levels.length;j++,k+=2)levels[j]=view.getInt16(k,true)
     inset={x,z,width,height,levels}
   }
-  return {id,road,floor,clearance,range,ecology,inset,coast:desert||alpine?undefined:coast,
+  let lakeshore:Uint8Array|undefined
+  if(lake){
+    // The summit snow and three valley fields have different cartographic
+    // extents. Interleave them into one GPU sampler without a second copy.
+    const n=1024**2,source=new Uint8Array(buffer,length,n*4)
+    lakeshore=new Uint8Array(n*4)
+    for(let i=0;i<n;i++){
+      lakeshore[i*4]=source[i]
+      lakeshore[i*4+1]=source[n+i]
+      lakeshore[i*4+2]=source[2*n+i]
+      lakeshore[i*4+3]=source[3*n+i]
+    }
+  }
+  return {id,road,floor,clearance,range,ecology,inset,coast:desert||alpine||lake?undefined:coast,
+    volcano:lake?coast:undefined,lakeshore,
     mesas:desert?coast:undefined,alps:alpine?coast:undefined}
 }
 

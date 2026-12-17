@@ -14,11 +14,11 @@ import type { LightingPreset, WeatherKind } from './atmosphere'
 
 export class Exhibit {
   readonly root=new Group()
-  readonly relief?:Highlands
+  relief?:Highlands
   private banks?:Banks
   private boats?:ReturnType<typeof flotilla>
   private parts:ReturnType<Structure['join']>
-  constructor(readonly site:Sight) {
+  constructor(readonly site:Sight,survey=false) {
     this.root.name=site.name
     this.root.rotation.y=site.yaw
     const m=new Structure()
@@ -35,13 +35,22 @@ export class Exhibit {
       m.offset(0,0)
     }
     this.parts=m.join(this.root)
-    if (site.id==='fuji'||site.id==='gate') this.relief=new Highlands(site.id)
+    if ((site.id==='fuji'&&!survey)||site.id==='gate') this.relief=new Highlands(site.id)
   }
   rebase(frame:LocalFrame) {
     this.banks?.invalidate()
     this.relief?.rebase(frame)
   }
   riverside(scene:Scene,stream:TileStream,frame:LocalFrame,revision:number) {
+    if (this.site.id==='fuji'&&stream.grade?.relief?.volcano) {
+      this.boats?.dispose()
+      this.boats=undefined
+      this.banks?.dispose()
+      this.banks=undefined
+      this.relief?.dispose()
+      this.relief=undefined
+      return
+    }
     this.boats??=flotilla(this.root,this.site.id)
     if (this.site.id==='tokyo-tower'||this.site.id==='gate') return
     this.banks??=new Banks(scene)

@@ -120,7 +120,14 @@ export class TileMaterials {
       shader.uniforms.uSourceGround = this.sourceGround
       shader.uniforms.uStorefronts = this.storefronts
       shader.uniforms.uCityStyle = this.cityStyle
+      shader.uniforms.uRural=this.rural
       finishFacades(shader)
+      shader.fragmentShader='uniform bool uRural;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
+        if(uRural){
+          ${hazeOnPass('.142')}
+        } else {
+          #include <fog_fragment>
+        }`)
       sightline?.apply(shader, true)
     }
 

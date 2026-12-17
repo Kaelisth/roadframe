@@ -1,11 +1,13 @@
-import chart from '../data/atlas/habitat/route19.bin?url&inline'
+import shore from '../data/atlas/habitat/northShore.bin?url&inline'
+import alpine from '../data/atlas/habitat/route19.bin?url&inline'
 import type { LocalFrame } from '../core/geo'
 import type { RoadLine,TileId } from './types'
 
-/** Full primary-road itinerary for the two stage starts and the roadside
- * works. Coordinates stay in z15 ground metres until normal hit projection.
+/** Road-only planner links for the long Swiss climb and the few bends
+ * north of Kawaguchi Bridge, outside the starting window. Coordinates stay in z15 ground metres until normal hit projection.
  * Deliberately does not subscribe to or modify the collision index. */
-export function passRoads(frame:LocalFrame) {
+export function passRoads(frame:LocalFrame,id:'fuji'|'furka'='furka') {
+  const chart=id==='fuji'?shore:alpine
   const bytes=Uint8Array.from(atob(chart.slice(chart.indexOf(',')+1)),c=>c.charCodeAt(0))
   const view=new DataView(bytes.buffer)
   const tiles=new Map<number,{tile:TileId;lines:RoadLine[]}>()
@@ -19,8 +21,8 @@ export function passRoads(frame:LocalFrame) {
     const points=new Float32Array(count*2)
     for(let n=0;n<points.length;n++,i+=2)points[n]=view.getUint16(i,true)*scale
     group.lines.push({
-      id:'',roadClass:'primary',width,points,layer,oneWay:sign>0?1:sign<0?-1:0,
-      brunnel:flags&1?'bridge':flags&2?'tunnel':'',name:'Furkastrasse',access:'unspecified',
+      id:'',roadClass:flags&16?'trunk':flags&32?'secondary':'primary',width,points,layer,oneWay:sign>0?1:sign<0?-1:0,
+      brunnel:flags&1?'bridge':flags&2?'tunnel':'',name:id==='fuji'?undefined:'Furkastrasse',access:'unspecified',
       startNode:!!(flags&4),endNode:!!(flags&8),
     })
   }

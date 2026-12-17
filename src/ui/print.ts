@@ -23,6 +23,7 @@ export function letterPrint(canvas:HTMLCanvasElement,state:HudState,caption:bool
   if(state.city.id==='bixby')credits.push('USGS 3DEP · USDA NAIP','Contains modified Copernicus Sentinel data 2025')
   if(state.city.id==='furka')credits.push('© swisstopo')
   if(state.city.id==='monument')credits.push('USGS 3DEP · USDA NAIP')
+  if(state.city.id==='fuji')credits.push('国土地理院 · 標高タイル・全国最新写真加工','Contains modified Copernicus Sentinel data 2025')
   if(state.city.id==='iroha')credits.push('国土地理院 · 標高タイル加工','Contains modified Copernicus Sentinel data 2024')
   const hybrid=state.google.status==='ready'
   const gradient=ctx.createLinearGradient(0,h,0,h-Math.max(k*(hybrid?10:5),caption?edge*4.8:0))

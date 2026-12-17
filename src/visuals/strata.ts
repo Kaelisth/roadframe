@@ -1,5 +1,6 @@
 import {DataTexture,LinearFilter,LinearMipmapLinearFilter,RepeatWrapping} from 'three'
 
+import { northFace } from './volcano'
 import { detailSample } from './finish'
 
 /** One tile of weathered mineral. RG encodes a smoothly varying
@@ -52,6 +53,9 @@ export const deposits=/*glsl*/`
   #ifdef ALPINE
     uniform sampler2D uMassif;
     uniform bool uMassifReady;
+  #endif
+  #ifdef FUJI
+    uniform sampler2D uSnow;
   #endif
   uniform sampler2D uStrata,uGrit;
   uniform bool uStrataReady,uGritReady;
@@ -193,6 +197,8 @@ export const earthColor=/*glsl*/`
     soil=mix(soil,crevasse,snowpack);
     surfaceGradient*=1.-.66*max(snow,snowpack);
     soil=mix(vec3(.192,.17,.151)*(.59+.62*grit),soil,coverage);
+  #elif defined(FUJI)
+    ${northFace}
   #elif defined(PACIFIC)
     // The same coast has yellow grass, dense chaparral, sheltered
     // dark groves and bare granite/brown sandstone facing the sea.

@@ -2,7 +2,7 @@ import type { Group, Scene, Camera } from 'three'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
 import { precincts } from '../map/woodland'
 import { SPAWN } from '../core/geo'
-import { ROAD_TRIPS } from '../core/cities'
+import { EXCURSIONS,ROAD_TRIPS } from '../core/cities'
 import { midtown } from '../map/avenues'
 
 interface Stage {
@@ -16,6 +16,9 @@ interface Stage {
 }
 type Builder=()=>Stage
 const places=[
+  ...EXCURSIONS.filter(c=>c.id==='fuji').map(site=>({...site,range:2670,
+    load:()=>import('./kawaguchi').then(m=>()=>m.kawaguchi(site)),
+  })),
   ...ROAD_TRIPS.map(site=>({...site,range:site.id==='monument'?5450:site.id==='furka'?3590:2630,load:()=>import('./backcountry').then(m=>()=>m.backcountry(site))})),
   ...precincts.map(({id,site,radius})=>({
     ...site,range:id==='san-francisco'?1820:radius+(id==='eiffel'?510:282),

@@ -438,6 +438,7 @@ export class DrivingScene {
     this.dome.mesh.position.copy(this.camera.position)
     const p = this.undercarriage
     const waterDepth=stream.basinFrame(this.plaza.basin)
+    if(this.land?.survey.volcano)this.land.setLake(stream.lakeMaterial)
     const visibility=this.weather==='fog'?0:this.weather==='rain'?.65:1
     this.fog.density=this.baseDensity*(1-visibility*(this.land?.46:.22*this.panorama))
     stream.sightline.update(this.camera, p.x, this.deck, p.z,!!this.lens)

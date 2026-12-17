@@ -21,13 +21,13 @@ python scripts/geodata/frontage.py ../plateau-textured
 
 公开数据不保证永久地址稳定。已提交的二进制数据可独立用于构建。`scripts/notices.mjs` 把来源和许可证写入静态站点与单文件版。
 
-## 十二个出发区与远景
+## 离线出发区与远景
 
 [离线路网和天际线数据](../../src/data/atlas/README.md) 取自 OpenFreeMap 的 OpenMapTiles 图层。© OpenStreetMap contributors，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 分发。`source.mjs` 记录源版本。`districts.mjs` 按游戏所需字段精简道路、街名、建筑、绿地、水面和地点。`horizons.mjs` 用轮廓长边估算包围矩形，保留标记高度，用于远景剪影。两份提取物各自可用，格式及复现命令见数据目录。
 
 ## 马林岬角与富士山
 
-`ridges.bin` 是 [Mapzen Terrarium 高程服务](https://registry.opendata.aws/terrain-tiles/) 的两个规则高程采样网格。来源、加工说明和致谢随应用的 `licenses.txt` 发布。仅从 RGB 编码还原数值，不分发原始瓦片图像。每组包括小端浮点数 `lat:float64 lon:float64`，随后是 `n:uint16 step:uint16`，再接从西北角开始的 `n × n` 个 `int16` 米制海拔值。中间采样点对应给定的经纬度。步长以当地地面米为单位，分别为 125 米和 203 米。采样网格适合中远景，路面仍使用本地米制平面。
+`ridges.bin` 是 [Mapzen Terrarium 高程服务](https://registry.opendata.aws/terrain-tiles/) 的两个规则高程采样网格。来源、加工说明和致谢随应用的 `licenses.txt` 发布。仅从 RGB 编码还原数值，不分发原始瓦片图像。每组包括小端浮点数 `lat:float64 lon:float64`，随后是 `n:uint16 step:uint16`，再接从西北角开始的 `n × n` 个 `int16` 米制海拔值。中间采样点对应给定的经纬度。步长以当地地面米为单位，分别为 125 米和 203 米。这组网格供马林岬角和富士山简版地形使用。河口湖的完整测绘数据就绪后，会替换这张远景网。
 
 ```sh
 python -m pip install numpy pypng==0.20220715.0
@@ -164,4 +164,26 @@ python scripts/geodata/icefield.py ../swiss
 python scripts/geodata/belvedere.py ../swiss
 python scripts/geodata/chalets.py ../swiss
 node scripts/geodata/scan.mjs ../cc0-cache
+```
+
+## 河口湖、天上山与富士山
+
+`?city=fuji` 从桥上出发，`?city=tenjo` 从东岸的国道 137 号出发。它们共用同一套数据。以北纬 35.5129363°、东经 138.7656247° 为局部水平原点。道路使用米制坐标，海拔基准 839.5 米，湖面约 830.5 米。启动其他地区无需下载这份地形。
+
+- 出典：国土地理院ウェブサイト。地理院タイル（[標高タイル DEM・DEM5A](https://maps.gsi.go.jp/development/ichiran.html#dem5a) 及び [全国最新写真（シームレス）](https://maps.gsi.go.jp/development/ichiran.html#seamlessphoto)）を加工して作成。[地理院コンテンツ利用規約・PDL 1.0](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)。从 z12 和 z14 的 DEM 以及山顶 z15 的 DEM5A 解码海拔。对火山口、积雪沟谷、岸线和桥下通航段分别保留细节。采样间隔随范围变化，插值不会增加原始测量精度。湖畔从 z16 正射影像提取植被、铺装和相对亮度，用于地面材质和选址。游戏包中不包含原始航片。
+- Contains modified Copernicus Sentinel data 2025. [Sentinel-2 L2A](https://registry.opendata.aws/sentinel-2-l2a-cogs/) 的 `S2B_54STE_20250322_0_L2A` 和 `S2B_54STE_20250421_0_L2A` 用于估计融雪分界和植被反射率。积雪代表固定的春季景观，不会随实时天气更新。
+- © OpenStreetMap contributors，OpenFreeMap，ODbL 1.0。z15 中心 5×5 的道路、轮廓、水面和停车场 POI 用于地形整平和净空。加载窗口仍是 3×3。环湖赛道只额外读取北岸的少数规划路段。码头位置、观光航线与索道端点参考 OSM，船型、停靠时间、缆索垂度、建筑立面、庭院和停车位为艺术重建。短隧道在游戏中处理成明挖路段，行驶层级不变。
+- `fuji.bin` 的地形字段、压缩顺序与单位见 `kawaguchi.py` 和 `src/map/terrainDecode.ts`。本次高精度网格含 145,984 个顶点和 291,664 个三角形。渲染时按镜头挑选索引区间，接地查询直接使用同一张三角网。桥牌、湖面、码头、山坡和建筑共用一次原点重置。
+
+以下步骤从仓库根目录执行。普通构建和游玩都不需要 Python。请为河口湖单独准备目录，避免与其他地区的中间高程文件重名。下载缓存可复用。原始数据更新时，请先检查路口、航线和车厢净空，再替换发行包。
+
+```sh
+npm ci
+python -m pip install numpy scipy Pillow pydelatin pyproj pypng tifffile imagecodecs rasterio
+node scripts/geodata/districts.mjs ../kawaguchi fuji
+node scripts/geodata/plan.mjs ../kawaguchi fuji
+node scripts/geodata/habitat.mjs ../kawaguchi fuji
+python scripts/geodata/kawaguchi.py ../kawaguchi
+node scripts/geodata/forecourts.mjs ../kawaguchi
+node --test tests/kawaguchi.test.mjs tests/cruise.test.mjs
 ```

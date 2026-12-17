@@ -6,6 +6,7 @@ import type { TileStream } from '../map/stream'
 import type { MeshData, Place, Portal } from '../map/types'
 import { arcade, type FacadeRun } from './arcade'
 import { bench, blade, busStop, dispenser, planter, rail, subway } from './promenade'
+import { collectVerandas,dressVerandas } from './ryokan'
 import { DetailKit } from './detailKit'
 
 type Transform = ReturnType<LocalFrame['tileTransform']>
@@ -59,6 +60,7 @@ export class District {
     this.x=x; this.z=z
     this.region=region
     this.revision=this.roads.revision
+    const verandas:Parameters<typeof collectVerandas>[4]=[]
     const walls: FacadeRun[] = [], places: Place[] = [], portals: Portal[] = [], walks: Walk[] = []
     for (const tile of this.stream.activeTiles()) {
       const pose=this.frame.tileTransform(tile.id)
@@ -75,6 +77,7 @@ export class District {
       }
       near(tile.places,places)
       near(tile.portals,portals)
+      if(tile.furniture?.verandas)collectVerandas(tile.furniture.verandas,pose,x,z,verandas)
       const w=tile.furniture?.walks
       if (!w) continue
       for (let i=0;i<w.length;i+=5) {
@@ -138,6 +141,7 @@ export class District {
       else if (w.length>8) planter(k,.96,y,0,salt)
       if (k.available<2440) break
     }
+    if(verandas.length)dressVerandas(k,verandas,places,this.roads,used)
     for (const wall of walls) {
       if (k.available<130) break
       if (wall.distance<39 && wall.base<.65) {

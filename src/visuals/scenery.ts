@@ -48,7 +48,7 @@ export class Scenery {
   get revision(){return this.quarter.revision}
   get field(){return this.quarter.field}
   castShadows(field:import('./travellingShade').TravellingShade){this.quarter.castShadows(field)}
-  prepareView(camera:Camera,shade?:import('./soilShade').SoilShade) {this.quarter.prepareView(camera,shade)}
+  prepareView(camera:Camera,shade?:import('./soilShade').SoilShade) {this.skyline?.prepareView(camera);this.quarter.prepareView(camera,shade)}
   update(x:number,z:number,allow:boolean,preset:LightingPreset,weather:WeatherKind,city:string,revision:number,dt:number,high=true) {
     if (this.disposed) return 0
     this.quarter.update(x,z,allow,dt,atmospheres[preset].nightFactor,weather==='rain',high)
@@ -61,7 +61,7 @@ export class Scenery {
       this.current=undefined
       if (!point) return 0
       if (!this.module) return 0
-      this.current=new this.module.Exhibit(point.site)
+      this.current=new this.module.Exhibit(point.site,!!this.stream.grade?.relief?.volcano)
       this.place()
       this.scene.add(this.current.root)
       if (this.current.relief) this.scene.add(this.current.relief.mesh)

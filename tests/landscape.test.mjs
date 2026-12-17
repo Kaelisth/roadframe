@@ -50,7 +50,7 @@ test('each of thirteen compressed districts supplies local tiles and a drivable 
   assert.equal(new Set(DEPARTURES.map(d=>d.id)).size,13)
   for(const city of DEPARTURES) {
     assert.ok(hasDistrict(city.id))
-    assert.equal(district(city.id).size,city.id==='monument'||city.id==='furka'?25:ROAD_TRIPS.includes(city)?9:city.id==='gate'?6:4)
+    assert.equal(district(city.id).size,city.id==='monument'||city.id==='furka'?25:ROAD_TRIPS.includes(city)||city.id==='fuji'?9:city.id==='gate'?6:4)
     assert.ok(preferArchive(city.id,'atlas'))
     assert.ok(!preferArchive(city.id,'mock'))
     const {roads}=streets(city)

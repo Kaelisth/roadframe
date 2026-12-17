@@ -1,9 +1,9 @@
-import { passRoads } from '../map/swissRoads'
+import { passRoads } from '../map/scenicRoads'
 import highway from '../data/atlas/approach.json'
 import { RoadIndex, type RoadHit } from '../map/roadIndex'
 import { ROAD_TRIPS, EXCURSIONS } from '../core/cities'
 import { WORLD_SIZE,type LocalFrame } from '../core/geo'
-import type { Point,RoadGraph,Route } from './roadGraph'
+import { RoadGraph,type Anchor,type Point,type Route } from './roadGraph'
 import curveNames from '../data/atlas/bends.json'
 
 export const bends=curveNames.map(([label,x,z],i)=>({
@@ -11,7 +11,7 @@ export const bends=curveNames.map(([label,x,z],i)=>({
 }))
 export interface Checkpoint extends Point {label:string}
 export type Rally={
-  name:string; note:string; checks:Checkpoint[]; end:Point; continuation?:'us163'|'furka'
+  name:string; note:string; checks:Checkpoint[]; end:Point; continuation?:'us163'|'furka'|'fuji'; via?:Anchor[]
 }
 
 /** Long stages exceed the resident 3×3. Project only the missing
@@ -20,10 +20,10 @@ export type Rally={
 export function extendStage(stage:Rally|undefined,frame:LocalFrame,current:RoadIndex,roads:RoadHit[]){
   if(!stage?.continuation)return
   const farther=new RoadIndex({onCenterlines(send){
-    if(stage.continuation==='furka'){
+    if(stage.continuation==='furka'||stage.continuation==='fuji'){
       // Several bridge ends can share a tile. Emit one load per tile,
       // preserving the direction, genuine vertices and layer transitions.
-      for(const {tile,lines} of passRoads(frame)) {
+      for(const {tile,lines} of passRoads(frame,stage.continuation)) {
         if(!current.hasTile(tile))send({type:'load',tile,source:'archive',lines})
       }
     }else for(const [x,y,direction,width,...points] of highway) {
@@ -72,6 +72,16 @@ export function stageAt(frame:LocalFrame,driver:Point) {
         end:pt(2089,330),
       } satisfies Rally
     }
+    if(city.id==='fuji'&&near(pt(417.52,1054.1),51))return {
+      name:'The eastern basin',note:'Circle the inlet from the pier and return across Kawaguchi Bridge.',
+      continuation:'fuji',
+      via:[{...pt(807,296),layer:0},{...pt(-34,47),layer:1},pt(-512,849)],
+      checks:[pt(528,966,'Ropeway'),pt(604,722,'Hillside'),pt(790,393,'Lake road'),
+        pt(710,-17,'The inlet'),pt(325,26,'Ryokan row'),pt(107,-130,'North shore'),
+        pt(-13,18,'Fuji view'),pt(-353,491,'South bank'),pt(-512,849,'Garden turn'),
+        pt(-119,985,'Town centre'),pt(193,1014,'The promenade')],
+      end:pt(417.52,1054.1),
+    } satisfies Rally
     if(near(a,52)&&city.heading){
       const onAxis=(d:number,label='')=>pt(d*Math.sin(city.heading!),-d*Math.cos(city.heading!),label)
       // Mid-span starts on the OSM motorways may be miles from a junction.
@@ -123,8 +133,29 @@ export function stageAt(frame:LocalFrame,driver:Point) {
 /** Require every real-world control in route order, and project it onto
  * the connected asphalt. If a necessary tile hasn't arrived or the map
  * has changed, a normal local course is offered instead. */
-export function rallyRoute(graph:RoadGraph,stage:Rally):Route|undefined {
-  const route=graph.to(stage.end,42)
+/** Circuits are routed in order using sparse anchors, each lying *on*
+ * a road rather than an intersection. Start the next search at exactly the
+ * previous cut, respecting the direction and elevation of its last link. */
+export function through(graph:RoadGraph,roads:readonly RoadHit[],via:Anchor[],end:Point):Route|undefined {
+  const route:Route={path:[],length:0}
+  for(const point of [...via,end]){
+    const path=route.path
+    const tail=path.at(-1),penultimate=path.at(-2)
+    if(tail && penultimate)graph=new RoadGraph(roads,tail,Math.atan2(tail.x-penultimate.x,penultimate.z-tail.z),tail.key)
+    const leg=graph.to(point,8)
+    if(!leg || leg.path.length<2)return
+    if(tail && Math.hypot(tail.x-leg.path[0].x,tail.z-leg.path[0].z)>.05)return
+    for(let i=tail?1:0;i<leg.path.length;i++){
+      const p=leg.path[i]
+      path.push({...p,s:route.length+p.s})
+    }
+    route.length+=leg.length
+  }
+  return route
+}
+
+export function rallyRoute(graph:RoadGraph,stage:Rally,roads:readonly RoadHit[]=[]):Route|undefined {
+  const route=stage.via?through(graph,roads,stage.via,stage.end):graph.to(stage.end,42)
   if(!route)return
   const controls:{s:number;label:string}[]=[]
   let last=0

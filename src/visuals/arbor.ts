@@ -211,8 +211,8 @@ export function trainCrown(shader:WebGLProgramParametersWithUniforms,wind:{value
     `)
 }
 
-export function swath(parent:Group,material:MeshLambertMaterial,depth:MeshDepthMaterial,level:0|1|2|3,size:number) {
-  const g=level===3?twigs():branching(level)
+export function swath(parent:Group,material:MeshLambertMaterial,depth:MeshDepthMaterial,level:0|1|2|3,size:number,geometry?:BufferGeometry) {
+  const g=geometry??(level===3?twigs():branching(level))
   const growth=new InstancedBufferAttribute(new Float32Array(size*4),4).setUsage(DynamicDrawUsage)
   g.setAttribute('growth',growth)
   const mesh=new InstancedMesh(g,material,size)

@@ -1,3 +1,4 @@
+import { stationPlot } from '../map/tenjo'
 import { hotelFootprint, SWISS_WIDTH } from '../map/belvedere'
 import { Grade } from '../map/grade'
 import { inCableDistrict } from '../map/california'
@@ -211,6 +212,7 @@ export class TileBuilder {
   private grade?:Grade
   private rural?:import('../map/terrainDecode').WildId
   private crossing?:ReturnType<typeof spanInTile>
+  private readonly verandas:number[]=[]
   private waySequence = 0
 
   private readonly landmarks: ReturnType<typeof landmarkFootprints>
@@ -229,11 +231,13 @@ export class TileBuilder {
     }
   }
 
+  get streetsFirst(){return this.rural==='fuji'&&!this.planOnly}
+
   setBasin(id:TileId) {
     if(this.rural==='furka'&&this.grade)this.surveyed=settlement(this.batches.buildings,this.grade,this.span)
     this.crossing=spanInTile(id,this.span)
     const drop=dropAt(id,this.span)
-    if (drop && !this.planOnly) this.basin=new Basin(this.span,drop)
+    if (drop && !this.planOnly && this.grade?.relief?.id!=='fuji') this.basin=new Basin(this.span,drop)
   }
 
   private trace(rings: Point[][], kind: number) {
@@ -274,12 +278,22 @@ export class TileBuilder {
     if (!rings.length || this.landmarks.some(site => overlapsLandmark(site, rings))) return
     if (!surveyedHeight || base === 0) this.trace(rings, Math.min(32767, Math.max(1, Math.round(surveyedHeight ?? height))))
     if (this.planOnly) return
+    if(this.streetsFirst&&base<2.4&&rings.length===1){
+      const cut=this.edges.clearFrontage(rings[0])
+      if(cut!==rings[0]){
+        const rim=cleanRing(cut)
+        if(rim.length<3||Math.abs(signedArea(rim))<3.8)return
+        rings[0]=rim
+      }
+    }
     if (base < 6) {
       this.furniture.footprint(rings)
       this.edges.footprint(rings)
     }
+    if(this.rural==='fuji'&&this.grade&&stationPlot(this.grade,rings[0]))return
     if(this.rural==='furka'&&this.grade&&(hotelFootprint(this.grade,rings[0])||this.surveyed?.(rings[0])))return
     const batch = this.batches.buildings
+    const dwelling=this.rural && base===0 && height<=18 && Math.abs(signedArea(rings[0]))>2
     if (this.grade) {
       // Buildings sit on level footings. A solid plinth reaches under the
       // downhill pavement. Source rings, not clipped pieces, set the datum.
@@ -294,10 +308,19 @@ export class TileBuilder {
         }
       }
       batch.datum=this.rural==='furka'?lo+Math.min(.9,(hi-lo)*.32):Math.max((lo+hi)*.5,hi-Math.min(height*.35,2.26))
+      // On steep lakefront streets the downhill entrance may be several
+      // floors below the uphill one. Extend occupied bays down to that sill
+      // while preserving the surveyed roof elevation and ridge.
+      if(this.rural==='fuji'&&dwelling){
+        const extra=Math.max(0,Math.floor((batch.datum-lo-.36)/2.67))*2.67
+        height+=extra
+        batch.datum-=extra
+      }
       batch.lower=lo-batch.datum-.73
     }
-    if(this.rural && base===0 && height<=18 && Math.abs(signedArea(rings[0]))>2) {
-      lodge(batch,rings,this.span,height,batch.lower,this.rural==='iroha',Math.abs(Math.round(facadePhase/2.8)))
+    if(dwelling) {
+      lodge(batch,rings,this.span,height,batch.lower,this.rural==='iroha'||this.rural==='fuji',
+        Math.abs(Math.round(facadePhase/2.8)),this.rural==='fuji'?this.verandas:undefined,batch.datum)
       return
     }
     if(!bespoke)this.furniture.frontage(rings[0], base, height, facadePhase)
@@ -379,7 +402,7 @@ export class TileBuilder {
     if (!rings.length) return
     this.trace(rings, kind === 'water' ? -1 : -2)
     if (this.planOnly) return
-    if (this.grade?.relief && (kind==='park'||this.rural==='furka'||this.rural==='bixby'||this.rural==='monument')) return
+    if (this.grade?.relief && (kind==='park'||this.rural!=='iroha')) return
     if (kind === 'water') {
       if (openWater) this.basin?.add(rings,this.batches.surfaces)
       this.furniture.footprint(rings)
@@ -427,6 +450,7 @@ export class TileBuilder {
     }
     // Mountain roads have a paved edge and embankment, with no urban
     // footpath. The downhill section of Route 120 has only one-way traffic.
+    const town=!this.rural||this.rural==='fuji'
     const alpine=this.rural==='furka'&&options.class==='primary'
     if(alpine)options={...options,width:SWISS_WIDTH,lanes:2,name:options.name||'Furkastrasse'}
     const desert=this.rural==='monument'&&options.class==='primary'
@@ -480,17 +504,17 @@ export class TileBuilder {
       this.edges.add({
         a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
         width: options.width, lanes, cable:options.cable, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
-        country:lot?undefined:alpine?'alpine':desert?'desert':coast?'coast':pass?'pass':this.rural?'road':undefined,
+        country:lot||town?undefined:alpine?'alpine':desert?'desert':coast?'coast':pass?'pass':this.rural?'road':undefined,
         winding: !!pass && !!options.oneWay && Math.max(Math.hypot(miters[i].x,miters[i].z), Math.hypot(miters[i+1].x,miters[i+1].z))>1.013,
-        distance: length, length: seg.len, span:crossing, curb: !this.rural && !crossing && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
-        sidewalk: !this.rural && !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !alpine && !crossing && !options.tunnel && !(coast&&options.bridge) && (pass || coast || !!options.bridge || options.class === 'motorway'),
+        distance: length, length: seg.len, span:crossing, curb: town && !crossing && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
+        sidewalk: town && !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !alpine && !crossing && !options.tunnel && !(coast&&options.bridge) && (pass || coast || !!options.bridge || options.class === 'motorway'),
       })
       batch.setFinish(options.width, lanes, options.cobbles ? -2 : options.plaza ? -1 : 0)
       batch.roadTriangle(a[0], a[1], b[0], options.width, 0, length, length + seg.len, y, tint, this.span)
       batch.roadTriangle(b[1], b[0], a[1], 0, options.width, length + seg.len, length, y, tint, this.span)
       if (!options.tunnel) {
         this.furniture.roadway(points[i], points[i + 1], half)
-        if (!crossing && !this.rural && rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
+        if (!crossing && town && rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
           y, seed, !options.bridge && !(options.layer ?? 0),
           !options.bridge && !(options.layer ?? 0) && options.class !== 'motorway' && options.class !== 'trunk', !!options.plaza)
       }
@@ -546,6 +570,8 @@ export class TileBuilder {
     }
     const meshes: Partial<Record<GroupName, MeshData>> = {}
     for (const key of batchNames) if (this.batches[key].indices.length) meshes[key] = this.batches[key].pack(this.compact)
-    return { id, source, meshes, basin, plan: Int16Array.from(this.plan), centerlines: this.lines, furniture: this.furniture.finish() }
+    const furniture=this.furniture.finish()
+    if(this.verandas.length)furniture.verandas=Float32Array.from(this.verandas)
+    return { id, source, meshes, basin, plan: Int16Array.from(this.plan), centerlines: this.lines, furniture }
   }
 }

@@ -99,7 +99,7 @@ export function plan({roads,origin,places,pin,offset=0,redirect,stage}:Plan):Rep
   const samples=graph.samples().filter(r=>r.length>102&&r.length<1100).map(roadStop)
   const board:Board={sights:[]}
   const trial=choose(samples.filter(l=>l.route.length>335),origin.heading,765,offset)
-  const featured=stage&&rallyRoute(graph,stage)
+  const featured=stage&&rallyRoute(graph,stage,roads)
   if(stage&&featured) board.sprint={...trip('sprint',{name:stage.name,route:featured}),note:stage.note}
   else if (trial) board.sprint=trip('sprint',trial)
   if (pin) {

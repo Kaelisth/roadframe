@@ -19,12 +19,35 @@ class Members {
     this.color.push(...rgb.setHex(tint).toArray())
     this.finish.push(emission,stone)
   }
-  build(group:Group,material:MeshStandardMaterial,depth:MeshDepthMaterial,round:boolean) {
+  build(group:Group,material:MeshStandardMaterial,depth:MeshDepthMaterial,round:boolean,coarse:number) {
     if (!this.matrix.length) return
     const geometry=round?new CylinderGeometry(.5,.5,1,8):new BoxGeometry()
     const mesh=new InstancedMesh(geometry,material,this.matrix.length/16)
     mesh.name=round?'Suspension cables and fittings':'Girders and masonry'
     mesh.layers.enable(1)
+    if(coarse){
+      // Long beams first. Tiny fasteners never enter a planar reflection,
+      // while the driving pass retains every instance and a single draw.
+      const m=this.matrix,limit=coarse*coarse
+      let n=0
+      for(let i=0;i<mesh.count;i++){
+        let keep=this.finish[2*i]>1.76
+        for(let j=16*i;j<16*i+12;j+=4){
+          if(m[j]*m[j]+m[j+1]*m[j+1]+m[j+2]*m[j+2]>limit)keep=true
+        }
+        if(!keep)continue
+        if(i!==n)for(const [a,stride] of [[m,16],[this.color,3],[this.finish,2]] as const){
+          for(let k=0;k<stride;k++){
+            const u=i*stride+k,v=n*stride+k
+            const temp=a[u];a[u]=a[v];a[v]=temp
+          }
+        }
+        n++
+      }
+      const all=mesh.count
+      mesh.onBeforeRender=(_,__,cam)=>{mesh.count=cam.layers.isEnabled(0)?all:n}
+      mesh.onAfterRender=()=>{mesh.count=all}
+    }
     mesh.instanceMatrix.array.set(this.matrix)
     mesh.instanceColor=new InstancedBufferAttribute(new Float32Array(this.color),3)
     geometry.setAttribute('lampAndStone',new InstancedBufferAttribute(new Float32Array(this.finish),2))
@@ -40,6 +63,7 @@ const rgb=new Color()
 /** Fabricate inclined, vertical and horizontal members in the same two
  * instance buffers. No scene node, geometry or draw per girder or lamp. */
 export class Structure {
+  mirrorCutoff=0
   private prism=new Members()
   private pipe=new Members()
   private ox=0
@@ -111,7 +135,7 @@ export class Structure {
           #endif`)
       decorate?.(shader)
     }
-    const beams=[this.prism.build(group,material,depth,false),this.pipe.build(group,material,depth,true)]
+    const beams=[this.prism.build(group,material,depth,false,this.mirrorCutoff),this.pipe.build(group,material,depth,true,this.mirrorCutoff)]
     return {
       light(factor:number) { night.value=factor },
       dispose() {

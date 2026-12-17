@@ -5,6 +5,7 @@ import cliff from '../data/scans/strata.jpg'
 import granite from '../data/scans/granite.jpg'
 import alpineLayer from '../data/relief/icefield.jpg'
 import soil from '../data/scans/aggregate.jpg'
+import { lakeSurface, misakaAir, snowMask } from './volcano'
 import { TerrainView } from './terrainView'
 import { SoilShade } from './soilShade'
 import { finish } from './finish'
@@ -159,6 +160,7 @@ function surveyMaps(grade:Grade){
   habitat.generateMipmaps=true
   habitat.needsUpdate=true
   const massif=alps?finish(alpineLayer,'SWISSIMAGE · Furka lithology and glacier boundaries'):undefined
+  const snow=grade.relief!.lakeshore?snowMask(grade.relief!.lakeshore):undefined
   const grain=mineral()
   const cliffDetail=finish(grade.relief?.inset?granite:cliff,'Stone · mineral planes')
   const verge=finish(soil,'Earth · coarse grit')
@@ -167,10 +169,10 @@ function surveyMaps(grade:Grade){
     uniforms:{uSoilShade:shade.map,uSoilFrame:shade.frame,uSurvey:{value:local},uRange:{value:horizon},uInset:{value:pass},uFocus:{value:focus},uLaser:{value:false},
       uStrata:cliffDetail.map,uGrit:verge.map,uStrataReady:cliffDetail.ready,uGritReady:verge.ready,
       uMassif:massif?.map??{value:null},uMassifReady:massif?.ready??{value:false},
-      uHabitat:{value:habitat},uMineral:{value:grain},uLightCycle:{value:0},uLandHigh:{value:true}},
+      uSnow:{value:snow??null},uHabitat:{value:habitat},uMineral:{value:grain},uLightCycle:{value:0},uLandHigh:{value:true}},
     focus,shade,
     enable(high:boolean){if(!high)shade.release();massif?.enable(high);cliffDetail.enable(high);verge.enable(high)},
-    dispose(){shade.release();massif?.dispose();cliffDetail.dispose();verge.dispose();local.dispose();horizon.dispose();pass?.dispose();habitat.dispose();grain.dispose()},
+    dispose(){shade.release();snow?.dispose();massif?.dispose();cliffDetail.dispose();verge.dispose();local.dispose();horizon.dispose();pass?.dispose();habitat.dispose();grain.dispose()},
   }
 }
 
@@ -248,24 +250,28 @@ const mountainAir=/*glsl*/`
 `
 
 function earthMaterial(coast:boolean,desert:boolean,alpine:boolean,maps:ReturnType<typeof surveyMaps>) {
+  const fuji=!!maps.uniforms.uSnow.value
+  const fixed=fuji||alpine||desert
+  const span=fuji?2048:alpine?3072:4096
+  const pitch=span/256
   const m=new MeshLambertMaterial()
-  m.name=alpine?'Furka · crystalline Alps':desert?'Monument Valley · red beds':coast?'Pacific headlands · sandstone':'Nikkō · wooded ravines'
-  m.customProgramCacheKey=()=>alpine?'alpine-earth':desert?'mesa-earth':coast?'coastal-earth':'forest-earth'
+  m.name=fuji?'Fuji · north face and forest':alpine?'Furka · crystalline Alps':desert?'Monument Valley · red beds':coast?'Pacific headlands · sandstone':'Nikkō · wooded ravines'
+  m.customProgramCacheKey=()=>fuji?'fuji-earth':alpine?'alpine-earth':desert?'mesa-earth':coast?'coastal-earth':'forest-earth'
   m.onBeforeCompile=s=>{
     Object.assign(s.uniforms,maps.uniforms)
-    s.vertexShader=(coast||desert||alpine?'':'#define SWITCHBACKS\n')+displace+s.vertexShader
+    s.vertexShader=(coast||fixed?'':'#define SWITCHBACKS\n')+displace+s.vertexShader
       .replace('#include <beginnormal_vertex>',`
         vec2 landPoint=position.xz+(uLaser?vec2(0.):uFocus);
-        ${desert||alpine?`vec4 site=vec4(position.y,255.,0.,0.);
+        ${fixed?`vec4 site=vec4(position.y,255.,0.,0.);
         float radius=max(abs(landPoint.x),abs(landPoint.y));
         vec3 objectNormal=normal;
-        if(radius<${alpine?'3072.':'4096.'}){
-          site.y=interpolateField(uSurvey,landPoint/${alpine?'12.':'16.'}+256.).y;
+        if(radius<${span}.){
+          site.y=interpolateField(uSurvey,landPoint/${pitch}.+256.).y;
         }else{
           // At the exit use the same regular apron triangles as the
           // driving surface. Farther away keep the measured skyline.
-          vec4 halo=interpolateField(uRange,clamp(landPoint/${alpine?'96.':'128.'}+88.,.001,175.999));
-          float weight=1.-smoothstep(800.,2830.,length(landPoint-uFocus));
+          vec4 halo=interpolateField(uRange,clamp(landPoint/${pitch*8}.+88.,.001,175.999));
+          float weight=1.-smoothstep(${fuji?'490.,1540.':'800.,2830.'},length(landPoint-uFocus));
           site.x=mix(site.x,halo.x,weight);
           objectNormal=normalize(mix(normal,vec3(halo.z,1.,halo.w),weight));
         }`:`vec4 site=sampleSurvey(landPoint);
@@ -284,18 +290,18 @@ function earthMaterial(coast:boolean,desert:boolean,alpine:boolean,maps:ReturnTy
         float extent=max(abs(localPoint.x),abs(localPoint.y));
         float drop=(1.-smoothstep(12.,24.,site.y))*clamp((extent-34.)*.009,0.,4.);
         if(uLaser && max(abs(landPoint.x),abs(landPoint.y))<1480.)drop*=.08;
-        ${desert||alpine?'drop=0.;':''}
+        ${fixed?'drop=0.;':''}
         vec3 transformed=vec3(position.x,site.x-.054-drop,position.z);`)
       .replace('#include <project_vertex>',`#include <project_vertex>
-        ${desert||alpine?`// Preserve increasing depths even beyond the urban far plane.
+        ${fixed?`// Preserve increasing depths even beyond the urban far plane.
         gl_Position.z=min(gl_Position.z,gl_Position.w*.999992-.344);`:
         'gl_Position.z=min(gl_Position.z,gl_Position.w*.999993);'}`)
-    s.fragmentShader=(alpine?'#define ALPINE\n':desert?'#define COLORADO\n':coast?'#define PACIFIC\n':'')+deposits+s.fragmentShader
+    s.fragmentShader=(fuji?'#define FUJI\n':alpine?'#define ALPINE\n':desert?'#define COLORADO\n':coast?'#define PACIFIC\n':'')+deposits+s.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n'+earthColor)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n'+earthRelief)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         reflectedLight.directDiffuse*=.11+.89*openSky;`)
-      .replace('#include <fog_fragment>',alpine?mountainAir:desert?desertAir:mountainHaze)
+      .replace('#include <fog_fragment>',fuji?misakaAir:alpine?mountainAir:desert?desertAir:mountainHaze)
   }
   return m
 }
@@ -305,6 +311,7 @@ function earthMaterial(coast:boolean,desert:boolean,alpine:boolean,maps:ReturnTy
 export class Landscape {
   private mesh?:Mesh<BufferGeometry,MeshLambertMaterial>
   private sectors?:TerrainView
+  private lake?:ReturnType<typeof lakeSurface>
   private readonly maps:ReturnType<typeof surveyMaps>
   private high?:boolean
   readonly survey
@@ -315,6 +322,15 @@ export class Landscape {
   prepareView(camera:import('three').Camera){
     if(this.mesh)this.sectors?.prepare(this.mesh,camera)
   }
+  setLake(material?:MeshLambertMaterial){
+    if(!this.mesh||!this.survey.volcano||!material)return
+    if(!this.lake){
+      this.lake=lakeSurface(material)
+      this.scene.add(this.lake)
+    }
+    this.lake.position.copy(this.mesh.position)
+    this.lake.scale.copy(this.mesh.scale)
+  }
   get shade(){return this.maps.shade}
   rebase(grade:Grade){this.grade=grade}
   private build(high:boolean) {
@@ -322,7 +338,7 @@ export class Landscape {
     this.maps.enable(high)
     // Both qualities share the measured skyline. A preset change swaps
     // surface detail without moving the silhouette or reallocating the TIN.
-    const mesas=this.survey.mesas??this.survey.alps
+    const mesas=this.survey.mesas??this.survey.alps??this.survey.volcano
     if(mesas && this.mesh)return
     const scan=high?this.survey.coast:undefined
     this.maps.uniforms.uLaser.value=!!scan || !!mesas
@@ -334,10 +350,10 @@ export class Landscape {
     }
     this.mesh=new Mesh(ground,earthMaterial(this.survey.id==='bixby',!!this.survey.mesas,!!this.survey.alps,this.maps))
     if(mesas){
-      this.sectors=new TerrainView(mesas,this.survey.alps?3072:4096)
+      this.sectors=new TerrainView(mesas,this.survey.volcano?2048:this.survey.alps?3072:4096)
       this.sectors.attach(this.mesh)
     }
-    this.mesh.name=this.survey.alps?'Furka Pass · swissALTI3D and Rhône headwaters':mesas?'US 163 · mesas and valley floor':'Terrain · stitched LOD rings'
+    this.mesh.name=this.survey.volcano?'Fuji · north face and Misaka Mountains':this.survey.alps?'Furka Pass · swissALTI3D and Rhône headwaters':mesas?'US 163 · mesas and valley floor':'Terrain · stitched LOD rings'
     this.mesh.frustumCulled=false
     this.mesh.receiveShadow=true
     this.mesh.layers.enable(1)
@@ -357,6 +373,9 @@ export class Landscape {
   }
   dispose() {
     this.sectors=undefined
+    this.lake?.removeFromParent()
+    this.lake?.geometry.dispose()
+    this.lake=undefined
     this.maps.dispose()
     if(!this.mesh)return
     this.mesh.removeFromParent()

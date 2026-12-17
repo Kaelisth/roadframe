@@ -70,6 +70,8 @@ export class Panels {
     this.add(g.translate(mid.x,mid.y,mid.z),tint)
   }
 
+  get indexCount(){ return this.indices.length }
+
   finish() {
     const g = new BufferGeometry()
     g.setAttribute('position',new Float32BufferAttribute(this.positions,3))

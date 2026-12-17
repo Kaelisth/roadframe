@@ -4,7 +4,7 @@ import { pointAt } from './itinerary'
 import type { Route } from './roadGraph'
 
 /** Values subtracted before the fixed-point grade is packed. */
-export const datum:Record<WildId,number>={bixby:1.5,iroha:1100,monument:1500,furka:2230}
+export const datum:Record<WildId,number>={bixby:1.5,iroha:1100,monument:1500,furka:2230,fuji:839.5}
 
 export interface PaceNote {
   side:'left'|'right'

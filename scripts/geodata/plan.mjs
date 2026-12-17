@@ -20,7 +20,7 @@ try {
     const db=unpackDistrict(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength))
     const frame=new LocalFrame(city.lon,city.lat), home=frame.tileAt(0,0)
     const pass=[]
-    const streets=[], blocks=[],runs=[],connections=[],r=atlasRadius(city.id)
+    const water=[],streets=[], blocks=[],runs=[],connections=[],r=atlasRadius(city.id)
     for(let x=home.x-r;x<=home.x+r;x++)for(let y=home.y-r;y<=home.y+r;y++) {
       const id={x,y,z:15},sourceId={x:x>>1,y:y>>1,z:14}
       const bytes=db.get((sourceId.y<<14)+sourceId.x)
@@ -28,7 +28,9 @@ try {
       const p=(x,z)=>[Math.round((t.x+x*t.scale)*100)/100,Math.round((t.z+z*t.scale)*100)/100]
       const {plan,centerlines}=buildLive({id,size:frame.tileGroundSize(id),source:'archive',sourceId,bytes:bytes.slice().buffer,planOnly:true})
       for(const line of centerlines) {
-        if(city.id==='furka' && line.roadClass==='primary' && line.access!=='private' && line.access!=='no'){
+        const lakeside=city.id==='fuji' && y===home.y-1 && (x===home.x||x===home.x+1)
+        const major=lakeside&&['primary','secondary','trunk'].includes(line.roadClass)
+        if((major||city.id==='furka'&&line.roadClass==='primary')&&line.access!=='private'&&line.access!=='no'){
           // Quantise against each tile's true ground span. Endpoints on
           // the bounds are exact and interior samples are within 7 mm.
           const buf=Buffer.alloc(11+line.points.length*2)
@@ -37,7 +39,8 @@ try {
           buf.writeUInt16LE(Math.round(line.width*100),6)
           buf.writeInt8(line.oneWay,8);buf.writeInt8(line.layer,9)
           buf[10]=Number(line.brunnel==='bridge')+2*Number(line.brunnel==='tunnel')+
-            4*Number(line.startNode)+8*Number(line.endNode)
+            4*Number(line.startNode)+8*Number(line.endNode)+
+            16*Number(line.roadClass==='trunk')+32*Number(line.roadClass==='secondary')
           const c=65535/frame.tileGroundSize(id)
           line.points.forEach((v,i)=>buf.writeUInt16LE(Math.round(v*c),11+2*i))
           pass.push(buf)
@@ -58,13 +61,17 @@ try {
         const n=plan[i++],height=plan[i++]
         const ring=[]
         for(let j=0;j<Math.abs(n);j++)ring.push(p(plan[i++]/8,plan[i++]/8))
+        if(city.id==='fuji'&&height===-1) {
+          if(n>0)water.push([ring])
+          else if(water.length)water.at(-1).push(ring)
+        }
         if(height<=0)continue
         if(n>0) blocks.push([ring])
         else if(blocks.length) blocks.at(-1).push(ring)
       }
     }
-    await writeFile(cache+'/'+city.id+'-plan.json',JSON.stringify({lon:city.lon,lat:city.lat,streets,blocks,runs}))
-    if(pass.length)await writeFile('src/data/atlas/habitat/route19.bin',Buffer.concat(pass))
+    await writeFile(cache+'/'+city.id+'-plan.json',JSON.stringify({lon:city.lon,lat:city.lat,streets,blocks,runs,...(water.length?{water}:{})}))
+    if(pass.length)await writeFile('src/data/atlas/habitat/'+(city.id==='fuji'?'northShore':'route19')+'.bin',Buffer.concat(pass))
     if(connections.length)await writeFile('src/data/atlas/approach.json',JSON.stringify(connections)+'\n')
     console.log(city.id,streets.length,blocks.length)
   }

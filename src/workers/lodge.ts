@@ -14,7 +14,7 @@ function offset(a:Edge,u:number,v:number){
 /** Country buildings keep the survey footprint intact, including recessed
  * entries and holes. Split the roof and fascia at a common geometric ridge.
  * A wall on a slope sits on a level sill, with a buried stone foundation. */
-export function lodge(batch:FacetBatch,rings:Point[][],span:number,height:number,lower:number,japan:boolean,seed:number) {
+export function lodge(batch:FacetBatch,rings:Point[][],span:number,height:number,lower:number,japan:boolean,seed:number,verandas?:number[],datum=0) {
   const shell=rings.map((ring,i)=>(signedArea(ring)<0)!==(i>0)?[...ring].reverse():ring)
   const loops=shell.map(path=>path.map((p,i)=>vector(p,path[(i+1)%path.length])))
   const spine=loops[0].reduce((a,b)=>a.length<b.length?b:a)
@@ -24,9 +24,9 @@ export function lodge(batch:FacetBatch,rings:Point[][],span:number,height:number
   const rise=Math.min(height*.37,(hi-lo)*(japan?.22:.158))
   const plate=height-rise
   const top=(p:Point)=>height-rise*Math.abs(cross(p)-mid)/Math.max(.01,hi-mid)
-  const roofColor=japan?0x475363:[0x544d4b,0x706458,0x53605c][seed%3]
+  const roofColor=verandas?[0x535759,0x342f33,0x675349,0x49606e,0x3d494a,0x594640,0x6e6965][seed%7]:japan?0x475363:[0x544d4b,0x706458,0x53605c][seed%3]
   const wood=japan?0x523d31:0x614534
-  const wall=japan?0xdeceb3:[0xc49064,0xb47d58,0xd8c0a3,0xbdb096][seed%4]
+  const wall=verandas?[0xdbc9af,0xcabba5,0xe2dbc9,0xb7b5ab,0x9c7965,0xd6bc97,0x99725c,0xded3b9][seed%8]:japan?0xdeceb3:[0xc49064,0xb47d58,0xd8c0a3,0xbdb096][seed%4]
   const trim=japan?0x774b30:0xeddbb6
   const vertex=(p:Point,y:number,v=-1)=>({x:p.x,z:p.z,y,u:0,v})
   // Extended negative V ranges only occur on rural materials. Store
@@ -59,7 +59,7 @@ export function lodge(batch:FacetBatch,rings:Point[][],span:number,height:number
   const {indices,points}=triangulate(shell)
   for(let i=0;i<indices.length;i+=3)cover([points[indices[i]],points[indices[i+2]],points[indices[i+1]]])
   const floor=Math.min(.31,.13*plate)
-  const levels=Math.max(1,Math.min(4,Math.floor((plate-floor)/2.65)))
+  const levels=Math.max(1,Math.min(verandas?12:4,Math.floor((plate-floor)/2.65)))
   const storey=(plate-floor)/levels
   const eave=Math.min(japan?.83:.48,spine.length*.14,(hi-lo)*.24)
   const deep=Math.min(-1.7,lower-1.23)
@@ -74,6 +74,23 @@ export function lodge(batch:FacetBatch,rings:Point[][],span:number,height:number
       const next=(i+1)%edges.length
       const end=edges[next],outer=corners[i],far=corners[next]
       const course=(p:Point,y:number,start:number)=>({...vertex(p,y,y+start),u:(p.x-a.x)*a.dx+(p.z-a.z)*a.dz})
+      if(verandas) {
+        // Thousands of houses share a small reusable moving kit for
+        // joinery. Preserve each measured footprint, gable and roof.
+        const bays=Math.max(1,Math.min(32,Math.floor((a.length+.39)/2.19)))
+        const pitch=a.length/bays
+        const main=a===spine
+        const trimCode=-2048-128*levels
+        const uv=(p:Point,y:number)=>({
+          ...vertex(p,y,trimCode+(y-floor)/storey),
+          u:(a.length-(p.x-a.x)*a.dx-(p.z-a.z)*a.dz)/pitch+64*(seed%32)+(main?32:0),
+        })
+        line(a,end,(p,q)=>face([uv(p,deep),uv(p,top(p)),uv(q,top(q)),uv(q,deep)],wall))
+        const mx=a.x+a.dx*a.length*.5,mz=a.z+a.dz*a.length*.5
+        if(a.length>1.29 && mx>=0 && mz>=0 && mx<span && mz<span)
+          verandas.push(mx,mz,a.dz,-a.dx,pitch,bays,datum+floor,storey,main?-levels:levels)
+        return
+      }
       const timber=japan?-1280:-896
       line(a,end,(p,q)=>face([course(p,floor,timber),course(p,top(p),timber),course(q,top(q),timber),course(q,floor,timber)],wall))
       face([course(a,deep,-1024),course(a,floor,-1024),course(end,floor,-1024),course(end,deep,-1024)],0x999083)

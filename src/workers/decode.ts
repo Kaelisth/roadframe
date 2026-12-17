@@ -75,7 +75,8 @@ export function buildLive(job: TileJob, compact = false): TileData {
   const portals: Portal[] = []
   const survey = tile.layers.building && (etoile?.survey(job.id,builder) ?? shibuyaSurvey(job.id,job.size,builder))
   const plaza = survey && tile.layers.transportation && Scramble.forTile(job.id, job.size)
-  for (const name of ['building', 'transportation', 'landcover', 'park', 'water'] as const) {
+  const structure=builder.streetsFirst?['transportation','building']:['building','transportation']
+  for (const name of [...structure,'landcover','park','water']) {
     const layer = tile.layers[name]
     if (!layer) continue
     const project = local(layer.extent)

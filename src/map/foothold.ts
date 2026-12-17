@@ -58,6 +58,7 @@ export function onCliff(mesh:HeadlandMesh,x:number,z:number){
 /** Match the TIN → clipmap transition in landscape.ts. The tiny
  * road-bed bias is covered by buried roots, never by steering physics. */
 export function foothold(grade:Grade,x:number,z:number,high:boolean){
+  if(grade.relief?.volcano)return onCliff(grade.relief.volcano,x,z)??grade.ground(x,z)
   if(grade.relief?.alps)return onCliff(grade.relief.alps,x,z)??grade.ground(x,z)
   if(grade.relief?.mesas)return onCliff(grade.relief.mesas,x,z)??grade.ground(x,z)
   const mesh=grade.relief?.coast

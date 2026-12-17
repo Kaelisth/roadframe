@@ -1,5 +1,6 @@
 import { Sections } from '../workers/sections'
 import type { WildId } from './terrainDecode'
+import lake from '../data/atlas/habitat/fuji.bin?url&inline'
 import coast from '../data/atlas/habitat/bixby.bin?url&inline'
 import alpine from '../data/atlas/habitat/furka.bin?url&inline'
 import desert from '../data/atlas/habitat/monument.bin?url&inline'
@@ -26,12 +27,13 @@ const n=1024
 /** Four metre survey cells guide species and density. Obstacles near the
  * lane itself are checked against the un-rasterised road alignment. */
 export class Habitat {
+  reserved?:(x:number,z:number,r:number)=>boolean
   readonly cells=new Uint8Array(n*n)
   readonly roads:Route[]=[]
-  private readonly gardens=new Set<number>()
+  private readonly gardens=new Uint32Array(n*n/32)
   private readonly grid=new Map<number,Section[]>()
   constructor(readonly id:WildId) {
-    const src=new Sections(id==='bixby'?coast:id==='monument'?desert:id==='furka'?alpine:pass)
+    const src=new Sections(id==='fuji'?lake:id==='bixby'?coast:id==='monument'?desert:id==='furka'?alpine:pass)
     const unit=id==='monument'||id==='furka'?.2:.1
     for(let k=0;k<this.cells.length;){
       const run=src.read(),size=run>>3
@@ -41,7 +43,8 @@ export class Habitat {
       // roof. Keep a sparse eight-metre clearing around surveyed structures.
       if((run&7)===landUse.structure)for(let p=k;p<k+size;p++) {
         for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){
-          if((p%n)+i>=0 && (p%n)+i<n)this.gardens.add(p+n*j+i)
+          const at=p+n*j+i
+          if(at>=0 && at<n*n && (p%n)+i>=0 && (p%n)+i<n)this.gardens[at>>5]|=1<<(at&31)
         }
       }
       k+=size
@@ -72,7 +75,12 @@ export class Habitat {
       if(spans.length)this.roads.push({main,bridge,tunnel,oneWay,length:total,half,spans})
     }
   }
-  garden(x:number,z:number) {return this.gardens.has(Math.floor(z*.25+512)*n+Math.floor(x*.25+512))}
+  garden(x:number,z:number) {
+    const u=Math.floor(x*.25+512),v=Math.floor(z*.25+512)
+    if(u<0||v<0||u>=n||v>=n)return false
+    const k=v*n+u
+    return !!(this.gardens[k>>5]&(1<<(k&31)))
+  }
   cover(x:number,z:number) {
     const i=Math.floor(x*.25+512),j=Math.floor(z*.25+512)
     if(i<0 || i>=n || j<0 || j>=n)return 0

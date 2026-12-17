@@ -2,6 +2,7 @@ import {
   BufferGeometry,Color,DoubleSide,DynamicDrawUsage,Float32BufferAttribute,
   InstancedBufferAttribute,InstancedMesh,Matrix4,MeshLambertMaterial,type Camera,type Group,type Texture,
 } from 'three'
+import { nearPier } from '../map/tenjo'
 import { dryShrub } from './sprigs'
 import { plant } from './soilShade'
 import { toInn } from '../map/belvedere'
@@ -141,6 +142,7 @@ function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean,high
     const colony=.24*Math.sin(x*.43+1.13*Math.sin(z*.247))+.23*Math.cos(z*.68-x*.21)+.5
     const y=foothold(grade,x,z,high)
     const mass=vegetationAt(grade.relief!,x,z)
+    if(chart.id==='fuji' && (y< -8.86 || nearPier(x,z) || chart.reserved?.(x,z,1.65) || room<2.65 || (cover===landUse.open&&mass<.186&&y> -3)))continue
     if(detail){
       if(coast&&(y<3.5||cover===landUse.ocean))continue
       if(room>1.37 && room<9.8 && colony>.34 && k%6===0 && Math.sin(x*1.71-z*2.14)<.23){
@@ -150,7 +152,7 @@ function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean,high
       }
       if(room>11.5 || (room>4.7 && random()>.33) || random()>.36+colony*.625)continue
       if(alpine&&mass<.102&&random()>.19)continue
-      const flowers=!desert && (coast||alpine) && colony>.667 && random()>.39
+      const flowers=!desert && (coast||alpine||chart.id==='fuji') && colony>.667 && random()>.39
       const h=(.26+.45*random()+.13*mass)*(alpine?.702:1)
       const w=Math.min(room*.54,.43+.45*random())
       const tint=choose(desert?rye:alpine?(mass>.31?heath:grassland):coast&&mass<.66?grassland:floorFerns,random())

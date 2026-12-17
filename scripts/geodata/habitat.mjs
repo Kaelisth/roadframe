@@ -42,7 +42,7 @@ function raster(grid,rings,code) {
 try {
   const {LocalFrame}=await server.ssrLoadModule('/src/core/geo.ts')
   const {unpackDistrict}=await server.ssrLoadModule('/src/map/archive.ts')
-  for(const id of ['bixby','iroha','monument','furka'].filter(id=>process.argv.length<4||process.argv.includes(id))){
+  for(const id of ['bixby','iroha','monument','furka','fuji'].filter(id=>process.argv.length<4||process.argv.includes(id))){
     const {lat,lon,runs,blocks}=JSON.parse(await readFile(work+'/'+id+'-plan.json'))
     const frame=new LocalFrame(lon,lat),raw=gunzipSync(await readFile('src/data/atlas/'+id+'.bin'))
     const db=unpackDistrict(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength))

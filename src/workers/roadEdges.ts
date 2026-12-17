@@ -1,3 +1,4 @@
+import { reserveFrontage } from './easement'
 import { toInn } from '../map/belvedere'
 import type { Grade } from '../map/grade'
 import earcut from 'earcut'
@@ -164,6 +165,20 @@ export class RoadEdges {
       else this.grid.set(key,[s])
     })
     if (s.curb || s.rail || s.paint || s.country) this.edges.push(s)
+  }
+
+  clearFrontage(ring:Point[]) {
+    const low={x:Infinity,z:Infinity},high={x:-Infinity,z:-Infinity}
+    for(const {x,z} of ring) {
+      low.x=Math.min(x,low.x);low.z=Math.min(z,low.z)
+      high.x=Math.max(x,high.x);high.z=Math.max(z,high.z)
+    }
+    const candidates=new Set<Section>()
+    this.cells(low,high,0,key=>{
+      const roads=this.grid.get(key)
+      if(roads)for(const s of roads)candidates.add(s)
+    })
+    return reserveFrontage(ring,candidates)
   }
 
   private runs(s: Section, side: number) {

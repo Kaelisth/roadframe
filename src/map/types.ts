@@ -61,6 +61,9 @@ export interface TileFurniture {
   walks?: Float32Array
   /** Exterior ground-storey segments for nearby contact lighting. ax, az, bx, bz, seed. */
   frontages?: Float32Array
+  /** Lake-town joinery strip. Midpoint x,z, facing x,z, bay width,
+   * bay count, sill height, floor height and storeys (negative at entry). */
+  verandas?: Float32Array
   /** Flush facade mounts: x, z, bottom Y, outward yaw, sign height, palette index. */
   signs?: Float32Array
   /** Roof obstruction light centres: x, z, elevation in metres. */

@@ -46,7 +46,7 @@ function read(file) {
 function course(code,model,t){
   const site=departureByName(code),id=site.id
   const frame=new LocalFrame(site.lon,site.lat)
-  if(id==='furka'||id==='bixby'||id==='iroha'||id==='monument')installRelief(decodeRelief(id,read('relief/'+id)))
+  if(id==='fuji'||id==='furka'||id==='bixby'||id==='iroha'||id==='monument')installRelief(decodeRelief(id,read('relief/'+id)))
   let terrain=Grade.at(frame)
   const tiles=unpackDistrict(read('atlas/'+id))
   let emit,key=''
@@ -108,9 +108,9 @@ function course(code,model,t){
 
 for(const [code,model,length,gates] of [
   ['monument','s72',4831,7],['iroha','apex',4433,29],['bixby','spyder',1528,4],['rocky-creek','gt',1610,5],
-  ['brooklyn','gt',706,4],['gate','apex',1190,4],['fuji','spyder',962,4],
+  ['tenjo','r4',4624,12],['brooklyn','gt',706,4],['gate','apex',1190,4],['fuji','spyder',962,4],
 ]) test(`${code} · drive the real road graph on analog inputs, cross every control and brake to rest`,t=>{
-  const {car,terrain,constraint,origin,state,route,runs,trip}=course(code,model,t)
+  const {car,advance,terrain,constraint,origin,state,route,runs,trip}=course(code,model,t)
   assert.ok(Math.abs(route.length-length)<6,route.length+' m')
   assert.equal(route.controls.length,gates-1)
   assert.ok(aligned(route,origin))
@@ -124,13 +124,14 @@ for(const [code,model,length,gates] of [
     const input=runs.cruiseInput(dt,false)
     assert.ok(input,`cruise dropped at ${session.guide.cursor}`)
     car.setAnalog(input)
-    car.update(dt,constraint,terrain)
+    if(code==='tenjo')advance(dt)
+    else car.update(dt,constraint,terrain)
     const driver=state()
     runs.update(dt,driver)
     trace.take(session.elapsed,driver,origin)
     const along=locate(route,driver,session.guide.cursor)
     worst=Math.max(worst,along.offset)
-    assert.ok(!driver.sliding && !driver.recovering)
+    assert.ok(!driver.sliding && !driver.recovering,`${session.guide.cursor} ${JSON.stringify(driver)}`)
     assert.ok(Math.abs(driver.deck)<1)
     assert.equal(session,runs.active)
   }

@@ -238,7 +238,7 @@ export class TileStream {
     if(!active)return
     if(active.loaded) {this.pool.terrain(active.loaded);return}
     const ctrl=this.survey=new AbortController()
-    void readPacked(surveys['../data/relief/'+active.id+'.bin'],ctrl.signal,active.id==='furka'?6_200_000:4_000_000).then(buffer=>{
+    void readPacked(surveys['../data/relief/'+active.id+'.bin'],ctrl.signal,active.id==='fuji'?9_800_000:active.id==='furka'?6_200_000:4_000_000).then(buffer=>{
       if(ctrl.signal.aborted || this.disposed || this.survey!==ctrl)return
       const data=decodeRelief(active.id,buffer)
       this.pool.terrain(data)
@@ -578,6 +578,9 @@ export class TileStream {
     const height=camera.position.y-(this.grade?.elevation(camera.position.x,camera.position.z)??0)
     this.light?.update(camera.position.x,camera.position.z,this.cells.values(),this.buildingsVisible,
       this.quality==='high' && height<36)
+    // Low gables remain visible across the lake. Denser city centres
+    // use the shorter detailed band and their skyline silhouettes.
+    this.view.buildingRange=this.grade?.relief?.volcano?1010:470
     if (!this.view.update(camera, density,height)) return
     for (const cell of this.cells.values()) {
       if (!cell.root) continue
@@ -605,9 +608,16 @@ export class TileStream {
     return () => { this.listeners.delete(listener) }
   }
 
+  /** Borrowed by the continuous lake sheet. The stream owns the material. */
+  get lakeMaterial(){return this.materials?.surfaces}
+
   /** A nine-bit mask limits cutouts to resident tiles which supply their own
    * shoreline and land. Placeholders never expose holes in the scene. */
   basinFrame(out:THREE.Vector4) {
+    if(this.grade?.relief?.id==='fuji'){
+      out.w=0
+      return 9
+    }
     const c=this.current
     let mask=0,drop=0
     for (const cell of this.cells.values()) {
