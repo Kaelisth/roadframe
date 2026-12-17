@@ -6,6 +6,7 @@ import type { GroundLight } from './groundLight'
 import { makeShopfronts, type Streetscape } from './shopfronts'
 import type { Sightline } from './sightline'
 import { finishFacades } from './facades'
+import { WaterFinish } from './water'
 import { asphaltMaps } from './asphalt'
 import type { Quality } from './quality'
 import { GROUND_COLOR } from '../core/palette'
@@ -85,6 +86,7 @@ export class TileMaterials {
   private fast = false
   private readonly maps: ReturnType<typeof asphaltMaps>
   private readonly roadChart = { value: new Vector3(0, 0, 1) }
+  readonly water = new WaterFinish(this.surfaces,this.roadChart,this.night)
   private readonly reflection = { value: null as Texture | null }
   private readonly projection = { value: new Matrix4() }
   private readonly hasMirror = { value: false }
@@ -392,6 +394,7 @@ export class TileMaterials {
   }
 
   advanceRain(dt: number, raining: boolean) {
+    this.water.advance(dt)
     this.rainPhase.value = raining ?
       (Math.max(0,this.rainPhase.value) + Math.min(.1,Math.max(0,dt))*1.55) % 64 : -1
   }
@@ -409,6 +412,7 @@ export class TileMaterials {
     this.maps.normal.dispose()
     this.buildings.dispose()
     this.roads.dispose()
+    this.water.reflect(null)
     this.surfaces.dispose()
   }
 }

@@ -1,4 +1,4 @@
-import { DESTINATIONS } from '../core/cities'
+import { DEPARTURES } from '../core/cities'
 
 export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
@@ -17,6 +17,8 @@ const zh: Record<string, string> = {
   'In progress':'任务进行中','Route expired':'路线已失效','The street network changed. Choose a fresh route.':'当前路网已更换，请重新选择路线。',
   'The pin is outside the reachable streets.':'标记点不在当前可达范围内。','Unable to reconnect to the route.':'无法返回原路线。',
   Close:'关闭',Best:'最佳',Refresh:'刷新',Gold:'金牌',Silver:'银牌',Bronze:'铜牌',Finish:'已抵达',
+  'Scenic drives':'风景线路','Golden Gate Bridge':'金门大桥','Eiffel Tower':'埃菲尔铁塔','Brooklyn Bridge':'布鲁克林大桥',
+  'Tokyo Tower':'东京塔','Lake Kawaguchi':'河口湖 · 远眺富士山',Fujikawaguchiko:'富士河口湖町',
   Tokyo: '东京', Shibuya: '涩谷', Japan: '日本', 'San Francisco': '旧金山', 'Financial District': '金融区',
   'New York': '纽约', Manhattan: '曼哈顿', 'United States': '美国', Paris: '巴黎', 'Arc de Triomphe': '凯旋门',
   France: '法国', 'Custom location': '自定义地点', Coordinates: '坐标', 'Change destination': '更改目的地',
@@ -54,6 +56,7 @@ const zh: Record<string, string> = {
   Searching: '查找中', 'No nearby road': '附近没有道路', Layer: '层级', Structure: '结构', 'Edge slide': '贴边滑行',
   'Toggle centerlines and corridor limits (B)': '显示或隐藏道路中心线及边界 (B)', 'Road boundaries': '道路边界',
   'Recenter on road (R)': '回正到道路 (R)', 'Data source': '数据源', Connecting: '连接中', 'Map source': '地图来源',
+  'Use the bundled streets near this departure':'使用出发点附近内置的真实街道', Offline:'离线', 'OSM Offline':'OSM 离线街区',
   Auto: '自动', Mock: '模拟', 'OSM Live': 'OSM 实景路网', 'Mock Fallback': '模拟路网',
   'Try OpenFreeMap with automatic fallback': '使用 OpenFreeMap，失败后自动切换', 'Use deterministic offline tiles': '使用本地模拟瓦片',
   motorway: '高速公路', trunk: '快速路', primary: '主干道', secondary: '次干道', tertiary: '支路', minor: '街道',
@@ -73,7 +76,7 @@ const zh: Record<string, string> = {
   'Shibuya 109':'涩谷 109', 'Empire State Building':'帝国大厦', 'Transamerica Pyramid':'泛美金字塔',
   'Three-dimensional city driving view': '三维城市驾驶画面',
 }
-for (const { city, district } of DESTINATIONS) zh[`${city} · ${district}`] = `${zh[city]} · ${zh[district]}`
+for (const { city, district } of DEPARTURES) zh[`${city} · ${district}`] = `${zh[city]} · ${zh[district]}`
 for (const time of ['night', 'dusk', 'day']) {
   zh[`${time} lighting`] = zh[time]
   zh[`${time} lighting (T)`] = `${zh[time]} (T)`
@@ -110,8 +113,8 @@ export function bindLanguage(root: HTMLElement, signal: AbortSignal, onChange: (
     const text = node
     apply.push(() => { text.textContent = original.replace(key, t(key)) })
   }
-  for (const element of root.querySelectorAll('[aria-label], [title]')) {
-    for (const attr of ['title', 'aria-label']) {
+  for (const element of root.querySelectorAll('[aria-label], [title],optgroup[label]')) {
+    for (const attr of ['title', 'aria-label','label']) {
       const key = element.getAttribute(attr)
       if (key && translate('zh', key) !== key) apply.push(() => element.setAttribute(attr, t(key)))
     }

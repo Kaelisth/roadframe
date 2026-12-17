@@ -88,6 +88,7 @@ function telemetry() {
         <div class="rf-panel-heading"><h3>Data source</h3><span class="rf-source-state" data-field="sourceState"><i></i><span data-field="source">Connecting</span></span></div>
         <div class="rf-options" role="group" aria-label="Map source">
           <button type="button" data-mode="auto" aria-pressed="true" title="Try OpenFreeMap with automatic fallback">Auto</button>
+          <button type="button" data-mode="atlas" aria-pressed="false" title="Use the bundled streets near this departure">Offline</button>
           <button type="button" data-mode="mock" aria-pressed="false" title="Use deterministic offline tiles">Mock</button>
         </div>
       </section>

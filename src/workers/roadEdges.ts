@@ -112,7 +112,7 @@ export class RoadEdges {
       if (bucket) bucket.push(s)
       else this.grid.set(key,[s])
     })
-    if (s.curb || s.rail) this.edges.push(s)
+    if (s.curb || s.rail || s.paint) this.edges.push(s)
   }
 
   private runs(s: Section, side: number) {

@@ -1,6 +1,6 @@
 export interface TileId { z: number; x: number; y: number }
-export type Source = 'live' | 'mock'
-export type SourceMode = 'auto' | 'mock'
+export type Source = 'live' | 'mock' | 'archive'
+export type SourceMode = 'auto' | 'mock' | 'atlas'
 // Readers also accept phase-1 payloads with separate water / parks buffers.
 export const groups = ['buildings', 'roads', 'surfaces', 'water', 'parks'] as const
 export type GroupName = (typeof groups)[number]
@@ -79,6 +79,8 @@ export interface TileData {
   centerlines: RoadLine[]
   /** PLATEAU sections present in this live child tile. */
   surveyCount?: number
+  /** Nonzero for live tiles with relief under a featured bridge. */
+  basin?:number
   places?: Place[]
   portals?: Portal[]
   /** Per ring: signed vertex count (negative for holes), height in metres

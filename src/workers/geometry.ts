@@ -1,3 +1,5 @@
+import { spanInTile } from '../map/sights'
+import { Basin, dropAt } from './basin'
 import { stationShell } from './transit'
 import type { Portal } from '../map/types'
 import type { Scramble } from './scramble'
@@ -168,6 +170,8 @@ export class TileBuilder {
   private readonly plan: number[] = []
   private readonly furniture: FurnitureSampler
   private readonly edges: RoadEdges
+  private basin?:Basin
+  private crossing?:ReturnType<typeof spanInTile>
   private waySequence = 0
 
   private readonly landmarks: ReturnType<typeof landmarkFootprints>
@@ -182,6 +186,12 @@ export class TileBuilder {
       this.furniture.footprint([site.ring])
       this.edges.footprint([site.ring])
     }
+  }
+
+  setBasin(id:TileId) {
+    this.crossing=spanInTile(id,this.span)
+    const drop=dropAt(id,this.span)
+    if (drop && !this.planOnly) this.basin=new Basin(this.span,drop)
   }
 
   private trace(rings: Point[][], kind: number) {
@@ -280,16 +290,22 @@ export class TileBuilder {
     })
   }
 
-  area(kind: 'park' | 'water', input: Point[][], tint?: number) {
+  area(kind: 'park' | 'water', input: Point[][], tint?: number, openWater=true) {
     if (!input.length || !overlapsTile(input[0], this.span)) return
     const rings = input.map(cleanRing).filter(r => r.length >= 3)
     if (!rings.length) return
     this.trace(rings, kind === 'water' ? -1 : -2)
     if (this.planOnly) return
-    if (kind === 'water') this.furniture.footprint(rings)
-    else this.furniture.park(rings, signedArea(rings[0]) > 0)
+    if (kind === 'water') {
+      if (openWater) this.basin?.add(rings,this.batches.surfaces)
+      this.furniture.footprint(rings)
+    }
+    else {
+      this.furniture.park(rings, signedArea(rings[0]) > 0)
+      if (this.basin) return this.basin.green(rings)
+    }
     this.surface(this.batches.surfaces, rings,
-      kind === 'park' ? 0.025 : 0.04, tint ?? (kind === 'park' ? 0x9fb59b : 0x93b7bd))
+      kind === 'park' ? 0.025 : openWater && this.basin ? -this.basin.drop : 0.04, tint ?? (kind === 'park' ? 0x9fb59b : 0x93b7bd))
   }
 
   portal(portal: Portal, rings: Point[][]) {
@@ -305,6 +321,20 @@ export class TileBuilder {
   }
 
   road(input: Point[], options: RoadOptions) {
+    // OMT omits surveyed widths on these spans. In particular the default
+    // 13 m motorway overlaps the opposite carriageway on the Golden Gate.
+    // Correct *both* the corridor and the mesh before clipping into tiles.
+    let crossing:ReturnType<NonNullable<typeof this.crossing>>
+    if (this.crossing && options.bridge) {
+      for (let i=1;i<input.length;i++) {
+        const a=input[i-1],b=input[i]
+        crossing=this.crossing((a.x+b.x)/2,(a.z+b.z)/2)
+        if (crossing) break
+      }
+      if (crossing==='gate') options={...options,width:8.88,lanes:3}
+      if (crossing==='fuji') options={...options,lanes:2}
+      if (crossing==='brooklyn') options={...options,width:12.94,lanes:3}
+    }
     const half = options.width * 0.5
     const rank = roadRank[options.class]
     if (!(half > 0) || !overlapsTile(input, this.span, Math.max((half + 2.6) * 2.5, half + (rank >= 2 ? 20 : 4)))) return
@@ -341,15 +371,15 @@ export class TileBuilder {
       this.edges.add({
         a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
         width: options.width, lanes, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
-        distance: length, length: seg.len, curb: !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
-        sidewalk: !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !!options.bridge || options.class === 'motorway',
+        distance: length, length: seg.len, span:crossing, curb: !crossing && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
+        sidewalk: !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !crossing && (!!options.bridge || options.class === 'motorway'),
       })
       batch.setFinish(options.width, lanes, options.plaza ? -1 : 0)
       batch.roadTriangle(a[0], a[1], b[0], options.width, 0, length, length + seg.len, y, tint, this.span)
       batch.roadTriangle(b[1], b[0], a[1], 0, options.width, length + seg.len, length, y, tint, this.span)
       if (!options.tunnel) {
         this.furniture.roadway(points[i], points[i + 1], half)
-        if (rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
+        if (!crossing && rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
           y, seed, !options.bridge && !(options.layer ?? 0),
           !options.bridge && !(options.layer ?? 0) && options.class !== 'motorway' && options.class !== 'trunk', !!options.plaza)
       }
@@ -394,9 +424,11 @@ export class TileBuilder {
 
   finish(id: TileId, source: Source): TileData {
     if (this.planOnly) return { id, source, meshes: {}, plan: Int16Array.from(this.plan), centerlines: this.lines }
+    const basin=this.basin?.active ? this.basin.drop : undefined
+    this.basin?.land(this.batches.surfaces)
     this.edges.emit(this.batches.roads,this.furniture)
     const meshes: Partial<Record<GroupName, MeshData>> = {}
     for (const key of batchNames) if (this.batches[key].indices.length) meshes[key] = this.batches[key].pack(this.compact)
-    return { id, source, meshes, plan: Int16Array.from(this.plan), centerlines: this.lines, furniture: this.furniture.finish() }
+    return { id, source, meshes, basin, plan: Int16Array.from(this.plan), centerlines: this.lines, furniture: this.furniture.finish() }
   }
 }

@@ -12,6 +12,7 @@ export interface Destination {
   readonly lat: number
   readonly lon: number
   readonly driveSide: DriveSide
+  readonly heading?:number
 }
 
 export const DESTINATIONS: readonly Destination[] = [
@@ -31,3 +32,19 @@ export function customDestination(lat: number, lon: number, driveSide: DriveSide
   return { id: 'custom', city: 'Coordinates', district: 'Custom location', country: '', countryCode: '',
     lat: Math.max(-MAX_MERCATOR_LAT, Math.min(MAX_MERCATOR_LAT, lat)), lon, driveSide }
 }
+
+/** Optional scenic departures. Headings are clockwise from true north. Each
+ * point is on a rendered carriageway; RoadConstraint is still authoritative. */
+export const EXCURSIONS:readonly Destination[]=[
+  { id:'gate',city:'San Francisco',district:'Golden Gate Bridge',country:'United States',countryCode:'US',
+    lat:37.81157,lon:-122.47755,driveSide:-1,heading:-.092 },
+  { id:'fuji',city:'Fujikawaguchiko',district:'Lake Kawaguchi',country:'Japan',countryCode:'JP',
+    lat:35.5129363,lon:138.7656247,driveSide:1,heading:3.766 },
+  { id:'eiffel',city:'Paris',district:'Eiffel Tower',country:'France',countryCode:'FR',
+    lat:48.8600083,lon:2.2916235,driveSide:-1,heading:2.34 },
+  { id:'brooklyn',city:'New York',district:'Brooklyn Bridge',country:'United States',countryCode:'US',
+    lat:40.703236,lon:-73.993116,driveSide:-1,heading:-.761 },
+  { id:'tokyo-tower',city:'Tokyo',district:'Tokyo Tower',country:'Japan',countryCode:'JP',
+    lat:35.6560136,lon:139.7458275,driveSide:1,heading:.05 },
+]
+export const DEPARTURES=[...DESTINATIONS,...EXCURSIONS]

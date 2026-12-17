@@ -60,6 +60,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
   const childX = ((job.id.x % factor) + factor) % factor
   const childY = job.id.y % factor
   const builder = new TileBuilder(job.size, job.id, job.planOnly, compact)
+  builder.setBasin(job.id)
   const local = (extent: number) => {
     const m = factor * job.size / extent
     return (p: {x: number; y: number}) => ({ x: p.x * m - childX * job.size, z: p.y * m - childY * job.size })
@@ -98,6 +99,9 @@ export function buildLive(job: TileJob, compact = false): TileData {
       }
       if (feature.type !== 3) continue
       if (name === 'building' && [true, 1, 'true', 'yes'].includes(props.hide_3d)) continue
+      // Large administrative boundaries include city centres, lakes and
+      // rivers. Do not blanket all of e.g. Fuji-Hakone-Izu park with grass.
+      if (name==='park' && ['national_park','protected_area','historic_site','historic','historic_district'].includes(String(props.class))) continue
       if (name === 'landcover' && !green.has(String(props.class)) && !green.has(String(props.subclass))) continue
       for (const polygon of classifyRings(feature.loadGeometry())) {
         const rings = polygon.map(ring => ring.map(project))
@@ -115,12 +119,12 @@ export function buildLive(job: TileJob, compact = false): TileData {
             continue
           }
           builder.building(rings, height, base, BUILDING_COLORS[Math.floor(noise * BUILDING_COLORS.length)], Math.floor(noise * 4096) * 2.8)
-        } else builder.area(name === 'water' ? 'water' : 'park', rings)
+        } else builder.area(name === 'water' ? 'water' : 'park', rings,undefined,!['swimming_pool','pond','fountain'].includes(String(props.class)))
       }
     }
   }
   if (plaza) builder.plaza(plaza)
-  const data = builder.finish(job.id, 'live')
+  const data = builder.finish(job.id,job.source==='archive'?'archive':'live')
   if (survey?.count) data.surveyCount = survey.count
   const names = tile.layers.transportation_name
   if (names) {

@@ -103,7 +103,7 @@ export class District {
     }
     const survey=this.frame.toLocal(139.7004,35.6595)
     const streets = new Set<string>()
-    if (region==='tokyo' && Math.hypot(x-survey.x,z-survey.z)<111 && this.stream.stats().source==='live') {
+    if (region==='tokyo' && Math.hypot(x-survey.x,z-survey.z)<111 && this.stream.stats().source!=='mock') {
       this.hachikoPlaza(k,survey.x,survey.z)
       streets.add('道玄坂')
       streets.add('神宮通り')

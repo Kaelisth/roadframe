@@ -17,3 +17,18 @@ python scripts/geodata/crossing.py ../plateau-cache
 ```
 
 公开数据不保证永久地址稳定。已提交的二进制数据可独立用于构建。`scripts/notices.mjs` 把来源和许可证写入静态站点与单文件版。
+
+## 九个城区与远景
+
+[离线路网和天际线数据](../../src/data/atlas/README.md) 取自 OpenFreeMap 的 OpenMapTiles 图层。© OpenStreetMap contributors，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 分发。`source.mjs` 记录源版本。`districts.mjs` 按游戏所需字段精简道路、街名、建筑、绿地、水面和地点。`horizons.mjs` 用轮廓长边估算包围矩形，保留标记高度，用于远景剪影。两份提取物各自可用，格式及复现命令见数据目录。
+
+## 马林岬角与富士山
+
+`ridges.bin` 是 [Mapzen Terrarium 高程服务](https://registry.opendata.aws/terrain-tiles/) 的两个规则高程采样网格。来源、加工说明和致谢随应用的 `licenses.txt` 发布。仅从 RGB 编码还原数值，不分发原始瓦片图像。每组包括小端浮点数 `lat:float64 lon:float64`，随后是 `n:uint16 step:uint16`，再接从西北角开始的 `n × n` 个 `int16` 米制海拔值。中间采样点对应给定的经纬度。步长以当地地面米为单位，分别为 125 米和 203 米。采样网格适合中远景，路面仍使用本地米制平面。
+
+```sh
+python -m pip install numpy pypng==0.20220715.0
+python scripts/geodata/terrain.py ../elevation-cache
+```
+
+桥塔和桥面轴线参考 OSM 几何，桁架、索缆、灯饰、河岸高度、树木、船只和积雪为程序化重建。三个数据源都有不同的采集时间和空间尺度。游戏路线不得用于真实通行判断。

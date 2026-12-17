@@ -9,6 +9,13 @@ export async function notices() {
     '© Ministry of Land, Infrastructure, Transport and Tourism, Japan · Project PLATEAU\n' +
     'https://www.mlit.go.jp/plateau/open-data/ · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/\n' +
     'Converted from LoD2 buildings and LoD3 transport geometry, simplified, clipped, reprojected and styled.',
+    'Offline street extracts · © OpenStreetMap contributors · ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +
+    'Derived from OpenFreeMap vector tiles by selecting public attributes and geographic subsets, then repacking.\n' +
+    'Database files and recipe · https://github.com/Kaelisth/roadframe/tree/main/src/data/atlas',
+    'Terrain · Mapzen / Tilezen, derived from open Terrarium elevation tiles on AWS.\n' +
+    'United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.\n' +
+    'Global ETOPO1 terrain data, U.S. National Oceanic and Atmospheric Administration.\n' +
+    'https://github.com/tilezen/joerd/blob/master/docs/attribution.md',
     '© OpenStreetMap contributors · https://www.openstreetmap.org/copyright\n' +
     '© OpenMapTiles · https://openmaptiles.org/\nOpenFreeMap · https://openfreemap.org/',
   ]

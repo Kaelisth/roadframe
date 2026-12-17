@@ -1,4 +1,4 @@
-import { customDestination, DESTINATIONS, type Destination } from '../core/cities'
+import { customDestination, DEPARTURES, EXCURSIONS, DESTINATIONS, type Destination } from '../core/cities'
 import type { CameraMode } from '../core/scene'
 import type { WeatherKind } from '../visuals/atmosphere'
 import type { RadioState } from '../audio/localRadio'
@@ -50,6 +50,9 @@ export function driveSettingsMarkup() {
       <label for="rf-destination">Destination</label>
       <div class="rf-destination-controls"><select name="destination" id="rf-destination">
         ${DESTINATIONS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
+        <optgroup label="Scenic drives">
+          ${EXCURSIONS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
+        </optgroup>
         <option value="custom">Custom coordinates</option>
       </select><button type="submit" class="rf-go" data-action="teleport" aria-label="Go to destination">Go ${icon('forward',14)}</button></div>
       <fieldset class="rf-custom" disabled hidden>
@@ -103,7 +106,7 @@ export function driveSettingsMarkup() {
       </form>
     </section>
     <div id="rf-utilities-slot"></div>
-    <footer class="rf-settings-credits" aria-label="Data providers"><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather by Open-Meteo</a><span>·</span><a href="https://www.radio-browser.info/" target="_blank" rel="noopener noreferrer">Radio Browser</a><span>·</span><a href="https://www.mlit.go.jp/plateau/open-data/" target="_blank" rel="noopener noreferrer">© MLIT PLATEAU</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></footer>
+    <footer class="rf-settings-credits" aria-label="Data providers"><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather by Open-Meteo</a><span>·</span><a href="https://www.radio-browser.info/" target="_blank" rel="noopener noreferrer">Radio Browser</a><span>·</span><a href="https://www.mlit.go.jp/plateau/open-data/" target="_blank" rel="noopener noreferrer">© MLIT PLATEAU</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a><span>·</span><a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener noreferrer">Mapzen · USGS</a><a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">OSM · ODbL</a></footer>
     </div>
   </section>`
 }
@@ -183,7 +186,7 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
     event.preventDefault()
     const place = destination.value === 'custom'
       ? customDestination(lat.valueAsNumber, lon.valueAsNumber, side.value === '1' ? 1 : -1)
-      : DESTINATIONS.find(place => place.id === destination.value)
+      : DEPARTURES.find(place => place.id === destination.value)
     if (!place) { form.reportValidity(); return }
     actions.onTeleport(place)
     close(true)

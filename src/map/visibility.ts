@@ -92,7 +92,7 @@ export class BlockWindow {
     let changed = !this.initialized
     for (let i = 0; i < b.length; i += 6) {
       const active = Number(view.includes((b[i]+b[i+2])*.5, (b[i+1]+b[i+3])*.5,
-        .5 * Math.hypot(b[i+2]-b[i],b[i+3]-b[i+1]), Infinity, this.shadow))
+        .5 * Math.hypot(b[i+2]-b[i],b[i+3]-b[i+1]), this.shadow ? 470 : Infinity, this.shadow))
       changed ||= this.visible[i/6] !== active
       this.visible[i/6] = active
     }

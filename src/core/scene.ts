@@ -44,6 +44,9 @@ export class DrivingScene {
   readonly groundLight = new GroundLight()
   private readonly plaza = groundFinish(this.groundLight)
   private readonly mirror: StreetMirror
+  private readonly waterMirror: StreetMirror
+  private baseDensity:number = atmospheres.night.fogDensity
+  panorama=0
   private readonly budget = new ResolutionBudget()
   private readonly lightDirection = new Vector3()
   private readonly shadowAnchor = new Vector3(Infinity,0,Infinity)
@@ -64,6 +67,7 @@ export class DrivingScene {
     this.hdr = this.renderer.extensions.has('EXT_color_buffer_float') ||
       this.renderer.extensions.has('EXT_color_buffer_half_float')
     this.mirror = new StreetMirror(this.hdr)
+    this.waterMirror = new StreetMirror(this.hdr,true)
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = PCFSoftShadowMap
     this.renderer.shadowMap.autoUpdate = false
@@ -125,6 +129,7 @@ export class DrivingScene {
   }
 
   updateWeather(dt: number) {
+    this.dome.advance(dt,this.quality==='high')
     this.rain.update(dt, this.camera.position)
   }
 
@@ -146,7 +151,7 @@ export class DrivingScene {
     const p = composeAtmosphere(this.preset, this.weather)
     this.background.setHex(p.background)
     this.fog.color.copy(this.background)
-    this.fog.density = p.fogDensity
+    this.baseDensity = this.fog.density = p.fogDensity
     this.groundLight.chart.w = p.nightFactor
     this.sky.color.setHex(p.sky)
     this.sky.groundColor.setHex(p.bounce)
@@ -157,6 +162,7 @@ export class DrivingScene {
     this.dome.set(this.preset, this.weather, this.background, this.lightDirection)
     this.shadowRevision = -1
     this.mirror.invalidate()
+    this.waterMirror.invalidate()
     this.ground.material.color.setHex(p.ground)
     this.scene.environmentIntensity = p.environmentIntensity
     this.renderer.toneMappingExposure = p.exposure
@@ -207,6 +213,7 @@ export class DrivingScene {
     this.camera.updateProjectionMatrix()
   }
 
+  arrive(id:string) { this.rig.arrive(id) }
   setCameraMode(mode: CameraMode) { this.rig.setMode(mode) }
 
   follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8) {
@@ -215,6 +222,7 @@ export class DrivingScene {
       this.plaza.offset.set(0,0)
       this.orbit.release()
       this.mirror.invalidate()
+    this.waterMirror.invalidate()
       this.shadowRevision = -1
     }
     this.rig.follow(car, heading, dt, snap, speed, driveSide, roadWidth)
@@ -233,6 +241,7 @@ export class DrivingScene {
     this.plaza.offset.y -= dz
     this.shadowRevision = -1
     this.mirror.invalidate()
+    this.waterMirror.invalidate()
     this.ground.position.x += dx
     this.ground.position.z += dz
   }
@@ -254,6 +263,7 @@ export class DrivingScene {
 
   refreshScenery() {
     this.mirror.invalidate()
+    this.waterMirror.invalidate()
     this.shadowRevision = -1
   }
 
@@ -261,6 +271,9 @@ export class DrivingScene {
     this.renderer.info.reset()
     this.dome.mesh.position.copy(this.camera.position)
     const p = this.ground.position
+    const waterDepth=stream.basinFrame(this.plaza.basin)
+    const visibility=this.weather==='fog'?0:this.weather==='rain'?.65:1
+    this.fog.density=this.baseDensity*(1-.22*visibility*this.panorama)
     stream.sightline.update(this.camera, p.x, this.deck, p.z)
     // Static local casters. Snap the light volume to a grid instead of paying
     // for a city-wide shadow pass on every frame or following suspension bob.
@@ -270,6 +283,14 @@ export class DrivingScene {
       this.sun.target.position.copy(this.shadowAnchor)
       this.sun.position.copy(this.shadowAnchor).addScaledVector(this.lightDirection,285)
       this.renderer.shadowMap.needsUpdate = this.sun.castShadow
+    }
+    if (waterDepth && this.quality==='high' && this.weather!=='fog' && this.panorama>.25) {
+      stream.prepareView(this.camera,this.fog.density)
+      const map=this.waterMirror.render(this.renderer,this.scene,this.camera,-waterDepth,revision,paused)
+      stream.setWaterReflection(map,this.waterMirror.projection)
+    } else {
+      this.waterMirror.dispose()
+      stream.setWaterReflection(null)
     }
     if (wet && this.quality === 'high' && this.camera.position.y < 22) {
       stream.prepareView(this.camera,this.fog.density)
@@ -288,6 +309,7 @@ export class DrivingScene {
     this.clearSpray()
     this.rain.dispose()
     this.mirror.dispose()
+    this.waterMirror.dispose()
     this.sun.dispose()
     this.dome.dispose()
     this.groundLight.dispose()

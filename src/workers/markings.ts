@@ -6,7 +6,7 @@ export type Section = {
   a: Point; b: Point; miterA: Point; miterB: Point
   width: number; lanes: number; deck: number; layer: number; owner: number; ordinal: number; last: boolean
   distance: number; length: number; curb: boolean; rail: boolean; sidewalk: boolean
-  paint: boolean
+  paint: boolean; span?: 'gate'|'brooklyn'|'fuji'|'eiffel'|'tokyo-tower'
 }
 export interface RoadBatch extends FacetBatch {
   setFinish(width: number, lanes: number, kind: number): void
@@ -46,9 +46,19 @@ export function paintRoad(batch: RoadBatch, s: Section, left: Interval[], right:
     if ((b.z-a.z)*(d.x-a.x) < (b.x-a.x)*(d.z-a.z)) return
     facet(batch,[a,b,c,d],tint,span)
   }
+  // A bridge's lane count and shoulders are known. A centre divider
+  // touching the adjacent carriageway must not suppress its lane markings.
+  if (s.span) {
+    left=right=[[0,1]]
+    if (s.span==='fuji') {
+      patch(0,s.length,-.084,.084,0xe3a64a)
+      for (const dir of [-1,1]) patch(0,s.length,dir*3.65-.07,dir*3.65+.07,0xdad9c8)
+      return
+    }
+  }
   for (const side of [-1,1]) for (const [start,end] of side<0 ? left : right) {
     const x = (half-.29)*side
-    patch(start*s.length,end*s.length,x-.059,x+.059,0xc7c8bf,.006)
+    patch(start*s.length,end*s.length,x-.059,x+.059,s.span==='gate' && side<0?0xf0b447:0xc7c8bf,.006)
   }
   const bars = Math.max(4,Math.round((s.width-1)/.825))
   const pitch = (s.width-1)/bars
@@ -86,7 +96,7 @@ export function paintRoad(batch: RoadBatch, s: Section, left: Interval[], right:
     }
     if (s.lanes < 2) continue
     const laneWidth = s.width/s.lanes
-    const period = s.rail ? 13 : 11
+    const period = s.rail || s.span ? 13 : 11
     for (let lane=1;lane<s.lanes;lane++) {
       const x = laneWidth*lane-half
       for (let d=Math.floor((s.distance+from)/period)*period-s.distance;d<to;d+=period) {

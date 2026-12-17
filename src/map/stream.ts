@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { DistrictArchive, preferArchive } from './archive'
 import { Crossings } from './crossings'
 import { limitRim, rimBudget } from './tileMemory'
 import { StreetView, TileVisibility } from './visibility'
@@ -152,6 +153,7 @@ interface Cell {
   data?: TileData
   root?: THREE.Group
   visibility?: TileVisibility
+  archiveRevision?:number
   mock?: AbortController
   live?: AbortController
   liveRevision?: number
@@ -193,6 +195,8 @@ export class TileStream {
   // Own caster programs so a hot reload can release them without losing the
   // context. Three r180 keeps its default opaque depth material private.
   private readonly depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
+  private district='tokyo'
+  private readonly archive=new DistrictArchive()
   private readonly native = new NativeTiles()
   private readonly materials?: TileMaterials
   readonly crossings = new Crossings()
@@ -263,7 +267,9 @@ export class TileStream {
       cell.lastUse = now
       if (cell.active && cell.data && !cell.root) this.attach(cell, cell.data)
       const priority = cell.active ? distance(tile, this.current) : 8
-      if (!cell.mock && (!cell.data || (this.mode === 'mock' && cell.data.source !== 'mock'))) this.requestMock(cell, priority)
+      const archive=preferArchive(this.district,this.mode) && cell.archiveRevision!==this.revision
+      if (!cell.mock && (!cell.data || (this.mode==='mock' && cell.data.source!=='mock') ||
+        (archive && (this.mode==='atlas' || cell.data.source==='mock')))) this.requestMock(cell,priority,archive)
       if (this.mode === 'auto' && this.source && !cell.live && now >= Math.max(cell.retryAt, this.liveRetryAt) && cell.liveRevision !== this.revision) {
         this.requestLive(cell, this.source, priority)
       }
@@ -284,11 +290,22 @@ export class TileStream {
     })
   }
 
-  private requestMock(cell: Cell, priority: number): void {
+  private requestMock(cell: Cell, priority: number, archive:boolean): void {
     const controller = new AbortController()
     cell.mock = controller
     const job = { id: cell.id, planOnly: this.planOnly, size: this.frame.tileGroundSize(cell.id), source: 'mock' as const }
-    void this.pool.run(job, controller.signal, priority).then(data => {
+    const fallback=()=>this.pool.run(job,controller.signal,priority)
+    const load=async()=>{
+      cell.archiveRevision=this.revision
+      const data=await this.archive.get(this.district,cell.id)
+      if (data && !controller.signal.aborted) {
+        try {
+          return await this.pool.run({...job,...data,source:'archive'},controller.signal,priority)
+        } catch { /* Unsupported or damaged snapshots still have a deterministic grid. */ }
+      }
+      return fallback()
+    }
+    void (archive?load():fallback()).then(data => {
       if (controller.signal.aborted) return
       // A faster live response takes precedence over the bootstrap placeholder.
       if (this.mode === 'auto' && cell.data?.source === 'live') return
@@ -333,6 +350,7 @@ export class TileStream {
     this.metadata = undefined
     this.source = undefined
     this.native.clear()
+    this.archive.clear()
     this.metadataRetryAt = this.checkAt = 0
     this.liveRetryAt = 0
     for (const cell of this.cells.values()) {
@@ -470,7 +488,15 @@ export class TileStream {
     }
   }
 
-  setRegion(country: string, city?: string) { this.materials?.setRegion(country,city) }
+  setRegion(country:string,city?:string) {
+    this.district=city??'custom'
+    if (this.district==='custom' && this.mode==='atlas') this.mode='auto'
+    this.materials?.setRegion(country,city)
+  }
+
+  setWaterReflection(map: THREE.Texture | null, projection?: THREE.Matrix4) {
+    this.materials?.water.reflect(map,projection)
+  }
 
   setStreetReflection(map: THREE.Texture | null, projection?: THREE.Matrix4) {
     this.materials?.setStreetReflection(map, projection)
@@ -523,6 +549,24 @@ export class TileStream {
       if (cell.root && cell.data) listener({ type: 'load', tile: cell.id, source: cell.data.source, lines: cell.data.centerlines })
     }
     return () => { this.listeners.delete(listener) }
+  }
+
+  /** A nine-bit mask limits cutouts to resident tiles which supply their own
+   * shoreline and land. Placeholders never expose holes in the scene. */
+  basinFrame(out:THREE.Vector4) {
+    const c=this.current
+    let mask=0,drop=0
+    for (const cell of this.cells.values()) {
+      if (!cell.root || !cell.data?.basin) continue
+      const x=cell.id.x-c.x+1,z=cell.id.y-c.y+1
+      if (x===1 && z===1) drop=cell.data.basin
+      if (x>=0&&x<=2&&z>=0&&z<=2) mask|=1<<(x+3*z)
+    }
+    if (mask) {
+      const p=this.frame.tilePosition(c), span=this.frame.tileSize(c.z)
+      out.set(p.x-span,p.z-span,1/span,mask)
+    } else out.w=0
+    return drop
   }
 
   stats() {

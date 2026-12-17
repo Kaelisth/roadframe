@@ -1,0 +1,122 @@
+import {
+  BoxGeometry, Color, CylinderGeometry, Group, InstancedBufferAttribute, InstancedMesh,
+  MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking,
+} from 'three'
+
+export type Point3=[number,number,number]
+export const signs=[-1,1]
+export function lerp(a:Point3,b:Point3,t:number):Point3 {
+  return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]
+}
+
+class Members {
+  matrix:number[]=[]
+  color:number[]=[]
+  finish:number[]=[]
+  add(tint:number,emission:number,stone:number) {
+    this.color.push(...rgb.setHex(tint).toArray())
+    this.finish.push(emission,stone)
+  }
+  build(group:Group,material:MeshStandardMaterial,depth:MeshDepthMaterial,round:boolean) {
+    if (!this.matrix.length) return
+    const geometry=round?new CylinderGeometry(.5,.5,1,8):new BoxGeometry()
+    const mesh=new InstancedMesh(geometry,material,this.matrix.length/16)
+    mesh.name=round?'Suspension cables and fittings':'Girders and masonry'
+    mesh.layers.enable(1)
+    mesh.instanceMatrix.array.set(this.matrix)
+    mesh.instanceColor=new InstancedBufferAttribute(new Float32Array(this.color),3)
+    geometry.setAttribute('lampAndStone',new InstancedBufferAttribute(new Float32Array(this.finish),2))
+    mesh.customDepthMaterial=depth
+    mesh.castShadow=mesh.receiveShadow=true
+    mesh.computeBoundingSphere()
+    group.add(mesh)
+    return mesh
+  }
+}
+const rgb=new Color()
+
+/** Fabricate inclined, vertical and horizontal members in the same two
+ * instance buffers. No scene node, geometry or draw per girder or lamp. */
+export class Structure {
+  private prism=new Members()
+  private pipe=new Members()
+  private ox=0
+  private oz=0
+  offset(x:number,z:number) {this.ox=x;this.oz=z}
+
+  box(x:number,y:number,z:number,w:number,h:number,d:number,color:number,glow=0,stone=0,yaw=0) {
+    const c=Math.cos(yaw),s=Math.sin(yaw)
+    this.prism.matrix.push(w*c,0,-w*s,0, 0,h,0,0, d*s,0,d*c,0, x+this.ox,y,z+this.oz,1)
+    this.prism.add(color,glow,stone)
+  }
+  post(x:number,y:number,z:number,diameter:number,h:number,color:number,glow=0,stone=0) {
+    this.pipe.matrix.push(diameter,0,0,0, 0,h,0,0, 0,0,diameter,0, x+this.ox,y,z+this.oz,1)
+    this.pipe.add(color,glow,stone)
+  }
+  rod(a:Point3,b:Point3,r:number,color:number,glow=0) {this.beam(a,b,r,r,color,glow,true)}
+  beam(a:Point3,b:Point3,width:number,depth:number,color:number,glow=0,round=false) {
+    const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2]
+    const planar=Math.hypot(dx,dz),len=Math.hypot(planar,dy)
+    if (len<.0001) return
+    const ux=planar>1e-6?dz/planar:1,uz=planar>1e-6?-dx/planar:0
+    const vx=-uz*dy/len,vy=(uz*dx-ux*dz)/len,vz=ux*dy/len
+    const set=round?this.pipe:this.prism
+    set.matrix.push(ux*width,0,uz*width,0, dx,dy,dz,0, vx*depth,vy*depth,vz*depth,0,
+      this.ox+a[0]+dx*.5,a[1]+dy*.5,this.oz+a[2]+dz*.5,1)
+    set.add(color,glow,0)
+  }
+  join(group:Group) {
+    const night={value:1}
+    const material=new MeshStandardMaterial({roughness:.52,metalness:.19})
+    const depth=new MeshDepthMaterial({depthPacking:RGBADepthPacking})
+    material.name='Painted structural steel and cut stone'
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.uFloodlights=night
+      const varying='varying vec3 vFramePos; flat varying vec2 vFinish; flat varying float vPlane;'
+      shader.vertexShader=shader.vertexShader
+        .replace('#include <common>',`#include <common>
+          attribute vec2 lampAndStone; ${varying}`)
+        .replace('#include <begin_vertex>',`#include <begin_vertex>
+          vFinish=lampAndStone;
+          vPlane=abs(normal.y);
+          vFramePos=(instanceMatrix*vec4(position,1.)).xyz;`)
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>',`#include <common>
+          uniform float uFloodlights; ${varying}
+          float fleck(vec2 i){
+            vec3 v=fract(vec3(i.xyx)*vec3(.11369,.11923,.13987));
+            return fract(dot(v,v.zxy+21.32)*11.543);
+          }`)
+        .replace('#include <color_fragment>',`#include <color_fragment>
+          if(vFinish.y>.01){
+            vec2 uv=(vPlane>.5?vFramePos.xz:vec2(vFramePos.x+vFramePos.z,vFramePos.y))/vec2(1.38,.53)*vFinish.y;
+            uv.x+=.5*mod(floor(uv.y),2.);
+            vec2 aa=clamp(fwidth(uv),.001,.22);
+            vec2 mortar=smoothstep(.02-aa,.026+aa,abs(fract(uv+.5)-.5));
+            float stone=.78+.38*fleck(floor(uv));
+            float erosion=.88+.18*fleck(floor(uv*vec2(56.,28.)));
+            diffuseColor.rgb*=stone*erosion*mix(.56,1.,mortar.x*mortar.y);
+          }`)
+        .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+          totalEmissiveRadiance+=vFinish.x*diffuseColor.rgb*uFloodlights;`)
+        .replace('#include <fog_fragment>',`
+          #ifdef USE_FOG
+            float haze=1.-exp(-.19*pow(fogDensity*vFogDepth,2.));
+            gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,haze);
+          #endif`)
+    }
+    const beams=[this.prism.build(group,material,depth,false),this.pipe.build(group,material,depth,true)]
+    return {
+      light(factor:number) { night.value=factor },
+      dispose() {
+        for (const mesh of beams) if (mesh) {
+          mesh.removeFromParent()
+          mesh.dispose()
+          mesh.geometry.dispose()
+        }
+        material.dispose()
+        depth.dispose()
+      },
+    }
+  }
+}

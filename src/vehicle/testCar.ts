@@ -220,9 +220,9 @@ export class TestCar {
     this.mesh.rotation.y = -this.heading
   }
 
-  reset() {
+  reset(heading=-Math.PI/2) {
     this.clearInput()
-    this.heading = -Math.PI / 2
+    this.heading = heading
     this.speed = this.vx = this.vz = 0
     this.steerInput = this.rollRate = this.pitchRate = this.wheelAngle = 0
     this.coupe.animateWheels(0,0)

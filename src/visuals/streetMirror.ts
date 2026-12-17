@@ -16,21 +16,22 @@ export class StreetMirror {
   private revision = -1
   private deck = NaN
 
-  constructor(private readonly hdr: boolean) {
+  constructor(private readonly hdr: boolean, private readonly water=false) {
     this.eye.layers.set(1)
-    this.eye.name = 'Street reflection'
+    this.eye.name = water?'Water reflection':'Street reflection'
   }
 
   invalidate() { this.lastFrame = -Infinity }
 
   render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, deck: number, revision: number, paused = false): Texture {
-    const height = Math.round(Math.min(364, renderer.domElement.height*.46))
-    const width = Math.round(Math.min(800, renderer.domElement.width*.46))
+    const scale=this.water?.28:.46
+    const height = Math.round(Math.min(this.water?240:364, renderer.domElement.height*scale))
+    const width = Math.round(Math.min(this.water?480:800, renderer.domElement.width*scale))
     if (!this.buffer) {
       this.buffer = new WebGLRenderTarget(Math.max(1,width), Math.max(1,height), {
         type: this.hdr ? HalfFloatType : UnsignedByteType,
       })
-      this.buffer.texture.name = 'Wet street · projected city'
+      this.buffer.texture.name = this.water?'Water · reflected skyline':'Wet street · projected city'
     }
     const target = this.buffer
     if (target.width !== width || target.height !== height) {
@@ -45,7 +46,7 @@ export class StreetMirror {
     const cacheable = revision === this.revision && Number.isFinite(this.lastFrame) &&
       Math.abs(deck-this.deck) < .025 && camera.aspect === this.eye.aspect &&
       Math.abs(Math.min(133,camera.fov*1.13)-this.eye.fov) < .3
-    if (cacheable && (paused ? stationary : now-this.lastFrame < (stationary ? 74 : 15))) return target.texture
+    if (cacheable && (paused ? stationary : now-this.lastFrame < (this.water ? (stationary ? 230 : 63) : stationary ? 74 : 15))) return target.texture
     this.deck = deck
 
     this.lastFrame = now

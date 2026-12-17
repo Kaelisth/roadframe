@@ -80,7 +80,7 @@ function connected(a: RoadHit, b: RoadHit, x: number, z: number, halfCar: number
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 && near(a.ax + t * dx, a.az + t * dz, x, z, reach)
 }
 
-interface Recovery { t: number; heading: number }
+interface Recovery { t: number; heading: number; offset:number }
 
 export class RoadConstraint {
   road: RoadHit | null = null
@@ -91,6 +91,7 @@ export class RoadConstraint {
   private requested = false
   private spawned = false
   private driven = false
+  private bias=0
   private emptyRevision = -1
   private deck = roadSurfaceY('minor', 0)
 
@@ -98,7 +99,8 @@ export class RoadConstraint {
   get currentLayer() { return this.road?.line.layer ?? 0 }
   get recovering() { return !!this.recovery }
 
-  reset() {
+  reset(departureOffset=0) {
+    this.bias=departureOffset
     this.road = null
     this.sliding = this.requested = this.spawned = this.driven = false
     this.departure = undefined
@@ -164,7 +166,8 @@ export class RoadConstraint {
     this.road = hit
     this.sliding = false
     this.deck = roadSurfaceY(hit.line.roadClass, hit.line.layer)
-    const tx = hit.ax + (hit.bx - hit.ax) * target.t, tz = hit.az + (hit.bz - hit.az) * target.t
+    const tx = hit.ax + (hit.bx - hit.ax) * target.t - Math.cos(target.heading)*target.offset
+    const tz = hit.az + (hit.bz - hit.az) * target.t - Math.sin(target.heading)*target.offset
     const dx = tx - m.x, dz = tz - m.z
     const yaw = turnBy(m.heading, target.heading)
     const distance = Math.hypot(dx, dz)
@@ -199,12 +202,16 @@ export class RoadConstraint {
       if (!this.spawned) this.departure = {x:m.x,z:m.z,heading:m.heading}
       const heading = !requested && this.departure
         ? this.spawnHeading(nearest,this.departure.heading) : centerHeading(nearest,m.heading)
+      // The surveyed two-way scenic departure has a solid yellow divider.
+      // Start in its travel lane. Explicit recentering still targets the axis.
+      const offset=!requested&&!this.driven&&nearest.source!=='mock'&&!nearest.line.oneWay ?
+        Math.sign(this.bias)*Math.min(Math.abs(this.bias),Math.max(0,nearest.width*.5-this.halfCar)) : 0
       if (!this.spawned) {
         this.spawned = true
-        return { ...this.hold(m), x: nearest.x, z: nearest.z, heading }
+        return { ...this.hold(m), x: nearest.x-Math.cos(heading)*offset, z: nearest.z-Math.sin(heading)*offset, heading }
       }
       if (requested || !this.driven || displaced || strip(nearest, m.x, m.z, this.halfCar).error > 0.02) {
-        this.recovery = { t: nearest.t, heading }
+        this.recovery = { t: nearest.t, heading, offset }
         return this.recover(m, dt, this.recovery, nearest)
       }
       matched = nearest

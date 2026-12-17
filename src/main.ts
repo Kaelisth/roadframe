@@ -10,6 +10,7 @@ import { TileStream } from './map/stream'
 import { RoadIndex } from './map/roadIndex'
 import { Google3dTiles, type Google3dState } from './map/google3dTiles'
 import { District } from './visuals/district'
+import { Scenery } from './visuals/scenery'
 import { Landmarks } from './visuals/landmarks'
 import { RoadConstraint } from './vehicle/roadConstraint'
 import { RoadDebug } from './ui/roadDebug'
@@ -36,6 +37,7 @@ function start(boot: Startup) {
   const controls = new GamepadInput()
   scene.add(car.mesh)
   const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view)
+  const scenery=view && new Scenery(scene,frame,stream)
   const landmarks = view && new Landmarks(scene, frame)
   const index = new RoadIndex(stream, frame)
   const district = view && new District(scene, frame, stream, index)
@@ -197,12 +199,14 @@ function start(boot: Startup) {
     city = destination
     frame.reset(city.lon, city.lat)
     stream.setRegion(city.countryCode,city.id)
+    scenery?.rebase()
     landmarks?.rebase()
     google?.teleport()
     stream.reset()
-    car.reset()
+    car.reset(city.heading)
+    view?.arrive(city.id)
     landmarks?.update(car.position.x, car.position.z)
-    constraint.reset()
+    constraint.reset(city.id==='fuji'?1.84:0)
     debug.invalidate()
     debug.update(0, 0)
     traffic.reset()
@@ -261,7 +265,7 @@ function start(boot: Startup) {
       againstTraffic: hit.line.oneWay !== 0 && car.vx * hit.directionX + car.vz * hit.directionZ < -0.6,
     } : null
     hud.update({
-      ...stats, source: stats.source === 'live' ? 'OSM Live' : 'Mock Fallback',
+      ...stats, source: stats.source==='live'?'OSM Live':stats.source==='archive'?'OSM Offline':'Mock Fallback',
       road, sliding: constraint.sliding, boundaries: debug.enabled, preset, wet, quality,
       cameraMode, weather, weatherSync, muted, radio: radioState, city, finish, cinematic, google: googleState,
       fps, triangles: info?.render.triangles ?? 0, drawCalls: info?.render.calls ?? 0, geometries: info?.memory.geometries ?? 0,
@@ -291,6 +295,7 @@ function start(boot: Startup) {
       guidance?.invalidate()
       constraint.shift(delta.x,delta.z)
       stream.rebase()
+      scenery?.rebase()
       landmarks?.rebase()
       google?.rebase()
       debug.invalidate()
@@ -318,6 +323,8 @@ function start(boot: Startup) {
       car.getTailLightSpan(tailLeft, tailRight)
       stream.setCarReflection(tailLeft, tailRight, car.braking ? 1 : .4)
     }
+    if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
+      !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt)
     district?.update(car.position, city.id, quality === 'high' && googleState.status !== 'ready', atmospheres[preset].nightFactor)
     view?.render(stream, wet, index.revision, paused)
     hud.instruments(time, car.position.x, car.position.z, car.heading, car.speed, car.throttle)
@@ -394,6 +401,7 @@ function start(boot: Startup) {
     runs.reset()
     guidance?.dispose()
     district?.dispose()
+    scenery?.dispose()
     landmarks?.dispose()
     traffic.dispose()
     debug.dispose()

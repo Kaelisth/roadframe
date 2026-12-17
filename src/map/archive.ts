@@ -1,0 +1,76 @@
+import { LocalFrame } from '../core/geo'
+import { DEPARTURES, EXCURSIONS } from '../core/cities'
+import type { SourceMode, TileId } from './types'
+
+const files=import.meta.glob<string>('../data/atlas/*.bin',{query:'?url',import:'default',eager:true})
+const scenic=new Set(EXCURSIONS.map(d=>d.id))
+
+export function hasDistrict(city:string) {return !!files['../data/atlas/'+city+'.bin']}
+export function preferArchive(city:string,mode:SourceMode) {
+  return mode==='atlas' || (mode==='auto' && scenic.has(city))
+}
+
+/** Golden Gate's north anchorage lies outside the initial 3x3. Keep a
+ * further pair of rows in the file, independent of the streaming window. */
+export function firstRow(city:string) { return city==='gate'?-3:-1 }
+
+function key(x:number,y:number) {return (y<<14)+x}
+
+/** One small independently licensed OSM extract, not a cache of arbitrary
+ * player locations. Its compressed bytes belong to the app, never an API key. */
+export function unpackDistrict(buffer:ArrayBuffer) {
+  const dv=new DataView(buffer), parents=new Map<number,Uint8Array>()
+  let at=0
+  while (at<buffer.byteLength) {
+    if (at+8>dv.byteLength || parents.size>=6) throw Error('Invalid district header')
+    const x=dv.getUint16(at,true), y=dv.getUint16(at+2,true)
+    const n=dv.getUint32(at+4,true)
+    at+=8
+    if (!n || n>6_000_000 || n>dv.byteLength-at || x>=16384 || y>=16384 || parents.has(key(x,y)))
+      throw Error('Invalid district entry')
+    parents.set(key(x,y),new Uint8Array(buffer,at,n))
+    at+=n
+  }
+  return parents
+}
+
+export async function readAtlas(url:string,signal:AbortSignal) {
+  const response=await fetch(url,{signal})
+  if (!response.ok || !response.body) throw Error('Missing street data')
+  const reader=response.body.pipeThrough(new DecompressionStream('gzip')).getReader()
+  const chunks:Uint8Array[]=[]
+  let size=0
+  for (;;) {
+    const {value,done}=await reader.read()
+    if (done) break
+    size+=value.byteLength
+    if (signal.aborted || size>12_000_000) { await reader.cancel();throw Error('Invalid district size') }
+    chunks.push(value)
+  }
+  const bytes=new Uint8Array(size)
+  let at=0
+  for (const chunk of chunks) { bytes.set(chunk,at); at+=chunk.length }
+  return unpackDistrict(bytes.buffer)
+}
+
+export class DistrictArchive {
+  private file?: {id:string; ctrl:AbortController; promise:Promise<Map<number,Uint8Array>|undefined>}
+  async get(city:string,id:TileId) {
+    if (!hasDistrict(city) || id.z!==15 || typeof DecompressionStream==='undefined') return
+    const departure=DEPARTURES.find(d=>d.id===city)
+    if (!departure) return
+    const center=new LocalFrame(departure.lon,departure.lat).tileAt(0,0)
+    if (Math.abs(center.x-id.x)>1 || id.y-center.y<firstRow(city) || id.y-center.y>1) return
+    if (!this.file || this.file.id!==city) {
+      this.clear()
+      const ctrl=new AbortController()
+      const timer=setTimeout(()=>ctrl.abort(),3500)
+      this.file={id:city,ctrl,promise:readAtlas(files['../data/atlas/'+city+'.bin'],ctrl.signal)
+        .catch(()=>undefined).finally(()=>clearTimeout(timer))}
+    }
+    const sourceId={z:14,x:id.x>>1,y:id.y>>1}
+    const bytes=(await this.file.promise)?.get(key(sourceId.x,sourceId.y))
+    if (bytes) return {sourceId,bytes:bytes.slice().buffer}
+  }
+  clear() {this.file?.ctrl.abort();this.file=undefined}
+}

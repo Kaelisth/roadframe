@@ -4,6 +4,7 @@ import type { LightingPreset } from '../visuals/atmosphere'
 import type { Quality } from '../visuals/quality'
 import { bindDriveSettings, type DriveSettingsState, type DriveSettingsActions } from './driveSettings'
 import { bindDrivingDialog } from './drivingDialog'
+import { hasDistrict } from '../map/archive'
 import type { CityRuns } from '../game/runs'
 import { bindRuns } from './runPanel'
 import { bindAtlas } from './atlas'
@@ -28,8 +29,8 @@ export interface HudState extends DriveSettingsState {
   longitude: number
   speedKmh: number
   headingDeg: number
-  source: 'OSM Live' | 'Mock Fallback'
-  mode: 'auto' | 'mock'
+  source: 'OSM Live' | 'OSM Offline' | 'Mock Fallback'
+  mode: 'auto' | 'mock' | 'atlas'
   paused: boolean
   road: (Pick<RoadLine, 'roadClass' | 'layer' | 'brunnel' | 'oneWay' | 'name' | 'nameEn'> & { againstTraffic: boolean }) | null
   sliding: boolean
@@ -334,7 +335,10 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
       actionButton('boundaries').setAttribute('aria-pressed', String(state.boundaries))
       setText('source', t(state.source))
       fields.sourceState.classList.toggle('live', state.source === 'OSM Live')
-      modes.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === state.mode)))
+      for (const button of modes) {
+        button.setAttribute('aria-pressed',String(button.dataset.mode===state.mode))
+        if (button.dataset.mode==='atlas') button.disabled=!hasDistrict(state.city.id)
+      }
       cells.forEach((cell, i) => {
         const active = state.cells?.[i] ?? (state.loadedTiles === 9)
         cell.classList.toggle('ready', active)

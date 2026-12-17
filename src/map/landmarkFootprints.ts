@@ -1,4 +1,5 @@
 import { mercatorOf, tileCorner, WORLD_SIZE } from '../core/geo'
+import { structureMasks } from './sights'
 import type { TileId } from './types'
 import { signedArea, type Point } from '../workers/clipping'
 
@@ -21,11 +22,13 @@ interface Footprint {
   ring: Point[]
 }
 
+const protectedSites=[...landmarkSites,...structureMasks]
+
 export function landmarkFootprints(tile: TileId, span: number, margin = 0): Footprint[] {
   const corner = tileCorner(tile)
   const scale = span / (WORLD_SIZE / 2 ** tile.z)
   const footprints: Footprint[] = []
-  for (const site of landmarkSites) {
+  for (const site of protectedSites) {
     const m = mercatorOf(site.lon, site.lat)
     // The worker uses tile-centre latitude. The model uses the survey latitude.
     const size = scale / Math.cos(site.lat * Math.PI / 180)

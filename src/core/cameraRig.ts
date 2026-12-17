@@ -2,6 +2,16 @@ import { PerspectiveCamera, Vector3 } from 'three'
 
 export type CameraMode = 'chase' | 'cockpit' | 'tiltshift'
 
+/** Compose each scenic departure for its actual bearing and elevation. At
+ * walking speed the same camera eases back into the normal driving rig. */
+const viewpoints:Record<string,{fov:number;eye:number;side:number;lead:number;rise:number;back:number}>={
+  gate:{fov:62,eye:1.77,side:-1.48,lead:.87,rise:.57,back:6.77},
+  brooklyn:{fov:60,eye:1.76,side:-1.57,lead:.84,rise:.21,back:6.52},
+  fuji:{fov:49,eye:2.36,side:2.46,lead:.52,rise:-.56,back:7.35},
+  eiffel:{fov:82,eye:1.22,side:-1.9,lead:.69,rise:2.17,back:6.36},
+  'tokyo-tower':{fov:82,eye:1.27,side:-1.17,lead:.81,rise:2.08,back:6.39},
+}
+
 /** All persistent tracking coordinates use the same local metre frame as the car. */
 export class CameraRig {
   private readonly aim = new Vector3()
@@ -18,6 +28,13 @@ export class CameraRig {
   private spin = 0
   private pitch = 0
   private inspecting = 0
+  private viewpoint?:typeof viewpoints[string]
+  private origin={x:0,z:0}
+  private scenic=0
+  arrive(id:string) {
+    this.viewpoint=viewpoints[id]
+    this.origin={x:0,z:0}
+  }
 
   constructor(private readonly camera: PerspectiveCamera) {}
 
@@ -63,26 +80,32 @@ export class CameraRig {
         // A low rear three-quarter portrait at rest eases into a centred chase.
         // Back out on tall screens to retain the mirrors and peripheral traffic.
         const portrait = Math.max(0, 1 - this.camera.aspect)
-        const back = 6.35 + 1.4 * this.closeFraming + 2.7 * portrait
+        const preset=this.viewpoint
+        const distance=Math.hypot(car.x-this.origin.x,car.z-this.origin.z)
+        const linger=preset?Math.min(1,Math.max(0,(62-distance)/32))*Math.max(0,1-Math.abs(speed)*.275):0
+        this.scenic=reset?linger:this.scenic+(linger-this.scenic)*(1-Math.exp(-3.3*dt))
+        const blend=(base:number,next=base)=>base+(next-base)*this.scenic*(1-this.inspecting)
+        const back = blend(6.35,preset?.back) + 1.4 * this.closeFraming + 2.7 * portrait
           + Math.min(4, 10 * Math.max(0, .45 - this.camera.aspect))
         const space = Math.min(1,Math.max(.03,(roadWidth-4.2)/3.6))
         this.shoulder = reset ? space : this.shoulder + (space-this.shoulder)*(1-Math.exp(-5*dt))
-        const side = (-1.95 + 1.83 * this.closeFraming) * Math.max(.07, 1 - 1.64 * portrait) * this.shoulder
-        const height = 2.23 + .94 * this.closeFraming + .34 * portrait
+        const side = blend((-1.95 + 1.83 * this.closeFraming) * Math.max(.07, 1 - 1.64 * portrait) * this.shoulder,preset && preset.side*(1-portrait*.93))
+        const height = blend(2.23 + .94 * this.closeFraming,preset?.eye) + .34 * portrait
         const orbitWeight = 1 - Math.exp(-(this.parked ? 23 : 5.5)*dt)
         this.spin += (this.azimuth-this.spin) * orbitWeight
         this.pitch += (this.elevation-this.pitch) * orbitWeight
         const focus = Math.min(1, Math.hypot(this.spin, this.pitch)*2.7)
         this.inspecting += (focus-this.inspecting)*orbitWeight
-        const lead = (1.3 + 2.6 * this.closeFraming)*(1-this.inspecting)
-        const aimHeight = 1.34 - .49 * this.closeFraming + .28 * portrait
+        const lead = blend(1.3 + 2.6 * this.closeFraming,preset?.lead)*(1-this.inspecting)
+        const aimHeight = blend(1.34 - .49 * this.closeFraming + .28 * portrait,
+          preset && height+preset.rise*(back+lead)/(preset.back+preset.lead))
         this.target.set(car.x + s * lead, car.y + aimHeight - .50*this.inspecting, car.z - c * lead)
         const sin = Math.sin(this.yaw+this.spin), cos = Math.cos(this.yaw+this.spin)
         // Keep the whole car in shot when a portrait display sees the long side.
         const orbitRadius = back * Math.cos(this.pitch) + Math.abs(Math.sin(this.spin))*portrait*7.3
         this.eye.set(car.x - sin * orbitRadius + cos * side, car.y + height + back*Math.sin(this.pitch),
           car.z + cos * orbitRadius + sin * side)
-        targetFov = 56 + 9 * speedRatio
+        targetFov = blend(56 + 9 * speedRatio,preset?.fov)
         break
       }
       case 'cockpit': {
@@ -111,6 +134,8 @@ export class CameraRig {
   }
 
   shift(dx: number, dz: number) {
+    this.origin.x+=dx
+    this.origin.z+=dz
     for (const point of [this.camera.position, this.aim, this.target, this.eye]) {
       point.x += dx
       point.z += dz
