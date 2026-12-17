@@ -14,6 +14,10 @@ Each `<departure>.bin` is a GZip stream containing four native z14 records (six 
 
 Each `horizon/<departure>.bin` holds consecutive 14-byte oriented building envelopes derived using `horizons.mjs`. Every row has seven little-endian signed 16-bit fields. Divide X and Z by two to obtain horizontal metres east and south of the departure. Divide the width and depth by four, the yaw by 8,000 to get radians and both the base and roof height by two. The display uses a capped, ranked sample of these envelopes beyond the near-field facade meshes.
 
+## Shibuya railway and Hachikō Square
+
+`rail.json` contains four track alignments and a single point of interest. Each pair of integers is in decimetres east and south of 35.6595° N, 139.7004° E. The railway extract is ODbL. The carriage models, service patterns and bridge heights are the game's interpretation.
+
 ## Rebuilding
 
 Install dependencies with `npm ci`. In the repository root, run the following commands with a separate cache directory.
@@ -21,6 +25,7 @@ Install dependencies with `npm ci`. In the repository root, run the following co
 ```sh
 node scripts/geodata/districts.mjs /path/to/osm-cache
 node scripts/geodata/horizons.mjs /path/to/osm-cache
+node scripts/geodata/rail.mjs /path/to/osm-cache
 ```
 
 The scripts request each missing parent once and reuse the cache. If the source provider retires the dated snapshot, set `ROADFRAME_TILE_TEMPLATE` to a compatible z14 URL template with `{z}`, `{x}` and `{y}`, use a fresh cache directory and review the recorded geometry before shipping a new snapshot. The game and ordinary builds use the checked-in extracts directly.

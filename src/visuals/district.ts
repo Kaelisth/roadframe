@@ -141,6 +141,8 @@ export class District {
         const front = this.roads.query(px,pz,13).filter(s=>s.line.layer===0)
         if (front.length) wall.clearance=Math.min(...front.map(s=>s.distance-s.width/2))
       }
+      if (region==='tokyo' && wall.seed===2289 &&
+          Math.hypot(wall.x-survey.x-60,wall.z-survey.z-39)<40) continue
       arcade(k,wall,region,places,used)
     }
     k.commit()
@@ -149,6 +151,48 @@ export class District {
   private hachikoPlaza(k: DetailKit,x: number,z: number) {
     // The forecourt is unusually wide. Keep street furniture by the
     // measured edges instead of the narrower default OSM shoulders.
+    for(const s of [-1,1]) {
+      k.frame(x+20.8+s*4.61,z+48.8,-s,0)
+      bench(k,0,.286,0)
+      for(const d of [-1.85,1.85]) planter(k,d,.286,0,7)
+    }
+    const sign=k.signs.add({name:'渋 谷 駅',nameEn:'SHIBUYA  STATION'},'station','tokyo')
+    const entrance=k.signs.add({name:'ハチ公改札',nameEn:'Hachikō Gate'},'station','tokyo')
+    // Fit independent portals to the two visible edges of the surveyed
+    // 12.1 m station building. Recessed glass, ticket guides and eaves.
+    for(const [cx,cz,nx,nz,count] of [[62.99,20.24,.008,-.99997,2],[59.05,42.3,-.99486,.1013,7]]) {
+      k.frame(x+cx,z+cz,nx,nz)
+      const w=count*6.19
+      k.box(0,3.21,.11,w,6.13,.34,0x303940,.37)
+      k.box(0,1.967,.297,w-.05,3.51,.053,0x16222a,.16,.09)
+      k.box(0,5.54,.365,w,1.869,.286,0xc8d0cf,.25,.16)
+      k.box(0,6.39,.53,w,.17,.101,0x20895e,.15,.3)
+      k.box(0,4.374,.919,w+.32,.306,2.65,0x657177,.45)
+      k.box(0,4.16,2.113,w,.128,.223,0xdde1d5,.3)
+      k.box(0,4.811,.532,w,.16,.095,0x398560,.3,.68)
+      k.box(0,7.41,.535,w,.18,1.12,0x667071,.27)
+      k.box(0,5.563,.548,6.817,1.34,.13,0xffffff,.15,.46,sign)
+      for(let j=0;j<=count;j++) {
+        const dx=6.19*j-w*.5
+        k.box(dx,2.18,1.835,.318,4.16,.354,0xbac3c2,.5)
+        k.box(dx,.76,1.833,.351,.972,.397,0x4b525b,.27)
+        if(j===count) break
+        const a=dx+3.085
+        k.box(a,4.163,1.177,5.68,.072,.277,0xffedd0,.07,2.6)
+        k.box(a,3.56,.349,5.767,.778,.275,0x30393f,.15)
+        if(j%3===0) k.box(a,3.55,.506,3.069,.691,.068,0xffffff,0,.49,entrance)
+        else k.box(a,3.705,.506,5.325,.13,.066,0xf1f5eb,.16,.63)
+        for(const d of [-2,-1,0,1,2]) {
+          k.box(a+d,1.879,.371,.053,2.752,.083,0xafb9be,.54)
+          k.box(a+d,.806,.873,.237,.692,1.073,0x95a1a6,.46)
+          k.box(a+d,1.152,.873,.242,.055,1.08,0x243136,.41)
+          k.box(a+d,.947,1.418,.142,.093,.024,0x5cf09f,.04,1.48)
+        }
+      }
+    }
+    k.frame(x+66.383,z+4.71,-.9981,.0605)
+    k.box(0,6.963,.05,12.7,1.352,.28,0x37494d,.32)
+    k.box(0,6.966,.206,6.27,1.14,.066,0xffffff,0,.39,sign)
     k.frame(x-40,z-13.76,-.12,.993)
     rail(k,.504,12,0x586677)
     k.frame(x-18.9,z-12.77,-.12,.993)

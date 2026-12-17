@@ -56,6 +56,9 @@ export class Scramble {
   }
 
   add(batch: RoadBatch, furniture: FurnitureSampler) {
+    // Elevated railway canopy and retaining walls. Keep tree crowns and
+    // tall lamp poles outside the structural envelope of the rail bridge.
+    furniture.footprint([[this.at(63,-18),this.at(92,-18),this.at(99,24),this.at(65,24)]])
     const coords = new Sections(shape)
     for (const type of ['asphalt', 'walk', 'lip'] as const) {
       const height = type === 'asphalt' ? deck-.019 : type === 'walk' ? deck+.15 : deck+.164

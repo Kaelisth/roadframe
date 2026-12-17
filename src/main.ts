@@ -12,6 +12,7 @@ import { DrivingScene, type CameraMode } from './core/scene'
 import { TileStream } from './map/stream'
 import { RoadIndex } from './map/roadIndex'
 import { Google3dTiles, type Google3dState } from './map/google3dTiles'
+import { StationLine } from './visuals/railway'
 import { Commuters } from './visuals/commuters'
 import { District } from './visuals/district'
 import { Scenery } from './visuals/scenery'
@@ -46,6 +47,7 @@ function start(boot: Startup) {
   const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view, {...city,mode:launch.mode})
   const scenery=view && new Scenery(scene,frame,stream)
   let commuters:Commuters|undefined
+  let railway:StationLine|undefined
   const landmarks = view && new Landmarks(scene, frame)
   const index = new RoadIndex(stream, frame)
   const district = view && new District(scene, frame, stream, index)
@@ -58,6 +60,7 @@ function start(boot: Startup) {
     if (camera === view.camera && scene.fog && 'density' in scene.fog) stream.prepareView(view.camera, scene.fog.density)
     traffic.prepareView(camera)
     commuters?.prepareView(camera)
+    railway?.prepareView(camera)
   }
   const atlasPaint = new AtlasPaint(frame, stream, traffic)
   const cockpit = view && new CockpitOverlay(canvas)
@@ -375,6 +378,11 @@ function start(boot: Startup) {
       commuters??=new Commuters(scene,stream.sightline)
       commuters.update(square,car.position,car.heading,weather==='rain',traffic)
     } else if(commuters) {commuters.dispose();commuters=undefined}
+    if(view && square && quality==='high' && googleState.status!=='ready' &&
+        Math.abs(car.position.x-square.x-80)<214 && Math.abs(car.position.z-square.z+82)<245) {
+      railway??=new StationLine(scene)
+      railway.update(square,atmospheres[preset].nightFactor)
+    } else if(railway) {railway.dispose();railway=undefined}
     landmarks?.update(car.position.x, car.position.z)
     google?.update(car.position)
     view?.updateWeather(movingDt)
@@ -475,6 +483,7 @@ function start(boot: Startup) {
     guidance?.dispose()
     district?.dispose()
     commuters?.dispose()
+    railway?.dispose()
     scenery?.dispose()
     landmarks?.dispose()
     traffic.dispose()

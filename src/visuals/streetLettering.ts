@@ -1,8 +1,9 @@
 import { CanvasTexture, LinearFilter, SRGBColorSpace } from 'three'
 import type { Label } from '../workers/locality'
 
-type Theme = 'metro' | 'street' | 'shop' | 'bus' | 'kiosk' | 'cafe'
+type Theme = 'station' | 'metro' | 'street' | 'shop' | 'bus' | 'kiosk' | 'cafe'
 const colors = {
+  station:['#d4e6e3','#061717','#21895c'],
   metro: ['#eff9ff','#0e263e','#0088bd'], bus: ['#eef4ff','#073454','#d57125'],
   street: ['#153984','#f8ffff','#f2fbff'], cafe: ['#173c39','#fff5e2','#f2b079'],
   shop: ['#7a2432','#fff9e9','#ffd49a'], kiosk: ['#e14423','#ffffff','#ffffff'],
@@ -61,6 +62,12 @@ export class StreetLettering {
       g.beginPath()
       g.roundRect(8,8,496,112,10)
       g.stroke()
+    }
+    if (theme==='station') {
+      g.fillStyle=accent
+      g.fillRect(0,0,14,128)
+      g.fillRect(498,0,14,128)
+      g.fillRect(0,116,512,12)
     }
     const badge = theme === 'metro' || theme === 'bus'
     if (badge) {
