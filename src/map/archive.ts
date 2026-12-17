@@ -11,13 +11,13 @@ export function preferArchive(city:string,mode:SourceMode) {
 
 /** Golden Gate's north anchorage lies outside the initial 3x3. Keep a
  * further pair of rows in the file, independent of the streaming window. */
-export function firstRow(city:string) { return city==='gate'?-3:city==='brooklyn'?-2:-1 }
+export function firstRow(city:string) { return city==='gate'||city==='san-francisco'?-3:city==='brooklyn'?-2:-1 }
 
-export function lastColumn(city:string) { return city==='brooklyn'?2:atlasRadius(city) }
+export function lastColumn(city:string) { return city==='san-francisco'?5:city==='brooklyn'?2:atlasRadius(city) }
 
 /** Keep more offline road coverage for longer routes and the desert sprint.
  * The renderer still holds only the nine immediate tiles. */
-export function atlasRadius(city:string) { return city==='monument'||city==='furka'?4:city==='bixby'||city==='iroha'||city==='fuji'?2:1 }
+export function atlasRadius(city:string) { return city==='monument'||city==='furka'?4:city==='bixby'||city==='iroha'||city==='fuji'||city==='san-francisco'?2:1 }
 
 function key(x:number,y:number) {return (y<<14)+x}
 
@@ -121,7 +121,7 @@ export class DistrictArchive {
     if (!departure) return
     const center=new LocalFrame(departure.lon,departure.lat).tileAt(0,0)
     const r=atlasRadius(city)
-    if (Math.abs(center.x-id.x)>r || id.y-center.y<Math.min(-r,firstRow(city)) || id.y-center.y>r) return
+    if (center.x-id.x>r || id.x-center.x>lastColumn(city) || id.y-center.y<Math.min(-r,firstRow(city)) || id.y-center.y>r) return
     if (!this.file || this.file.id!==city) {
       this.clear()
       const ctrl=new AbortController()

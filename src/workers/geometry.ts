@@ -1,3 +1,5 @@
+import { bayMonument } from './bayMonument'
+import type { BayBuilding } from './bayBlocks'
 import { stationPlot } from '../map/tenjo'
 import { hotelFootprint, SWISS_WIDTH } from '../map/belvedere'
 import { Grade } from '../map/grade'
@@ -157,7 +159,10 @@ class Batch {
     return index
   }
 
-  wall(start: number, a: number, b: number, length: number, height: number, phase: number, slate:boolean,plinth=false,era=0) {
+  wall(start: number, a: number, b: number, length: number, height: number, phase: number, slate:boolean,plinth=false,era=0,profile=0) {
+    // The facade shader reads its abscissa from wallProfile.x. Use the
+    // spare UV component to carry the storey count without a new buffer.
+    if(profile && this.uvs)for(let i=0;i<4;i++)this.uvs[(start+i)*2]=-8192-profile
     if (!plinth && b-a >= 2.9 && this.positions[3*start+1]-this.datum < 17) {
       this.near.push(start)
       this.footings.push(this.datum)
@@ -302,6 +307,45 @@ export class TileBuilder {
     return this.batches.buildings
   }
 
+  bayBlock(house:BayBuilding) {
+    const {datum,id,height,phase,style,levels,tint,cap}=house
+    const batch=this.batches.buildings
+    const plot=levels[0].rings
+    if(this.landmarks.some(site=>overlapsLandmark(site,plot)))return
+    const g=this.grade
+    batch.datum=datum
+    let low=datum
+    for(const p of plot[0])low=Math.min(low,g?.elevation(p.x,p.z)??datum)
+    batch.lower=low-datum-.74
+    const special=(style&32)!==0
+    const residential=(style&4)!==0
+    const profile=64+house.storeys+(residential?128:0)+((style&8)?256:0)
+    const phase01=Math.round(phase/2.8)%257/256
+    this.trace(plot,Math.round(height))
+    this.furniture.footprint(plot)
+    this.edges.footprint(plot)
+    if(special){
+      const light=bayMonument(id,plot[0],batch,this.span,batch.lower)
+      if(light)this.beacon(light,light.y+datum-(g?.elevation(light.x,light.z)??0))
+    }else{
+      for(const {bottom,top,rings} of levels){
+        if(!overlapsTile(rings[0],this.span,.6))continue
+        const cut=rings.length===1?this.edges.clearFrontage(rings[0]):rings[0]
+        const loop=cleanRing(cut)
+        if(loop.length<3||Math.abs(signedArea(loop))<1.25)continue
+        const shape=[loop,...rings.slice(1)]
+        if(bottom===0&&!residential)this.furniture.frontage(loop,0,height,phase)
+        this.walls(shape,bottom,top,height,0,tint,phase,0,false,false,style&3,profile)
+        this.surface(batch,shape,top,cap)
+        if(top===height){
+          const mast=roofDetails(batch,shape,top,phase01,this.span)
+          if(mast)this.beacon(mast.p,mast.top+datum-(g?.elevation(mast.p.x,mast.p.z)??0))
+        }
+      }
+    }
+    batch.datum=batch.lower=0
+  }
+
   beacon(p:Point,y:number){this.furniture.beacon(p,y)}
 
   building(input: Point[][], height: number, base = 0, tint = 0xe1e2df, facadePhase = ((tint ^ Math.round(height * 10)) & 1023) * 2.8,
@@ -380,7 +424,7 @@ export class TileBuilder {
   }
 
   private walls(rings: Point[][], bottom: number, top: number, height: number, base: number,
-    tint: number, facadePhase: number, shadowLength: number, slate=false,shadowOnly=false) {
+    tint: number, facadePhase: number, shadowLength: number, slate=false,shadowOnly=false,era=0,profile=0) {
     const batch = this.batches.buildings
     const ao = (y: number) => .64 + .31 * (y-base) / (height-base)
     rings.forEach((ring, ringIndex) => {
@@ -422,10 +466,10 @@ export class TileBuilder {
           batch.vertex(a,0,tint,.63,nx,0,nz,uA,0)
           batch.vertex(b,0,tint,.63,nx,0,nz,uB,0)
           batch.vertex(b,batch.lower,tint,.62,nx,0,nz,uB,batch.lower)
-          batch.wall(f,uA-edgeStart,uB-edgeStart,len,height,facadePhase,false,true)
+          batch.wall(f,uA-edgeStart,uB-edgeStart,len,height,facadePhase,false,true,era,profile)
           batch.indices.push(f,f+1,f+2,f,f+2,f+3)
         }
-        batch.wall(start,uA-edgeStart,uB-edgeStart,len,height,facadePhase,slate&&ringIndex===0)
+        batch.wall(start,uA-edgeStart,uB-edgeStart,len,height,facadePhase,slate&&ringIndex===0,false,era,profile)
         batch.indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
       }
     })

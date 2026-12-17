@@ -22,6 +22,12 @@ export async function notices() {
     'Reprojected and filtered. The roof profiles and fixture models are interpretations by Roadframe.',
     'San Francisco Street Tree Inventory · San Francisco Public Works · https://data.sfgov.org/d/tkzw-k3nq\n' +
     'PDDL 1.0 · https://opendatacommons.org/licenses/pddl/1-0/ · Positions and diameter filtered against the OpenStreetMap street extract.',
+    'San Francisco · City and County of San Francisco, DataSF · PDDL 1.0 · https://opendatacommons.org/licenses/pddl/1-0/\n' +
+    'Building Footprints 2016 · https://data.sfgov.org/d/ynuv-fyni\n' +
+    'Tall Buildings Inventory · https://data.sfgov.org/d/5kya-mfst\n' +
+    'Assessor records (grouped building attributes) · https://data.sfgov.org/d/wv5m-vpq2\n' +
+    'Surface and roof data · USGS 3DEP CA_SanFrancisco_1_B23 · USGS and USDA NAIP, The National Map\n' +
+    'Roadframe derived the hillside grid, roof tiers and colour classes. Architectural details are reconstructions.',
     'Offline street extracts · © OpenStreetMap contributors · ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +
     'Derived from OpenFreeMap vector tiles by selecting public attributes and geographic subsets, then repacking.\n' +
     'Database files and recipe · https://github.com/Kaelisth/roadframe/tree/main/src/data/atlas',

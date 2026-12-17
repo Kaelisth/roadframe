@@ -85,11 +85,20 @@ python scripts/geodata/public_works.py ../urban-cache lights
 
 `paris.bin` 和 `etoile.bin` 均为小端有符号 16 位整数。坐标是相对 48.8738° N、2.2950° E 的东、南分米。每个图层以零结束，环以点数及坐标对编码，负点数表示内环。每个建筑依次记录檐高、基底多边形和坡顶内缩多边形。道路依次为行车面、人行面、路缘带和过街带。树木与灯具的格式见 [atlas](../../src/data/atlas/README.md)。
 
-## 旧金山市区坡面
+## 旧金山金融区、诺布山和渡轮大厦
 
-`nob-hill.bin` 以金融区为中心。`python scripts/geodata/grade.py ../elevation-cache` 从同一 Terrarium 数据源读取 z14 网格，按 8 米间距采样，对异常陡坡做限幅和高斯平滑，再重采样到 32 米地面单元。文件包含 129 × 129 个小端整数，每单位 1/32 米，从西北角起按行向东。边缘平缓过渡到通用平面。数值分辨率不代表原始地形的测量精度。
+制作时需要 Python 3、NumPy、SciPy、Shapely 2、Pillow、pypng、curl 和 `laspy[lazrs]`。从仓库根目录执行下面的步骤。缓存目录保存原始数据和诊断，不随游戏发布。市政服务会更新记录。使用新的快照时，应重新核对地标、统计和单元测试。
 
-参考椭球面、海平面和道路实测高程可能不同。游戏里以坡面确定三维位置和车身倾角，路权、限界、速度和路线长度仍在水平投影上计算。桥梁分层沿用道路等级和 `layer`，不从地表高程推断通行连接。
+```sh
+python scripts/geodata/grade.py ../sf-cache
+python scripts/geodata/bay_city.py ../sf-cache
+```
+
+- [DataSF · 2016 Building Footprints](https://data.sfgov.org/d/ynuv-fyni) 的分栋轮廓以既有航测为基础。旧轮廓向东校正 0.26 米、向南校正 0.69 米。以 [Tall Buildings Inventory](https://data.sfgov.org/d/5kya-mfst) 和点云复核高楼。155 幢有吻合的屋顶回波，5 个待确认记录未覆盖旧轮廓。泛美金字塔另有单独模型。
+- [DataSF · Assessor 数据](https://data.sfgov.org/d/wv5m-vpq2) 只在服务端按地块位置汇总 2025 年的年代、层数、材质与用途。数据包没有地址、业主、估价或房产明细。这三项市政源遵循 [PDDL 1.0](https://opendatacommons.org/licenses/pddl/1-0/)。
+- [USGS 3DEP · CA_SanFrancisco_1_B23](https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/ept.json) 取 203 个 LAZ 节点、7,754,634 个回波。用 940,370 个地面分类点拟合局部切平面，稀疏处过渡到 [Mapzen Terrarium](https://registry.opendata.aws/terrain-tiles/) z14。坡地采样 4 米，经平滑、限坡和降采样后写入 `nob-hill.bin`。文件为 241 × 241 个双向差分高度，格距 20 米，每单位 1/32 米。相对金融区中心向东、向南为正，垂直高程参考 NAVD88。边界平缓过渡到普通地面。
+- [USGS、USDA NAIP 航片](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer) 的四幅 2048 × 2048 样本仅用于估计屋顶色彩。按户剔除遮挡与极端回波，依据屋面高度分布和内缩范围重建楼翼。`src/data/city/downtown-sf.bin` 使用 gzip、`SFC1` 小端分瓦片索引，量化单位为 1/32 米。共 7,329 组轮廓，2,050 组有多层退台，5,362 组有层数信息。跨瓦片保留同一地基和完整多边形，在工作线程裁切。远景只保留可辨识的天际线。
+- 钟塔、181 Fremont的斜撑、Salesforce Tower 的弧形幕墙、教堂的玫瑰窗和海德街的凸窗为造型复原。体块颜色、门窗分格和楼顶造型含推断。实测数据年代不一，个别屋顶缺测，建筑与道路可能局部相交。地图只用于游戏。
 
 ## 大苏尔海岸和日光伊吕波山道
 

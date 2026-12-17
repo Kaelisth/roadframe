@@ -1,4 +1,5 @@
 import type { TileJob } from '../map/types'
+import { reuseVertices } from './vertexReuse'
 import { partitionMesh } from './blocks'
 import { buildLive, buildMock } from './decode'
 
@@ -12,6 +13,9 @@ export function assemble(job: TileJob) {
     // A corrupt optional survey must never take out the real road graph.
     data=buildLive({...job,buildings:undefined},true)
   }
-  for (const mesh of Object.values(data.meshes)) partitionMesh(mesh,job.size)
+  for (const mesh of Object.values(data.meshes)) {
+    reuseVertices(mesh)
+    partitionMesh(mesh,job.size)
+  }
   return data
 }

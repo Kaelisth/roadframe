@@ -35,6 +35,7 @@ export function facingWalls(mesh: MeshData, pose: Transform, x: number, z: numbe
     const datum=mesh.footings?.[i]??0
     result.push({
       x:pose.x+positions[k+6]*pose.scale-nz*from, z:pose.z+positions[k+8]*pose.scale+nx*from, nx,nz,
+      parcel:Math.max(0,-8192-(mesh.uvs?.[j*2]??0)),era:facade[j*4+3]>>14,
       length,from,to,distance,nearest:to-t,datum,base:positions[k+1]-datum,top:positions[k+4]-datum,height:facade[j*4+2]/32,seed:facade[j*4+3]&4095, attic:!!(facade[j*4+3]&4096),
     })
   }

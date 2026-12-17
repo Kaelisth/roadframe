@@ -24,7 +24,8 @@ export interface MeshData {
   /** Physical texture coordinates in metres, interleaved U/V. */
   uvs?: Float32Array
   /** Road batch only: width in metres, lanes, finish (-1 plaza, 0 asphalt, 1 paint, 2 kerb, 3 guardrail, 4 delineator). */
-  roadInfo?: Float32Array
+  // The uploaded form stores width in mm, then 128 + (finish+2)*64 + lanes+8.
+  roadInfo?: Float32Array|Uint16Array
 }
 export const roadClasses = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'] as const
 export type RoadClass = (typeof roadClasses)[number]

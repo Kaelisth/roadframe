@@ -2,8 +2,9 @@ import {
   BufferAttribute, BufferGeometry, DynamicDrawUsage, Frustum, InterleavedBuffer, InterleavedBufferAttribute,
   Matrix4, Mesh, ShaderMaterial, type Camera, type IUniform,
 } from 'three'
+import { bayline } from './bayline'
 import { LocalFrame } from '../core/geo'
-import type { Manhattan } from '../map/manhattan'
+import type { BuildingAtlas } from '../map/manhattan'
 import { volumes, type Building } from '../workers/manhattan'
 
 interface Block {
@@ -11,7 +12,7 @@ interface Block {
   x:number;z:number;y:number
   dx:number;dz:number;radius:number
 }
-type Survey=NonNullable<Awaited<ReturnType<Manhattan['district']>>>
+type Survey=NonNullable<Awaited<ReturnType<BuildingAtlas['district']>>>
 
 /** Keep measured setbacks and open courtyards at telephoto distances using
  * the same download as the near envelope. Reuse positions on adjoining
@@ -76,7 +77,7 @@ class Outline {
     this.parcels.push({start,end:this.cursor,x:(x+X)/16,z:(z+Z)/16,y,dx,dz,radius:Math.hypot(dx,dz,y)+2})
   }
 
-  finish(uniforms:Record<string,IUniform>){
+  finish(uniforms:Record<string,IUniform>,bay=false){
     if(!this.cursor)throw Error('Empty skyline')
     const geometry=new BufferGeometry()
     const packed=new InterleavedBuffer(this.vertices.slice(0,this.n*6),6)
@@ -86,7 +87,7 @@ class Outline {
     geometry.setIndex(new BufferAttribute(indices.slice(),1).setUsage(DynamicDrawUsage))
     const material=new ShaderMaterial({uniforms,vertexShader,fragmentShader})
     const mesh=new Mesh(geometry,material)
-    mesh.name='Manhattan · surveyed skyline'
+    mesh.name=(bay?'San Francisco':'Manhattan')+' · surveyed skyline'
     mesh.frustumCulled=false
     mesh.renderOrder=4
     mesh.layers.enable(1)
@@ -94,7 +95,7 @@ class Outline {
   }
 }
 
-export async function buildBorough(frame:LocalFrame,packets:Survey,uniforms:Record<string,IUniform>,abort:AbortSignal){
+export async function buildBorough(frame:LocalFrame,packets:Survey,uniforms:Record<string,IUniform>,abort:AbortSignal,bay=false){
   const model=new Outline()
   // Most of Brooklyn's brick waterfront is well below the skyscrapers
   // of Manhattan. Keep the former factory roofs above the tree line.
@@ -103,7 +104,8 @@ export async function buildBorough(frame:LocalFrame,packets:Survey,uniforms:Reco
   for(const [key,packet] of packets){
     const id={x:key%32768,y:key>>15,z:15}
     const t=frame.tileTransform(id)
-    for(const house of volumes(packet.slice().buffer,frame.tileGroundSize(id),roofLimit)){
+    const span=frame.tileGroundSize(id),data=packet.slice().buffer
+    for(const house of bay?bayline(data,span):volumes(data,span,roofLimit)){
       if(abort.aborted)return
       model.add(house,t)
       // Keep camera input responsive while assembling the distant layer.
@@ -113,7 +115,7 @@ export async function buildBorough(frame:LocalFrame,packets:Survey,uniforms:Reco
       }
     }
   }
-  if(!abort.aborted)return model.finish(uniforms)
+  if(!abort.aborted)return model.finish(uniforms,bay)
 }
 
 class Borough {
@@ -234,8 +236,7 @@ const fragmentShader=/*glsl*/`
           (smoothstep(.80,.84,level)*.59+.79*step(.991,level));
       }
     }
-    float haze=exp(-.00030*d)*(1.-.028*level);
-    float blend=haze*smoothstep(406.,617.,d)*(1.-storm);
+    float blend=exp(-.00065*d)*(.762+.094*level)*(1.-storm);
     blend*=.78+.22*smoothstep(.0,.3,level);
     gl_FragColor=vec4(mix(horizon,color,blend),1.);
   }`

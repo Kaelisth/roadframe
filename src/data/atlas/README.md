@@ -6,7 +6,7 @@
 
 ## Offline districts
 
-Each `<departure>.bin` is a GZip stream containing four native z14 records (six for Golden Gate, nine for each of Big Sur, Irohazaka, the East River and Lake Kawaguchi, 25 for each of Monument Valley and Furka Pass) in little-endian order. Each record contains a 16-bit unsigned tile column, a 16-bit unsigned row, a 32-bit unsigned byte count and that many bytes of [Mapbox Vector Tile](https://github.com/mapbox/vector-tile-spec) data. The origin is the northwest corner. The original tile coordinates and path winding are retained. The worker clips these parents into z15 display tiles.
+Each `<departure>.bin` is a GZip stream containing four native z14 records (six for Golden Gate, nine for each of Big Sur, Irohazaka, the East River and Lake Kawaguchi, twelve for downtown San Francisco, 25 for each of Monument Valley and Furka Pass) in little-endian order. Each record contains a 16-bit unsigned tile column, a 16-bit unsigned row, a 32-bit unsigned byte count and that many bytes of [Mapbox Vector Tile](https://github.com/mapbox/vector-tile-spec) data. The origin is the northwest corner. The original tile coordinates and path winding are retained. The worker clips these parents into z15 display tiles.
 
 `districts.mjs` removes unrelated layers, unused tags, non-motorized transport classes, some remote building footprints and remote POIs, then re-encodes the features. The initial 3 × 3 tiles surround each of the thirteen regions. Golden Gate includes two extra rows to reach the north anchorage. Each extract is independent of the MLIT and elevation data in the parent directory.
 

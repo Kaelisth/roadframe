@@ -7,6 +7,8 @@ export type CameraMode = 'chase' | 'cockpit' | 'tiltshift'
  * walking speed the same camera eases back into the normal driving rig. */
 const viewpoints:Record<string,{fov:number;eye:number;side:number;lead:number;rise:number;back:number}>={
   paris:{fov:64,eye:1.61,side:0,lead:0,rise:1.65,back:6.93},
+  embarcadero:{fov:52,eye:1.85,side:-2.34,lead:.9,rise:.78,back:8.11},
+  hyde:{fov:53,eye:2.35,side:1.6,lead:.75,rise:-.33,back:7.71},
   'nob-hill':{fov:52,eye:2.48,side:-2.24,lead:.86,rise:-.79,back:7.42},
   'rocky-creek':{fov:53,eye:3.46,side:-3.59,lead:.65,rise:-1.48,back:6.94},
   belvedere:{fov:35.7,eye:2.04,side:-1.61,lead:.58,rise:.94,back:11.44},

@@ -1,11 +1,12 @@
 import type { Place } from '../map/types'
+import { bayWindows } from './bayWindows'
 import type { DetailKit } from './detailKit'
 
 export interface FacadeRun {
   x: number; z: number; nx: number; nz: number
   from: number; to: number; length: number
   base: number; top: number; height: number; seed: number
-  distance: number; nearest: number; clearance?: number; attic?: boolean; datum?:number
+  distance: number; nearest: number; clearance?: number; attic?: boolean; datum?:number; parcel?:number; era?:number
 }
 
 const iron = 0x2b3945, bronze = 0x816149, silver = 0x9baeb6
@@ -18,11 +19,13 @@ const paint = (s: number) => tints[s%tints.length]
 export function arcade(k: DetailKit, w: FacadeRun, region: string, nearby: Place[], used: Set<Place>) {
   const { x,z,nx,nz,base,top,height,length,seed,distance } = w
   const paris = region === 'paris', ny = region === 'new-york'
-  const storey = Math.max(3,Math.min(4.25,height/Math.max(1,Math.round(height/3.53))))
-  const lobby = Math.min(height,storey+.74)
+  const parcel=w.parcel??0,residence=(parcel&128)!==0, floors=parcel&63
+  const extra=residence?.11:.74
+  const storey = floors>1?(height-extra)/floors:Math.max(3,Math.min(4.25,height/Math.max(1,Math.round(height/3.53))))
+  const lobby = Math.min(height,storey+extra)
   const style = random(seed)
-  const curtain = height>26 && ((!paris && style<(ny ? .44 : .56)) || height>85)
-  const stone = paris || style>.69
+  const curtain = parcel?w.era===3:height>26 && ((!paris && style<(ny ? .44 : .56)) || height>85)
+  const stone = parcel?w.era===2:paris || style>.69
   const wall = paris ? 0xd0b99a : stone ? 0xb49a83 : curtain ? 0x405668 : 0x84898b
   const trim = paris ? 0xbca587 : seed%4===0 ? bronze : iron
   const near = distance < 38
@@ -31,6 +34,10 @@ export function arcade(k: DetailKit, w: FacadeRun, region: string, nearby: Place
   const mid = .5*(from+to), span = to-from
   if (span < .5) return
   k.frame(x,z,nx,nz,w.datum)
+  if(residence){
+    if(w.era===1)bayWindows(k,w,storey,lobby,from,to)
+    return
+  }
   if (base < .65 && top > lobby-.4) {
     k.box(mid,.31,.058,span,.59,.16,0x4d4a49,.18)
     k.box(mid,lobby,.15,span,.26,.34,wall,.23)
@@ -47,7 +54,7 @@ export function arcade(k: DetailKit, w: FacadeRun, region: string, nearby: Place
       const bayClose = near && Math.abs(u-w.nearest)<28
       const shelf=k.grade?.elevation(x+nz*u,z-nx*u)??0
       const below=(w.datum??0)-shelf
-      if(below>2.91 && w.datum!==undefined) {
+      if(!parcel && below>2.91 && w.datum!==undefined) {
         const landing=w.datum-Math.max(1,Math.round(below/lobby))*lobby
         k.frame(x,z,nx,nz,landing)
         k.box(u,lobby-.11,.21,bay+.17,.236,.52,trim,.51)

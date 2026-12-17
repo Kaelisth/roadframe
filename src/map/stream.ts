@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { Manhattan } from './manhattan'
+import { BuildingAtlas } from './manhattan'
 import { DistrictArchive, preferArchive, readPacked } from './archive'
 import { Grade, reliefAt, installRelief } from './grade'
 import { decodeRelief, type WildId } from './terrainDecode'
@@ -202,7 +202,7 @@ export class TileStream {
   private readonly depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
   private district='custom'
   private readonly archive=new DistrictArchive()
-  readonly manhattan=new Manhattan()
+  readonly buildingAtlas=new BuildingAtlas()
   private readonly native = new NativeTiles()
   private readonly materials?: TileMaterials
   readonly crossings:Crossings
@@ -339,7 +339,7 @@ export class TileStream {
     const load=async()=>{
       cell.archiveRevision=this.revision
       const [data,buildings]=await Promise.all([
-        this.archive.get(this.district,cell.id),this.planOnly?undefined:this.manhattan.get(cell.id),
+        this.archive.get(this.district,cell.id),this.planOnly?undefined:this.buildingAtlas.get(cell.id),
       ])
       if (data && !controller.signal.aborted) {
         try {
@@ -364,7 +364,7 @@ export class TileStream {
     const sourceId = parentTile(cell.id, source.nativeZoom)
     void Promise.all([
       this.native.read(tileUrl(source, sourceId),controller.signal),
-      this.planOnly?undefined:this.manhattan.get(cell.id),
+      this.planOnly?undefined:this.buildingAtlas.get(cell.id),
     ]).then(([bytes,buildings]) => {
       if(controller.signal.aborted)throw controller.signal.reason
       const job = { id: cell.id, planOnly: this.planOnly, size: this.frame.tileGroundSize(cell.id), source: 'live' as const, sourceId, bytes, buildings }
@@ -402,7 +402,7 @@ export class TileStream {
     this.source = undefined
     this.native.clear()
     this.archive.clear()
-    this.manhattan.clear()
+    this.buildingAtlas.clear()
     this.metadataRetryAt = this.checkAt = 0
     this.liveRetryAt = 0
     for (const cell of this.cells.values()) {
@@ -460,7 +460,7 @@ export class TileStream {
       geometry.setAttribute('color', new THREE.BufferAttribute(batch.colors, 3, batch.colors instanceof Uint8Array))
       if (batch.facade) geometry.setAttribute('wallProfile', new THREE.BufferAttribute(batch.facade, 4))
       if (batch.uvs) geometry.setAttribute('uv', new THREE.BufferAttribute(batch.uvs, 2))
-      if (batch.roadInfo) geometry.setAttribute('roadInfo', new THREE.BufferAttribute(batch.roadInfo, 3))
+      if (batch.roadInfo) geometry.setAttribute('roadInfo', new THREE.BufferAttribute(batch.roadInfo,batch.roadInfo instanceof Uint16Array?2:3))
       visibility.index(geometry, batch, name === 'buildings')
       const mesh = new THREE.Mesh(geometry, materials.forGroup(name))
       mesh.name = name

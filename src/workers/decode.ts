@@ -10,6 +10,8 @@ import type { Portal } from '../map/types'
 import { label, readPlaces, StreetNames } from './locality'
 import { Etoile } from './etoile'
 import { Scramble } from './scramble'
+import { districtOf } from '../map/manhattan'
+import { baySurvey } from './bayBlocks'
 import { manhattanSurvey } from './manhattan'
 import { shibuyaSurvey } from './shibuya'
 import { TileBuilder, type RoadOptions } from './geometry'
@@ -74,11 +76,13 @@ export function buildLive(job: TileJob, compact = false): TileData {
   const places = poi && readPlaces(poi, local(poi.extent), job.size)
   const entrances = places?.filter(p=>p.kind === 'metro') ?? []
   const portals: Portal[] = []
-  const survey = job.buildings && !job.planOnly ? manhattanSurvey(job.buildings,builder) :
+  const bay=job.buildings && !job.planOnly && districtOf(job.id)==='bay' ? job.buildings : undefined
+  let survey = job.buildings && !bay && !job.planOnly ? manhattanSurvey(job.buildings,builder) :
     tile.layers.building && (etoile?.survey(job.id,builder) ?? shibuyaSurvey(job.id,job.size,builder))
   const plaza = survey && tile.layers.transportation && Scramble.forTile(job.id, job.size)
-  const structure=builder.streetsFirst?['transportation','building']:['building','transportation']
+  const structure=builder.streetsFirst||bay?['transportation','building']:['building','transportation']
   for (const name of [...structure,'landcover','park','water']) {
+    if(name==='building'&&bay)survey=baySurvey(bay,builder)
     const layer = tile.layers[name]
     if (!layer) continue
     const project = local(layer.extent)

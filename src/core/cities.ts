@@ -68,6 +68,8 @@ export const STREET_STARTS:readonly Destination[]=[
   {...ROAD_TRIPS[3],stop:'gletsch',district:'Gletsch',lat:46.56229392,lon:8.36160655,heading:1.0601},
   {...EXCURSIONS[1],stop:'tenjo',district:'Tenjō waterfront',lat:35.5034666,lon:138.77023246,heading:.98757,laneOffset:1.82},
   {...EXCURSIONS[3],stop:'manhattan-bridge',district:'Manhattan Bridge',lat:40.70197181,lon:-73.98753402,heading:-.39865,laneOffset:-1.74},
+  {...DESTINATIONS[1],stop:'embarcadero',district:'Embarcadero',lat:37.79423786,lon:-122.39289952,heading:-.71004,laneOffset:-1.73},
+  {...DESTINATIONS[1],stop:'hyde',district:'Hyde Street',lat:37.79280097,lon:-122.41777211,heading:-.15789,laneOffset:-1.35},
   {...DESTINATIONS[1],stop:'nob-hill',district:'Nob Hill',lat:37.79212018,lon:-122.40861746,heading:1.4117,laneOffset:-4.96},
 ]
 

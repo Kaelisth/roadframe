@@ -22,7 +22,7 @@ export class Scenery {
     this.quarter=new Quarter(scene,frame)
     this.rebase()
     void import('./horizon').then(({Horizon})=>{
-      if (!this.disposed) this.skyline=new Horizon(this.scene,this.frame,this.stream.manhattan)
+      if (!this.disposed) this.skyline=new Horizon(this.scene,this.frame,this.stream.buildingAtlas)
     },()=>{})
   }
   rebase() {

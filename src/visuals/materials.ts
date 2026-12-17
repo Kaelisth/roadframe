@@ -125,11 +125,16 @@ export class TileMaterials {
       shader.fragmentShader='uniform bool uRural;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
         if(uRural){
           ${hazeOnPass('.142')}
-        } else if(uCityStyle==3.) {
+        } else if(uCityStyle>=3.) {
           #ifdef USE_FOG
-            float attenuation=1.-exp(-.514*pow(max(0.,fogDensity*vFogDepth),2.));
-            float fade=smoothstep(380.,534.,vFogDepth);
-            gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,mix(attenuation,1.,fade));
+            // Match the far survey at the handoff. A white fringe appears
+            // if every tile is first faded all the way to the sky colour.
+            float d=length(vViewPosition.xz);
+            float horizon=exp(-.00065*d)*.79;
+            float sun=exp(-.204*pow(fogDensity*vFogDepth,2.));
+            float storm=smoothstep(.0049,.009,fogDensity);
+            float keep=mix(sun,horizon*(1.-storm),smoothstep(315.,488.,vFogDepth));
+            gl_FragColor.rgb=mix(fogColor,gl_FragColor.rgb,keep);
           #endif
         } else {
           #include <fog_fragment>
@@ -162,7 +167,9 @@ export class TileMaterials {
           attribute vec3 roadInfo;
           ${roadVaryings}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vRoad = vec4(uv.x, roadInfo);
+          vRoad = roadInfo.y>=128.
+            ? vec4(uv.x,roadInfo.x*.001,mod(roadInfo.y,64.)-8.,floor(roadInfo.y/64.)-4.)
+            : vec4(uv.x, roadInfo);
           vRoadDistance = uv.y;
           #ifdef USE_NORMALMAP
             vRoadWorld = (modelMatrix * vec4(position, 1.0)).xyz;
@@ -514,7 +521,7 @@ export class TileMaterials {
   setRegion(country: string, city?: string) {
     const next = country === 'JP' ? 'jp' : country === 'US' ? 'us' : country === 'FR' ? 'fr' : 'world'
     this.desert.value = city==='monument'
-    this.cityStyle.value = next==='jp' ? 0 : next==='fr' ? 1 : (city==='new-york'||city==='brooklyn') ? 3 : 2
+    this.cityStyle.value = next==='jp' ? 0 : next==='fr' ? 1 : (city==='new-york'||city==='brooklyn') ? 3 : city==='san-francisco'?4:2
     if (this.region === next) return
     this.storefronts.value?.dispose()
     this.storefronts.value = makeShopfronts(next)

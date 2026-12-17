@@ -1,53 +1,100 @@
-"""Street-scale topography in a local chart, sampled from Terrarium.
-Use the same downloads and Python dependencies as terrain.py.
-"""
+"""Filter downtown San Francisco ground returns for the driving mesh."""
 from pathlib import Path
-import argparse
-
 import numpy as np
+from scipy import ndimage as nd
+from scipy.spatial import cKDTree
 from terrain import field
 
-
-def land(cache, lat, lon, n, step):
-    # Four terrain readings per cell, then a separable Gaussian. The
-    # original integer metres would otherwise produce ridges on flat streets.
-    m = (n+10)*4+1
-    assert step % 4 == 0
-    grid = field(cache, lat, lon, m, step//4, 14)
-    values = np.frombuffer(grid, offset=20, dtype='<i2').reshape(m, m)
-    kernel = np.exp(-.5*(np.arange(-16, 17)/(121/step))**2)
-    kernel /= kernel.sum()
-    a = np.maximum(0., values)
-    for axis in range(2):
-        a = np.apply_along_axis(lambda row: np.convolve(row, kernel, 'same'), axis, a)
-    a = a[20:-20:4, 20:-20:4]
-    k = np.arange(0, n+1)-n//2
-    dist = np.hypot(*np.meshgrid(k, k))*step
-    # The finite extract meets the global plane continuously. It has a
-    # full ring of zero vertices and never cuts a cliff into adjacent data.
-    t = np.clip((dist-step*n*.272)/(step*n*.221), 0, 1)
-    a *= 1.-t*t*(3-2*t)
-    # Suppress DEM spikes at tunnel portals and the abrupt face around
-    # Telegraph Hill. Preserve the gradients of ordinary street blocks.
-    for _ in range(50):
-        for axis in (0, 1):
-            d = np.diff(a, axis=axis)
-            spill = .47*(d-np.clip(d, -step*.238, step*.238))
-            b = a if axis else a.T
-            shifted = spill if axis else spill.T
-            b[:, :-1] += shifted
-            b[:, 1:] -= shifted
-    for _ in range(2):
-        a = (.56*a + .11*(np.roll(a, 1, 0) + np.roll(a, -1, 0) +
-                          np.roll(a, 1, 1) + np.roll(a, -1, 1)))
-    print('centre', round(float(a[n//2, n//2]), 2), 'max', round(float(a.max()), 2),
-          'max axis grade', round(max(np.max(abs(np.diff(a, axis=i))) for i in (0, 1))/step, 3))
-    return np.rint(a*32).astype('<i2').tobytes()
+STEP=20
+N=240
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
-    parser.add_argument('cache', type=Path)
-    args = parser.parse_args()
-    args.cache.mkdir(exist_ok=True, parents=True)
-    Path('src/data/nob-hill.bin').write_bytes(land(args.cache, 37.7913, -122.4014, 128, 32))
+def ramps(t):
+    t=np.clip(t,0,1)
+    return t*t*(3-2*t)
+
+
+def sample(points,sites):
+    """Fit a tangent plane when observations surround the site. Where
+    dense towers and bins occlude a street, regularise the grade to zero
+    before extrapolating (and fade to the DEM outside the survey)."""
+    tree=cKDTree(points[:,:2])
+    for start in range(0,len(sites),4096):
+        loc=sites[start:start+4096]
+        d,i=tree.query(loc,48)
+        delta=(points[i,:2]-loc[:,None,:])/10
+        h=points[i,2]
+        prior=np.median(h,axis=1)[:,None]
+        rows=np.concatenate([np.ones((*h.shape,1)),delta],axis=-1)
+        weights=1/(1+(d/12)**2)/(1+((h-prior)/(1.1+.125*d))**4)
+        mat=rows.transpose(0,2,1)*weights[:,None,:]
+        reg=.22+np.minimum(10,(d[:,0]/17)**3)
+        system=mat@rows+reg[:,None,None]*np.diag([0.,1.,1.])
+        plane=np.linalg.solve(system,mat@h[:,:,None])
+        yield plane[:,0,0],d[:,0]
+
+
+def ground(cache,cloud,lat,lon):
+    m=(N+6)*5+1
+    base=field(cache,lat,lon,m,4,14)
+    h=np.frombuffer(base,offset=20,dtype='<i2').reshape(m,m)
+    surface=nd.gaussian_filter(np.maximum(h,0.).astype('f8'),4.5)
+    axis=(np.arange(m)-m//2)*4
+    x,z=np.meshgrid(axis,axis)
+    inside=(abs(x+170)<1500)&(abs(z)<1380)
+    pts=cloud[(cloud[:,3]==2)&(cloud[:,2]>.1),:3]
+    est,d=np.hstack(list(sample(pts,np.column_stack([x[inside],z[inside]]))))
+    margin=np.minimum(1500-abs(x[inside]+170),1380-abs(z[inside]))
+    amount=ramps(margin/120)*ramps((72-d)/40)
+    surface[inside]+=amount*(est-surface[inside])
+    # Keep the hillside out to the waterfront. A C1 roll-off to zero at
+    # the perimeter avoids creating an impassable rim around the district.
+    radius=(abs(x.astype('f8'))**6+abs(z.astype('f8'))**6)**(1/6)
+    surface*=ramps((2356-radius)/785)
+    grid=nd.gaussian_filter(surface,2.1)[15:-15:5,15:-15:5].copy()
+    for _ in range(65):
+        for a in (grid,grid.T):
+            dif=np.diff(a,axis=1)
+            flow=.48*(dif-np.clip(dif,-STEP*.238,STEP*.238))
+            a[:,:-1]+=flow
+            a[:,1:]-=flow
+    grid=nd.gaussian_filter(grid,.53)
+    grid=np.maximum(0.,np.rint(grid*32)).astype(int)
+    assert not grid[::N].any() and not grid[:,::N].any()
+    return grid
+
+
+def encode(grid):
+    """Predict from the three previous cells. Skip the flat border."""
+    s=bytearray()
+    repeat=0
+    for h in np.diff(np.diff(np.pad(grid,((1,0),(1,0))),axis=0),axis=1).ravel():
+        if h==0:
+            repeat+=1
+            if repeat==127:
+                s.append(127)
+                repeat=0
+        else:
+            if repeat:
+                s.append(repeat)
+                repeat=0
+            if abs(h)<64:s.append(int(h)+192)
+            else:s.extend((128,int(h)&255,(int(h)>>8)&255))
+    if repeat:s.append(repeat)
+    return bytes(s)
+
+
+def main(folder):
+    folder.mkdir(parents=True,exist_ok=True)
+    from bay_city import scan,LAT,LON
+    grid=ground(folder,scan(folder),LAT,LON)
+    data=encode(grid)
+    print('SF terrain',grid.shape,len(data),'centre height',grid[N//2,N//2]/32,
+          'min/max',grid.min()/32,grid.max()/32)
+    np.save(folder/'grid.npy',grid)
+    Path('src/data/nob-hill.bin').write_bytes(data)
+
+
+if __name__=='__main__':
+    import sys
+    main(Path(sys.argv[1]))

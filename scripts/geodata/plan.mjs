@@ -53,7 +53,7 @@ try {
         }
         const points=[]
         for(let i=0;i<line.points.length;i+=2)points.push(p(line.points[i],line.points[i+1]))
-        if(r>1||city.id==='brooklyn')runs.push({points,width:line.width,kind:line.roadClass,brunnel:line.brunnel,level:line.layer,oneWay:line.oneWay})
+        if(r>1||city.id==='brooklyn'||city.id==='san-francisco')runs.push({points,width:line.width,kind:line.roadClass,brunnel:line.brunnel,level:line.layer,oneWay:line.oneWay})
         if(line.brunnel==='tunnel' || line.layer<0) continue
         streets.push([line.width,...points])
       }
@@ -61,7 +61,7 @@ try {
         const n=plan[i++],height=plan[i++]
         const ring=[]
         for(let j=0;j<Math.abs(n);j++)ring.push(p(plan[i++]/8,plan[i++]/8))
-        if((city.id==='fuji'||city.id==='brooklyn')&&height===-1) {
+        if((city.id==='fuji'||city.id==='brooklyn'||city.id==='san-francisco')&&height===-1) {
           if(n>0)water.push([ring])
           else if(water.length)water.at(-1).push(ring)
         }

@@ -4,10 +4,10 @@ import type { TileId } from './types'
 import { vergeIndex,type Relief,type WildId } from './terrainDecode'
 import { EXCURSIONS,ROAD_TRIPS } from '../core/cities'
 
-export const GRADE_N=128
+export const GRADE_N=240
 type Survey={lat:number;lon:number;spacing:number;n:number;url?:string;id?:WildId}
 const sites:Survey[]=[
-  {lat:37.7913,lon:-122.4014,url:hills,spacing:32,n:GRADE_N},
+  {lat:37.7913,lon:-122.4014,url:hills,spacing:20,n:GRADE_N},
   ...[...ROAD_TRIPS,...EXCURSIONS.filter(city=>city.id==='fuji')].map(city=>({lat:city.lat,lon:city.lon,spacing:city.id==='monument'?16:city.id==='furka'?12:8,n:512,id:city.id as WildId})),
 ]
 const districts=sites.map(site=>({...site,...mercatorOf(site.lon,site.lat),unit:Math.cos(site.lat*Math.PI/180),
@@ -35,7 +35,20 @@ function grid(region:typeof districts[number]) {
   if(!region.heights){
     const row=atob(region.url!.slice(region.url!.indexOf(',')+1))
     const h=new Float32Array((region.n+1)**2)
-    for(let i=0;i<h.length;i++)h[i]=(row.charCodeAt(i*2)+256*row.charCodeAt(i*2+1))/32
+    // Delta of deltas, in 1/32 m. Runs below 128 skip flat intervals.
+    const stride=region.n+1
+    let p=0
+    for(let i=0;i<row.length;) {
+      const k=row.charCodeAt(i++)
+      if(k<128)p+=k
+      else {
+        const d=k===128?(row.charCodeAt(i++)|row.charCodeAt(i++)<<8)<<16>>16:k-192
+        h[p++]=d/32
+      }
+    }
+    if(p!==h.length)throw Error('Incomplete street grade')
+    for(let i=1;i<h.length;i++)if(i%stride)h[i]+=h[i-1]
+    for(let i=stride;i<h.length;i++)h[i]+=h[i-stride]
     region.heights=h
   }
   return region.heights

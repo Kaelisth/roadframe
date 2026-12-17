@@ -21,7 +21,7 @@ export function letterPrint(canvas:HTMLCanvasElement,state:HudState,caption:bool
   if (state.city.id==='new-york'||state.city.id==='brooklyn') credits.push('NYC Open Data · NYC OTI · NYC Parks')
   if (state.city.id==='brooklyn') credits.push('USGS 3DEP · USDA NAIP')
   if (state.city.id==='paris'||state.city.id==='eiffel') credits.push('© Ville de Paris · ODbL')
-  if (state.city.id==='san-francisco') credits.push('Mapzen · USGS','SF Public Works · PDDL')
+  if (state.city.id==='san-francisco') credits.push('Mapzen · USGS 3DEP · USDA NAIP','DataSF · SF Public Works · PDDL')
   if(state.city.id==='bixby')credits.push('USGS 3DEP · USDA NAIP','Contains modified Copernicus Sentinel data 2025')
   if(state.city.id==='furka')credits.push('© swisstopo')
   if(state.city.id==='monument')credits.push('USGS 3DEP · USDA NAIP')

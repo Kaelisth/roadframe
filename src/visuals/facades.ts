@@ -6,6 +6,7 @@ const varyings = /* glsl */ `
   // Whole-metre facades land exactly at transitions in the artwork hash.
   // Interpolation can otherwise send adjacent pixels to different posters.
   flat varying vec3 vWallStyle;
+  flat varying float vParcel;
   varying vec3 vToEye;
 `
 
@@ -88,6 +89,17 @@ const surface = /* glsl */ `
     } else if(finish==3.){
       diffuseColor.rgb=vec3(.56,.63,.68);
       pane=.68; interior=vec3(.04,.062,.091);
+    } else if(finish==6.){
+      pane=.86;
+      diffuseColor.rgb=vec3(.87,.78,.58);
+      interior=vec3(2.52,1.72,.84);
+    } else if(finish==7. || finish==8.){
+      // Frosted lantern behind the folded, horizontal veil.
+      float f=sin(grid.x*.25+vFacadeSurface.y*.267)*.5+.5;
+      vec3 wash=mix(vec3(.255,.57,1.09),vec3(.97,.68,.48),f);
+      interior=wash*(finish==7.?.47:1.36);
+      diffuseColor.rgb=finish==7.?vec3(.27,.4,.47):vec3(.71,.76,.81);
+      pane=.91;
     } else if(finish==4.||finish==5.){
       float crease=rfBand(fract(grid.x*2.),.13,.39,footprint.x*1.42);
       float raised=mix(.37,crease,detail);
@@ -166,14 +178,20 @@ const surface = /* glsl */ `
     bool tower = vWall.z>26.;
     float era = floor(vWall.w/16384.);
     bool tenement = era==1., deco = era==2.;
-    bool curtain = !(tenement || deco) && ((tower && style<(manhattan ? .44 : .56) && !paris) || (tower && vWall.z>85.));
-    bool stone = deco || paris || (style>.69 && !tenement);
+    bool surveyed = vParcel>=64.;
+    bool residence = surveyed && mod(floor(vParcel/128.),2.)==1.;
+    bool clapboard = surveyed && tenement;
+    bool curtain = surveyed ? era==3. : !(tenement || deco) && ((tower && style<(manhattan ? .44 : .56) && !paris) || (tower && vWall.z>85.));
+    bool stone = deco || paris || (!surveyed && style>.69 && !tenement);
     float storey = max(3.,min(4.25,vWall.z/max(1.,floor(vWall.z/3.53+.5))));
-    float lobby = min(vWall.z,storey+.74);
+    float floors = mod(vParcel,64.);
+    float extra = residence ? .11 : .74;
+    if(floors>1.) storey = (vWall.z-extra)/floors;
+    float lobby = min(vWall.z,storey+extra);
     // A steep parcel has additional doors below its nominal ground
     // floor. Retain the sill rhythm all the way to the downhill end.
-    if(mod(floor(vWall.w/8192.),2.)>.5)y=mod(y,lobby);
-    float spacing = curtain ? 1.64 : stone ? 2.59 : 2.06;
+    bool basement=mod(floor(vWall.w/8192.),2.)>.5;
+    float spacing = clapboard ? 3.63 : curtain ? 1.64 : stone ? 2.59 : 2.06;
     float bays = max(1.,floor(lengthX/spacing+.5));
     vec2 grid = vec2(facadeX*bays/lengthX, (y-lobby)/storey);
     vec2 tile = fract(grid), room = floor(grid);
@@ -194,6 +212,9 @@ const surface = /* glsl */ `
     if (stone) brick = mix(vec3(.62,.54,.433),vec3(.395,.274,.21),paris ? .13 : warm);
     if (tenement) brick = mix(vec3(.77,.56,.43),vec3(.52,.44,.43),warm);
     if (curtain) brick = mix(vec3(.036,.049,.07),vec3(.105,.15,.17),warm);
+    if (clapboard) brick = mix(vec3(.76,.75,.73),vec3(.52,.52,.49),warm);
+    if (surveyed && deco) brick = mix(vec3(.72,.69,.635),vec3(.51,.473,.42),warm);
+    if (surveyed && !tenement && !deco && !curtain) brick = vec3(.46,.439,.413);
     vec3 glass = mix(vec3(.018,.052,.079),vec3(.061,.146,.185),floorTone);
     float horizon = smoothstep(-.23,.38,-eye.y + (light-.5)*.08);
     glass += mix(vec3(.054,.089,.12),vec3(.19,.32,.44),horizon) * (reflection+.19) * (1.-uNightFactor*.57);
@@ -241,6 +262,16 @@ const surface = /* glsl */ `
         brick *= 1.+(.95*rfBand(tile.y,.018,.065,aa.y)-.34*coping)*apron;
         float attic = smoothstep(vWall.z-storey-.4,vWall.z-storey+.3,y);
         brick = mix(brick,vec3(.135,.152,.165),attic);
+      } else if (clapboard) {
+        float grain = y*6.5;
+        float clarity = 1.-smoothstep(.3,.92,fwidth(grain));
+        brick *= 1.+clarity*(fract(grain)*.15-.32*(1.-rfBand(fract(grain),.08,.94,.041)));
+        float trim = rfBand(tile.x,.145,.855,aa.x)*rfBand(tile.y,.18,.874,aa.y);
+        brick = mix(brick,vec3(.94,.91,.855),trim);
+        brick *= .73+.27*smoothstep(0.,.09,1.-tile.y);
+        float sash=rfBand(tile.y,.477,.51,aa.y);
+        glass=mix(glass,vec3(.62,.61,.57),sash);
+        roomTone*=1.-sash;
       } else if (tenement) {
         // Running bond on the older walk-ups. Fade the mortar to a solid
         // colour as soon as individual courses become sub-pixel.
@@ -271,7 +302,22 @@ const surface = /* glsl */ `
     interior = roomTone * power * (1.-.93*frame) * (1.-shadow);
     vec3 skin = mix(brick,glass,pane);
     skin = mix(skin,mix(brick,glass,.62),farFade*.66);
-    if (y < lobby && lengthX > 1.55) {
+    if (basement) {
+      // A level foundation exposed along a downhill frontage. Continue
+      // courses below the entrance without duplicating the shop artwork.
+      vec2 bond=vec2(facadeX*.85,y*1.82);
+      bond.x+=.5*mod(floor(bond.y),2.);
+      vec2 jointWidth=clamp(fwidth(bond),.007,.35);
+      vec2 gap=.5-abs(fract(bond)-.5);
+      vec2 rock=smoothstep(vec2(.008),vec2(.022)+jointWidth*.2,gap);
+      float stoneTone=.68+.24*rfHash(floor(bond)+seed);
+      skin=mix(vec3(.232,.197,.159),vec3(.277,.285,.296),warm)*stoneTone*(.55+.45*min(rock.x,rock.y));
+      float recess=rfBand(fract(grid.x*.59),.23,.77,aa.x)*rfBand(fract(y/3.1),.265,.778,aa.y);
+      float grille=rfBand(fract(y*7.1),.233,.923,aa.y*6.);
+      pane=recess*.37;
+      skin=mix(skin,vec3(.045,.055,.064)*(.49+grille),recess);
+      interior=vec3(.17,.116,.063);
+    } else if (y < lobby && lengthX > 1.55) {
       float bays = max(1.,floor(lengthX/8.1+.5));
       float bay = facadeX*bays/lengthX;
       vec2 front = vec2(fract(bay),(y-.23)/max(lobby-.23,.25));
@@ -293,7 +339,18 @@ const surface = /* glsl */ `
       interior += vec3(.78,.92,1.1)*reflection*.19*inside;
       // Non-retail lobbies break up rows of light boxes. Bronze mullions
       // frame a recessed stone wall, entrance doors and a warm ceiling strip.
-      if (shopSeed < (tower ? .33 : .17) || lengthX<3.) {
+      if(residence){
+        // Painted garage doors under clapboard bays, not a row of identical shop windows.
+        float panel=rfBand(front.x,.085,.693,.016)*rfBand(front.y,.0,.76,.027);
+        float stile=rfBand(front.x,.777,.909,.013)*rfBand(front.y,.041,.776,.017);
+        float lamp=rfBand(front.y,.815,.873,.016)*rfBand(front.x,.779,.907,.012);
+        float joint=rfBand(fract(front.y*6.41),.03,.96,.07);
+        float glazing=rfBand(front.y,.558,.692,.013)*rfBand(fract(front.x*10.),.079,.921,.079);
+        skin=mix(brick*.71,vec3(.53,.51,.48)*(.67+.28*joint),panel);
+        pane=stile+panel*glazing+lamp;
+        skin=mix(skin,glass,pane);
+        interior=vec3(1.56,.84,.44)*(.067+.16*front.y+lamp*1.2);
+      } else if (shopSeed < (tower ? .33 : .17) || lengthX<3.) {
         float columns = rfBand(front.x,.106,.894,.017);
         float sockets = rfBand(fract(front.x*4.),.033,.967,.017);
         float entrance = columns * sockets * rfBand(front.y,.044,.913,.014);
@@ -306,7 +363,7 @@ const surface = /* glsl */ `
       }
     } else if (lengthX > 5. && y > lobby && y < 24. && vWall.z>10.) {
       float adType = fract(((seed+37.+floor(lengthX))*251.+83.)/1024.);
-      float density = paris ? .028 : manhattan ? (era>0. ? .088 : .59) : uCityStyle==0. ? .49 : .18;
+      float density = residence ? 0. : paris ? .028 : manhattan ? (era>0. ? .088 : .59) : uCityStyle==0. ? .49 : .18;
       float w = min(lengthX*.79,min(10.6,(vWall.z-lobby-.6)*.63));
       float h = w*1.46;
       float anchor = (lengthX-w)*mix(.12,.88,fract(((seed+13.)*251.+83.)/1024.));
@@ -320,7 +377,7 @@ const surface = /* glsl */ `
         interior = printColor * 1.04;
       }
     }
-    float nearBase = smoothstep(.16,.85,y);
+    float nearBase = basement ? .83 : smoothstep(.16,.85,y);
     diffuseColor.rgb *= skin*(.41+.59*nearBase);
     interior *= nearBase;
     // A low, cool sheen below the glass gives the floors a readable reveal.
@@ -340,6 +397,7 @@ export function finishFacades(shader: WebGLProgramParametersWithUniforms) {
       vFacadeUV = uv.y < -512. || uv.y > 2048. ? uv : vec2(wallProfile.x * .03125,uv.y);
       vFacadeSurface = vec2(normal.y,position.y);
       vWallStyle = wallProfile.yzw * vec3(.03125,.03125,1.);
+      vParcel = max(0.,-8192.-uv.x);
       vec3 toEye = cameraPosition - (modelMatrix*vec4(position,1.)).xyz;
       vToEye = vec3(dot(toEye.xz,vec2(normal.z,-normal.x)),toEye.y,dot(toEye,normal));`)
   shader.fragmentShader = shader.fragmentShader

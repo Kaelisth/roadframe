@@ -121,7 +121,7 @@ const zh: Record<string, string> = {
   'Above the clouds':'云上公路',Valais:'瓦莱州','Furka summit':'富尔卡山口',
   'Monument Valley':'纪念碑谷','US Route 163':'美国 163 号公路',
   'Big Sur':'大苏尔','Bixby Creek Bridge':'比克斯比溪桥','Nikkō':'日光市',Irohazaka:'伊吕波山道',
-  'Street scenes':'特色街道','Nob Hill':'诺布山',
+  'Street scenes':'特色街道','Nob Hill':'诺布山','Embarcadero':'滨海大道','Hyde Street':'海德街',
   'Scenic drives':'风景线路','Golden Gate Bridge':'金门大桥','Eiffel Tower':'埃菲尔铁塔','Brooklyn Bridge':'布鲁克林大桥',
   'Tokyo Tower':'东京塔','Lake Kawaguchi':'河口湖 · 远眺富士山',Fujikawaguchiko:'富士河口湖町',
   Tokyo: '东京', Shibuya: '涩谷', Japan: '日本', 'San Francisco': '旧金山', 'Financial District': '金融区',
