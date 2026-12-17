@@ -1,5 +1,7 @@
 import type { TileStream } from '../map/stream'
-import type { Scene } from 'three'
+import type { Scene, Camera } from 'three'
+import { Quarter } from './quarter'
+import { atmospheres } from './atmosphere'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
 import { sights, type Sight } from '../map/sights'
 import type { WeatherKind, LightingPreset } from './atmosphere'
@@ -14,7 +16,9 @@ export class Scenery {
   private disposed=false
   private module?:typeof import('./exhibits')
   private loading=false
+  private readonly quarter:Quarter
   constructor(private scene:Scene, private frame:LocalFrame,private stream:TileStream) {
+    this.quarter=new Quarter(scene,frame)
     this.rebase()
     void import('./horizon').then(({Horizon})=>{
       if (!this.disposed) this.skyline=new Horizon(this.scene,this.frame)
@@ -22,6 +26,7 @@ export class Scenery {
   }
   rebase() {
     this.skyline?.rebase()
+    this.quarter.rebase()
     this.anchors=sights.map(site=>({
       site,...this.frame.toLocal(site.lon,site.lat),
       scale:this.frame.tileSize(0)/(WORLD_SIZE*Math.cos(site.lat*Math.PI/180)),
@@ -39,8 +44,10 @@ export class Scenery {
     this.current.root.scale.set(anchor.scale,1,anchor.scale)
     this.current.rebase(this.frame)
   }
-  update(x:number,z:number,allow:boolean,preset:LightingPreset,weather:WeatherKind,city:string,revision:number,dt:number) {
+  prepareView(camera:Camera) {this.quarter.prepareView(camera)}
+  update(x:number,z:number,allow:boolean,preset:LightingPreset,weather:WeatherKind,city:string,revision:number,dt:number,high=true) {
     if (this.disposed) return 0
+    this.quarter.update(x,z,allow,dt,atmospheres[preset].nightFactor,weather==='rain',high)
     this.skyline?.update(allow?city:'',x,z,preset,weather)
     const point=allow ? this.anchors.find(a=>
       (a.x-x)**2+(a.z-z)**2<(a.site.radius+(this.current?.site===a.site?100:0))**2
@@ -63,6 +70,7 @@ export class Scenery {
   }
   dispose() {
     this.disposed=true
+    this.quarter.dispose()
     this.current?.dispose()
     this.current=undefined
     this.skyline?.dispose()

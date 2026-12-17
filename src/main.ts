@@ -61,6 +61,7 @@ function start(boot: Startup) {
     traffic.prepareView(camera)
     commuters?.prepareView(camera)
     railway?.prepareView(camera)
+    scenery?.prepareView(camera)
   }
   const atlasPaint = new AtlasPaint(frame, stream, traffic)
   const cockpit = view && new CockpitOverlay(canvas)
@@ -395,7 +396,7 @@ function start(boot: Startup) {
       stream.setCarReflection(tailLeft, tailRight, photo && !photo.showCar ? 0 : car.braking ? 1 : .4)
     }
     if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
-      !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt)
+      !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt,quality==='high')
     district?.update(car.position, city.id, quality === 'high' && googleState.status !== 'ready', atmospheres[preset].nightFactor)
     // Keep the lightweight startup screen until the centre has geometry.
     // Compiling an empty city can otherwise starve local map decoding.

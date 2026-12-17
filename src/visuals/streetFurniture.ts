@@ -119,6 +119,8 @@ export class StreetFurniture {
     this.setNightFactor(1)
   }
 
+  setRegion(country:string) { this.signals.setRegion(country) }
+
   advance(dt: number, rainy=false, clock=0, plaza?:Square) {
     this.people.time.value += dt
     this.people.setRain(rainy)

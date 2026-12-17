@@ -10,13 +10,13 @@ export function coatColor(x:number, z:number) {
 }
 
 /** Rings of a jaw, cheekbones, temples and hairline. The part faces +Z. */
-function head(hair:boolean) {
+function head(hair:boolean,count=10) {
   const rings=hair?
     [[1.57,.074,.056,-.047],[1.658,.112,.094,-.032],[1.696,.119,.134,.009],
       [1.746,.098,.117,.002],[1.779,.043,.067,.002],[1.787,.001,.001,0]]:
     [[1.512,.023,.032,.064],[1.527,.064,.077,.052],[1.57,.086,.097,.043],
       [1.622,.102,.104,.039],[1.657,.105,.107,.038],[1.705,.098,.107,.031],[1.757,.063,.069,0]]
-  const count=10, pos:number[]=[],indices:number[]=[]
+  const pos:number[]=[],indices:number[]=[]
   for(const [j,[y,w,d,z]] of rings.entries()) for(let k=0;k<count;k++) {
     const a=k/count*2*Math.PI, front=Math.cos(a)
     pos.push(w*Math.sin(a),y+(hair?(j<2?.037:.016)*front:0),z+d*front)
@@ -33,7 +33,7 @@ function head(hair:boolean) {
 
 /** A compact articulated figure in metres. Joint ids are signed by side.
  * 1 thigh, 2 calf, 3 shoe, 4 upper arm, 5 forearm, 6 torso, 7 head, 8 umbrella. */
-function figure(detailed:boolean) {
+function figure(detailed:boolean,compact=false) {
   const shapes: BufferGeometry[] = []
   function part(g: BufferGeometry, joint:number, pigment:number) {
     const shape = colored(g,new Color(pigment))
@@ -59,8 +59,16 @@ function figure(detailed:boolean) {
   part(new CylinderGeometry(.145,.246,.086,7).scale(1,1,.68).translate(0,1.469,0),6,coat)
   part(new BoxGeometry(.25,.353,.126).translate(0,1.272,-.163),detailed?13:6,0x263244)
   segment(0,.017,1.436,1.604,.086,.072,7,skin)
-  part(detailed?head(false):new IcosahedronGeometry(1,0).scale(.125,.156,.132).translate(0,1.637,.028),7,skin)
-  part(detailed?head(true):new IcosahedronGeometry(1,0).scale(.144,.124,.156).translate(0,1.707,-.014),7,hair)
+  part(compact?new IcosahedronGeometry(1,0).scale(.125,.156,.132).translate(0,1.637,.028):head(false,detailed?10:7),7,skin)
+  part(compact?new IcosahedronGeometry(1,0).scale(.144,.124,.156).translate(0,1.707,-.014):head(true,detailed?10:7),7,hair)
+  if(!detailed&&!compact){
+    for (const s of [-1,1]) {
+      part(new BoxGeometry(.037,.009,.015).translate(s*.043,1.652,.127),7,hair)
+      part(new BoxGeometry(.029,.011,.012).translate(s*.043,1.635,.128),7,0x232435)
+    }
+    part(new CylinderGeometry(.009,.013,.045,5).rotateX(-.2).translate(0,1.621,.145),7,skin)
+    part(new BoxGeometry(.043,.009,.012).translate(0,1.567,.135),7,0x945343)
+  }
   if(detailed) {
     // Layers on top of the basic rig share its articulation, with accessory
     // groups selected once per individual in the vertex shader.
@@ -85,6 +93,8 @@ function figure(detailed:boolean) {
     part(new CylinderGeometry(.099,.134,.085,8).translate(0,1.751,-.001),10,0xf2fbfb)
     part(new BoxGeometry(.183,.019,.132).rotateX(.12).translate(0,1.711,.126),10,0x202833)
     part(new CylinderGeometry(.21,.272,.349,9,1,true).scale(1,1,.89).translate(0,.92,0),11,coat)
+  }
+  if (detailed||compact) {
     part(new CircleGeometry(1,12).rotateX(-Math.PI/2).scale(.385,1,.48),12,0x0a1119)
   }
   const dryCount = shapes.reduce((total,shape)=>total+shape.getAttribute('position').count,0)
@@ -97,7 +107,7 @@ function figure(detailed:boolean) {
   part(new CylinderGeometry(.643,.647,.026,10,1,true).translate(.112,1.891,.109),8,0x26313c)
   part(new CylinderGeometry(.013,.024,.06,6).translate(.112,2.133,.109),8,0x23262c)
   const geometry=merge(shapes)
-  if(detailed) {
+  if(detailed||compact) {
     const pos=geometry.getAttribute('position')
     for(let i=dryCount;i<pos.count;i++) {
       pos.setX(i,(pos.getX(i)-.112)*.781+.112)
@@ -206,8 +216,8 @@ const motion = /* glsl */ `
     n.z *= span;
   }`
 
-export function pedestrians(plaza=false) {
-  const {geometry,dryCount} = figure(plaza)
+export function pedestrians(plaza=false,compact=false) {
+  const {geometry,dryCount} = figure(plaza&&!compact,plaza&&compact)
   const rain = {value:false}
   function setRain(value:boolean) {
     rain.value=value

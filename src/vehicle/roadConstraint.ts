@@ -156,6 +156,13 @@ export class RoadConstraint {
         !h.line.brunnel && h.line.roadClass!=='service')
       hit=through.sort((a,b)=>a.distance-b.distance)[0]??hit
     }
+    if(this.startDistrict==='new-york' && !this.requested && !this.driven && hit && hit.source!=='mock') {
+      // On Seventh, stage on the near side of the stop bar. The pin itself
+      // is inside the path of cross traffic from West 45th Street.
+      const approach=this.index.nearest(origin.x+6.75,origin.z-13.62)
+      if (approach && approach.source===hit.source && !approach.line.layer &&
+          approach.distance<2 && approach.width>=7 && approach.directionZ>.71) hit=approach
+    }
     if(this.startDistrict==='tokyo' && !this.requested && !this.driven && hit && hit.source!=='mock') {
       // The geographic pin is on the diagonal walk. Use a clear part of
       // the same carriageway between that crossing and the western zebra.

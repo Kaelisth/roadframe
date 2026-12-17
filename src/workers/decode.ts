@@ -1,3 +1,4 @@
+import { midtownSite } from '../map/avenues'
 import { classifyRings, VectorTile, type VectorTileFeature } from '@mapbox/vector-tile'
 import Pbf from 'pbf'
 import { BUILDING_COLORS } from '../core/palette'
@@ -65,6 +66,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
     const m = factor * job.size / extent
     return (p: {x: number; y: number}) => ({ x: p.x * m - childX * job.size, z: p.y * m - childY * job.size })
   }
+  const midtown=midtownSite(job.id)
   const poi = tile.layers.poi
   const places = poi && readPlaces(poi, local(poi.extent), job.size)
   const entrances = places?.filter(p=>p.kind === 'metro') ?? []
@@ -112,13 +114,20 @@ export function buildLive(job: TileJob, compact = false): TileData {
           const anchor = polygon[0][0]
           const noise = footprintNoise(source.x * layer.extent + anchor.x, source.y * layer.extent + anchor.y)
           const height = tagged && tagged > 0 ? tagged : base + Math.min(45, 6 + Math.sqrt(Math.abs(signedArea(rings[0]))) * (0.2 + noise * 0.9))
+          const site=midtown?.(rings[0],height,base)
+          // A mast and a staircase are neither glass skyscrapers nor shops.
+          // Preserve their map footprint and replace only the visible volume.
+          if (site==='stairs'||site==='mast') {
+            builder.reserved(rings,height)
+            continue
+          }
           const portal = height <= 5 && base === 0 ? portalFor(rings[0],entrances,job.size) : undefined
           if (portal) {
             builder.portal(portal,rings)
             portals.push(portal)
             continue
           }
-          builder.building(rings, height, base, BUILDING_COLORS[Math.floor(noise * BUILDING_COLORS.length)], Math.floor(noise * 4096) * 2.8)
+          builder.building(rings, height, base, BUILDING_COLORS[Math.floor(noise * BUILDING_COLORS.length)], Math.floor(noise * 4096) * 2.8,site==='tower'?height:undefined)
         } else builder.area(name === 'water' ? 'water' : 'park', rings,undefined,!['swimming_pool','pond','fountain'].includes(String(props.class)))
       }
     }

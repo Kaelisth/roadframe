@@ -1,14 +1,10 @@
-import {
-  type Camera, Color, Frustum, Matrix4, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Object3D, type Scene, Sphere, Vector3,
-} from 'three'
+import type { Camera, Scene } from 'three'
+import { WalkerBatch } from './walkerBatch'
 import type { Square } from '../map/square'
 import { planCrowd, stepPedestrian, type WalkPose } from '../map/footsteps'
 import type { Traffic } from '../vehicle/traffic'
 import type { Sightline } from './sightline'
-import { pedestrians } from './pedestrians'
 
-const jackets=[0xf3ce76,0x51909a,0xbd4139,0xe9e4d4,0x526179,0x27716c,0x866b7c,0x233054,
-  0xf39576,0x6897cc,0xebcbcc,0x24242d,0x979495,0xd59439,0x3d5972,0x454938]
 interface Vehicle {x:number;z:number;c:number;s:number}
 const smooth=(u:number)=>u<=0?0:u>=1?1:u*u*(3-2*u)
 
@@ -45,17 +41,11 @@ function clearCar(p:WalkPose,v:Vehicle,r:number) {
 /** Two-way crowd on all five pedestrian crossings. One articulated draw,
  * also reflected in wet asphalt. No animation clock runs behind a modal. */
 export class Commuters {
-  private readonly model=pedestrians(true)
   private readonly paths=planCrowd()
   private readonly poses=this.paths.map(()=>({x:0,z:0,yaw:0,height:0,metres:0,gait:0}))
-  private readonly pose=new Object3D()
   private readonly people=this.paths.length
-  private readonly frame=new InstancedBufferAttribute(new Float32Array(this.people*4),4).setUsage(DynamicDrawUsage)
-  readonly mesh=new InstancedMesh(this.model.geometry,this.model.material,this.people)
-  private readonly frustum=new Frustum()
-  private readonly projection=new Matrix4()
-  private readonly bounds=new Sphere(new Vector3(),1.83)
-  private readonly palette=jackets.map(n=>new Color(n))
+  private readonly batch:WalkerBatch
+  get mesh(){return this.batch.mesh}
   private readonly vehicles:Vehicle[]=[]
   private count=0
   private x=0
@@ -63,19 +53,9 @@ export class Commuters {
   private k=1
 
   constructor(scene:Scene,sightline?:Sightline) {
-    const {model,mesh}=this
-    if (sightline) {
-      const base=model.material.onBeforeCompile.bind(model.material)
-      model.material.customProgramCacheKey=()=>'commuters-sight'
-      model.material.onBeforeCompile=(s,r)=>{base(s,r);sightline.apply(s)}
-    }
-    mesh.name='Shibuya · scramble pedestrians'
-    mesh.layers.enable(1)
-    mesh.instanceMatrix.setUsage(DynamicDrawUsage)
-    mesh.geometry.setAttribute('walkFrame',this.frame)
-    mesh.boundingSphere=new Sphere(new Vector3(6,1.4,0),51)
-    mesh.setColorAt(0,this.palette[0])
-    scene.add(mesh)
+    this.batch=new WalkerBatch(this.poses,this.paths,sightline)
+    this.mesh.name='Shibuya · scramble pedestrians'
+    scene.add(this.mesh)
   }
 
   private obstacle=(x:number,z:number,heading:number,alpha=1)=>{
@@ -86,8 +66,8 @@ export class Commuters {
     this.count++
   }
   update(square:Square,car:{x:number;z:number},heading:number,rain:boolean,traffic?:Pick<Traffic,'visitDrivers'>) {
-    this.model.setRain(rain)
-    this.model.time.value=square.time
+    this.batch.model.setRain(rain)
+    this.batch.model.time.value=square.time
     this.count=0
     this.x=square.x; this.z=square.z; this.k=square.scale
     this.mesh.position.set(this.x,0,this.z)
@@ -116,32 +96,6 @@ export class Commuters {
     }
   }
 
-  /** Mirrors and the driving lens see different subsets. Update only the
-   * leading range before each pass, including the matching accessory seed. */
-  prepareView(camera:Camera) {
-    const poses=this.poses, o=this.pose
-    this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
-    let n=0
-    for(let i=0;i<this.people;i++) {
-      const p=poses[i]
-      this.bounds.center.set(this.x+p.x*this.k,p.height+1,this.z+p.z*this.k)
-      if(!this.frustum.intersectsSphere(this.bounds)) continue
-      this.frame.setXYZW(n,p.metres,p.gait,this.paths[i].seed,i)
-      this.mesh.setColorAt(n,this.palette[(i*7)%jackets.length])
-      o.position.set(p.x,p.height,p.z)
-      o.rotation.y=p.yaw
-      o.updateMatrix()
-      this.mesh.setMatrixAt(n++,o.matrix)
-    }
-    this.mesh.count=n
-    this.mesh.instanceColor!.needsUpdate=true
-    this.mesh.instanceMatrix.needsUpdate=true
-    this.frame.needsUpdate=true
-  }
-  dispose() {
-    this.mesh.removeFromParent()
-    this.mesh.dispose()
-    this.model.geometry.dispose()
-    this.model.material.dispose()
-  }
+  prepareView(camera:Camera) { this.batch.prepareView(camera) }
+  dispose() { this.batch.dispose() }
 }

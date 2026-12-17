@@ -18,6 +18,8 @@ Each `horizon/<departure>.bin` holds consecutive 14-byte oriented building envel
 
 `rail.json` contains four track alignments and a single point of interest. Each pair of integers is in decimetres east and south of 35.6595° N, 139.7004° E. The railway extract is ODbL. The carriage models, service patterns and bridge heights are the game's interpretation.
 
+The small table of Seventh Avenue wall and sculpture coordinates in `src/map/avenues.ts` comes from the same ODbL extract. Coordinates are metres east and south of 40.758°, −73.9855°. The avenue tests match both ends of each measured wall against the shipped district. The billboards, public seating, colours, stair risers and LED content are artistic interpretations.
+
 ## Rebuilding
 
 Install dependencies with `npm ci`. In the repository root, run the following commands with a separate cache directory.

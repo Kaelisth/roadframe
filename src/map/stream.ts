@@ -497,6 +497,7 @@ export class TileStream {
   setRegion(country:string,city?:string) {
     this.district=city??'custom'
     if (this.district==='custom' && this.mode==='atlas') this.mode='auto'
+    this.furniture?.setRegion(country)
     this.materials?.setRegion(country,city)
   }
 

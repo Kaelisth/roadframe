@@ -216,6 +216,14 @@ export class TileBuilder {
     }
   }
 
+  reserved(rings:Point[][],height:number) {
+    this.trace(rings,height)
+    if (!this.planOnly && height<6) {
+      this.furniture.footprint(rings)
+      this.edges.footprint(rings)
+    }
+  }
+
   building(input: Point[][], height: number, base = 0, tint = 0xe1e2df, facadePhase = ((tint ^ Math.round(height * 10)) & 1023) * 2.8,
     surveyedHeight?: number) {
     const shadowLength = base === 0 ? Math.max(0.75, Math.min(3.4, height * 0.10)) : 0
