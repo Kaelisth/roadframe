@@ -1,3 +1,4 @@
+import { shadowFor } from './caster'
 import {
   BufferGeometry,Color,Float32BufferAttribute,Mesh,MeshStandardMaterial,type Group,
 } from 'three'
@@ -96,6 +97,7 @@ export class Masonry {
     const mesh=new Mesh(g,m)
     mesh.layers.enable(1)
     mesh.castShadow=mesh.receiveShadow=true
+    mesh.customDepthMaterial=shadowFor(m)
     mesh.name='Pennine slate · split face'
     group.add(mesh)
     return {quality:trim.enable,dispose(){mesh.removeFromParent();trim.dispose();g.dispose();m.dispose()}}

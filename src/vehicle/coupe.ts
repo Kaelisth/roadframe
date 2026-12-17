@@ -2,6 +2,9 @@ import {
   BufferAttribute, type BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshPhysicalMaterial,
   MeshStandardMaterial, Object3D, ShaderChunk, SpotLight, Vector3,
 } from 'three'
+import { alloyColor, original, wraps, type Decoration, type Rim } from './options'
+import {sidewall,lettering} from './sidewall'
+import { vinyl } from './livery'
 import { models, type VehicleModel } from './garage'
 import { merge } from '../visuals/shapes'
 import { CityStrip } from '../visuals/cityStrip'
@@ -26,7 +29,7 @@ function panels(...parts: BufferGeometry[]) {
 
 // Fine shop lights would disappear in the low-frequency PMREM used by the city.
 // Sample a higher-frequency strip of window and luminaire reflections in the clear coat.
-function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number},style:{value:number},pearl:{value:Color}) {
+function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number},style:{value:number},pearl:{value:Color},wrap:{value:number},studio:boolean) {
   const material = new MeshPhysicalMaterial({
     side: DoubleSide, vertexColors: true, color: finishes.ember,
     metalness: .53, roughness: .25,
@@ -41,6 +44,8 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
   material.name = 'Pearlescent enamel and smoked glass'
   material.onBeforeCompile = shader => {
     shader.uniforms.uPearl=pearl
+    shader.uniforms.uWrap=wrap
+    shader.uniforms.uStudio={value:studio?1:0}
     shader.uniforms.uCarStyle=style
     shader.uniforms.uCarNight = night
     shader.uniforms.uTravel = travel
@@ -52,7 +57,7 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
       .replace('#include <common>', `#include <common>
         varying vec3 vPanel;
         varying float vGlass;
-        uniform float uCarNight, uTravel, uCarStyle;
+        uniform float uCarNight, uTravel, uCarStyle, uWrap, uStudio;
         uniform vec3 uGlazing, uPearl;
         float stripLight(float a, float centre, float spread) {
           float d = (a - centre) / spread;
@@ -66,7 +71,8 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
           float hue=.84*(1.-smoothstep(.05,.90,angle));
           diffuseColor.rgb=mix(diffuseColor.rgb,uPearl,hue);
         }
-        if(uCarStyle>3.5 && vGlass<.5){
+        ${vinyl}
+        if(uWrap<.5 && uCarStyle>3.5 && vGlass<.5){
           // The two diagonals run over the actual wing boxes. Use
           // derivative-aware edges at both chase and diorama distances.
           vec3 marine=vec3(.009,.040,.117),blaze=vec3(.910,.063,.019);
@@ -88,7 +94,7 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
           diffuseColor.rgb=mix(diffuseColor.rgb,blaze,red);
           diffuseColor.rgb=mix(diffuseColor.rgb,mint,teal);
         }
-        if(uCarStyle>2.5 && uCarStyle<3.5 && vGlass<.5){
+        if(uWrap<.5 && uCarStyle>2.5 && uCarStyle<3.5 && vGlass<.5){
           float w=max(.002,fwidth(vPanel.x));
           vec3 black=vec3(.009,.013,.018);
           vec3 cream=vec3(.79,.69,.49);
@@ -106,7 +112,7 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
             diffuseColor.rgb=mix(diffuseColor.rgb,cream,1.-smoothstep(.006,.008+w,abs(sk-.087)));
           }
         }
-        if (uCarStyle>.5 && uCarStyle<1.5 && vGlass<.5) {
+        if (uWrap<.5 && uCarStyle>.5 && uCarStyle<1.5 && vGlass<.5) {
           float stripe=abs(vPanel.x+.224);
           float belt=abs(vPanel.z+vPanel.y*.69-.39);
           float fade=max(.002,fwidth(stripe));
@@ -152,7 +158,7 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
         vec3 streak = vec3(.48,.76,1.0)*(1.7*canopy + .83*overhead)
                     + vec3(1.,.64,.32)*rim*2.8;
         streak += lit*mix(vec3(1.,.45,.17),vec3(.41,.83,1.),step(.75,hash))*2.75;
-        outgoingLight += streak*fresnel*(.5+.65*uCarNight)*(1.-.95*uCoatMix);
+        outgoingLight += streak*fresnel*(.5+.65*uCarNight)*(1.-.95*uCoatMix)*(1.-uStudio);
         outgoingLight += diffuseColor.rgb*(1.-vGlass)*(.19+.23*max(0.,-world.y))*uCarNight;
         outgoingLight *= mix(.56,1.,smoothstep(.16,.63,vPanel.y));
         // Rear demister in glass space. Analytic coverage survives pixel-size
@@ -166,7 +172,18 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
         }
         if (vGlass>.5) {
           float smoked=mix(.48,.79,grazing);
+          // Slightly blue laminated glass and the long grazing reflections
+          // of overhead diffusers. Keep the actual occupants visible beneath.
+          float wave=.034*vPanel.x-.073*vPanel.z+.048*sin(phi*3.);
+          float value=world.y+wave;
+          float roofline=smoothstep(.13,.75,value);
+          float strip=stripLight(value,.64,.074)+.28*stripLight(value,.756,.017);
+          float outer=1.-smoothstep(.027,.048,abs(value-.187));
+          vec3 cool=vec3(.61,.79,1.);
+          outgoingLight+=cool*((.015+.061*roofline)+(.17*strip+.063*outer)*uStudio)
+            *(1.-.68*uCarNight);
           diffuseColor.a=uCarStyle>2.5?mix(.38,.726,grazing):uCarStyle>1.5?mix(.23,.62,grazing):smoked;
+          diffuseColor.a=mix(diffuseColor.a,.82,uStudio*.348);
         }
         // Finite sun disk. Subpixel clear-coat highlights at a glancing
         // angle should retain their shape instead of flooding bloom.
@@ -195,6 +212,11 @@ function details(head: Color, tail: Color, style:{value:number}) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPart > .5 ? .24 : roughness;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPart > .5 ? .62 : metalness;')
       .replace('#include <opaque_fragment>', `
+        if (vPart<.5 && max3(diffuseColor.rgb)<.031 && vFit.y<.53 &&
+            abs(abs(vFit.z)-1.335)<.454 && abs(vFit.x)<.965) {
+          // Shield the recessed wheel tubs from direct environment light.
+          outgoingLight*=.126;
+        }
         float trimPeak=max3(outgoingLight);
         if(trimPeak>2.)outgoingLight*=(2.+2.8*(1.-exp(-(trimPeak-2.)/2.8)))/trimPeak;
         if (vPart > 1.5) outgoingLight = diffuseColor.rgb * (vPart < 2.5 ? uHead : uTail);
@@ -251,9 +273,13 @@ export class Coupe {
   private readonly fittings:Mesh
   readonly strip = new CityStrip()
   private readonly pearl={value:new Color(0)}
-  private readonly paint = lacquer(this.strip,this.night,this.travel,this.style,this.pearl)
+  private readonly wrap={value:0}
+  private readonly alloy={value:new Color(0)}
+  private rim:Rim='stock'
+  private readonly paint: MeshPhysicalMaterial
   private readonly head = new Color()
   private readonly tail = new Color()
+  private rubber?:ReturnType<typeof sidewall>
   private readonly wheelFinish = new MeshStandardMaterial({ side: DoubleSide, vertexColors:true, roughness:.46, metalness:.31 })
   private readonly beam = new SpotLight('#e0eeff', 0, 54, Math.PI*.179, .77, 2)
   private readonly wheelBatch = new InstancedMesh(wheelGeometry(), this.wheelFinish, 4)
@@ -263,7 +289,8 @@ export class Coupe {
   private lastSteer = NaN
   private lastSpin = NaN
 
-  constructor() {
+  constructor(studio=false) {
+    this.paint=lacquer(this.strip,this.night,this.travel,this.style,this.pearl,this.wrap,studio)
     const parts = makeBodywork()
     this.body.name = 'Coupe · sprung body'
     this.shell=new Mesh(panels(parts.paint,parts.glass),this.paint)
@@ -297,16 +324,20 @@ export class Coupe {
     this.animateWheels(0,0)
   }
 
-  configure(model:VehicleModel,side:1|-1) {
-    if (model===this.model && side===this.side) return
-    const parts=makeBodywork(model,side)
-    this.shell.geometry.dispose()
-    this.fittings.geometry.dispose()
-    this.shell.geometry=panels(parts.paint,parts.glass)
-    this.fittings.geometry=panels(parts.trim,parts.metal,parts.head,parts.rear)
-    if (model!==this.model) {
+  configure(model:VehicleModel,side:1|-1,trim:Decoration=original) {
+    this.wrap.value=wraps.indexOf(trim.wrap)
+    this.alloy.value.setHex(alloyColor[trim.alloy])
+    if (model!==this.model || side!==this.side) {
+      const parts=makeBodywork(model,side)
+      this.shell.geometry.dispose()
+      this.fittings.geometry.dispose()
+      this.shell.geometry=panels(parts.paint,parts.glass)
+      this.fittings.geometry=panels(parts.trim,parts.metal,parts.head,parts.rear)
+    }
+    if (model!==this.model || trim.rim!==this.rim) {
       this.wheelBatch.geometry.dispose()
-      this.wheelBatch.geometry=wheelGeometry(model)
+      this.wheelBatch.geometry=wheelGeometry(model,trim.rim)
+      this.rim=trim.rim
     }
     this.side=side
     this.model=model
@@ -317,23 +348,23 @@ export class Coupe {
   private decorateWheels() {
     this.wheelFinish.onBeforeCompile=shader=>{
       shader.uniforms.uRotorAngle=this.travel
+      shader.uniforms.uAlloy=this.alloy
+      shader.uniforms.uRubber={value:this.rubber??=sidewall()}
       shader.vertexShader=shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vTire;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTire=position;')
       shader.fragmentShader=shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vTire; uniform float uRotorAngle;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vTire; uniform float uRotorAngle; uniform vec3 uAlloy; uniform sampler2D uRubber;')
         .replace('#include <color_fragment>',`#include <color_fragment>
           float radius=length(vTire.yz);
           float theta=atan(vTire.z,vTire.y);
           float axle=abs(vTire.x);
-          if (radius>.249) {
-            // Molded sidewall ticks and angled grooves follow the actual
-            // wheel phase and filter away once narrower than one pixel.
-            float stripe=theta*9.5493-abs(vTire.x)*5.;
-            float fade=1.-smoothstep(.19,.74,fwidth(stripe));
-            float cut=1.-smoothstep(.05,.13,abs(fract(stripe)-.5));
-            diffuseColor.rgb*=1.-.69*cut*fade*smoothstep(.31,.337,radius);
-          } else if (radius>.093 && radius<.217 && axle<.119) {
+          if (radius<.249 && radius>.05 && axle>.119 && uAlloy.g>0.) {
+            float lum=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+            diffuseColor.rgb=uAlloy*(.5+.72*sqrt(lum));
+          }
+          ${lettering}
+          if (radius>.093 && radius<.217 && axle<.119) {
             float angle=theta-uRotorAngle;
             vec2 vents=vec2(radius*38.,theta*6.366);
             float dotDist=length(fract(vents)-.5);
@@ -402,6 +433,7 @@ export class Coupe {
     }
     this.wheelBatch.dispose()
     this.wheelBatch.geometry.dispose()
+    this.rubber?.dispose()
     this.wheelFinish.dispose()
     this.beam.dispose()
     this.strip.dispose()

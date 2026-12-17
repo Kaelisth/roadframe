@@ -3,6 +3,7 @@ import {
 } from 'three'
 import type { Grade } from '../map/grade'
 import { setIncline } from './attitude'
+import type { Decoration } from './options'
 import { garage, type VehicleModel } from './garage'
 import { roadSurfaceY } from '../map/roadSurface'
 import { Coupe, WHEEL_RADIUS, type Finish } from './coupe'
@@ -97,10 +98,10 @@ export class TestCar {
 
   get reflections() { return this.coupe.strip }
 
-  configure(model:VehicleModel,side:1|-1) {
+  configure(model:VehicleModel,side:1|-1,trim?:Decoration) {
     this.profile=garage[model]
     this.gearbox.configure(model)
-    this.coupe.configure(model,side)
+    this.coupe.configure(model,side,trim)
   }
   setFinish(finish: Finish) { this.coupe.setFinish(finish) }
 

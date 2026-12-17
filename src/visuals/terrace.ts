@@ -1,3 +1,4 @@
+import { shadowFor } from './caster'
 import {
   Color,BufferGeometry,DoubleSide,Float32BufferAttribute,Group,InstancedBufferAttribute,
   InstancedMesh,Mesh,MeshStandardMaterial,Object3D,
@@ -27,6 +28,7 @@ function guests(root:Group,alt:Height,panels:Panels){
   const cars=new InstancedMesh(geometry,material,rows.length)
   cars.name='Rhonegletscher · visitors'
   cars.layers.enable(1);cars.receiveShadow=cars.castShadow=true
+  cars.customDepthMaterial=shadowFor(material)
   const obj=new Object3D()
   for(const [i,[x,z,body]] of rows.entries()){
     const angle=(i%3===0?0:Math.PI)+(Math.sin(i*13.5)*.045)+(z< -10?-.049:.039)

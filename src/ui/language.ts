@@ -4,6 +4,18 @@ export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  '3D workshop':'立体车库','Auto rotate':'自动环绕','Save car photo':'保存车辆照片',
+  'Drag to rotate. Pinch or scroll to zoom.':'拖动旋转，双指或滚轮缩放','Factory trim':'恢复原厂外观',
+  'Apply and drive':'应用并驾驶','Setting the lights…':'正在布置灯光…',
+  'Workshop unavailable':'车库暂时不可用','Photo ready':'照片已生成','Photo unavailable':'照片生成失败',
+  'Wheel design':'轮圈款式',Alloy:'金属表面','Light set':'灯光主题','High beams':'远光灯','Brake lights':'刹车灯',
+  'Preview lights only. Street lighting follows the time of day.':'此处仅预览车灯。上路后，车灯将跟随时段自动调节。',
+  'Steering angle':'转向角','Straighten wheels':'回正车轮',Acceleration:'加速',Brakes:'制动',Grip:'抓地',Agility:'灵活',
+  Body:'车身',Wheels:'轮圈',Lighting:'灯光',Paint:'车漆',Livery:'涂装',
+  Softbox:'柔光',Neon:'霓虹',Sunset:'落日','Split six':'六辐', 'Cross mesh':'交叉辐条',Stock:'原装',Turbofan:'涡扇',
+  Original:'原色','Brushed silver':'拉丝银','Satin bronze':'缎光铜',Obsidian:'曜石黑',Ivory:'象牙白',
+  Factory:'原厂',Solid:'纯色',Club:'双线',Spectrum:'棱彩',Contours:'等高线',
+  Front:'前侧',Rear:'后侧',Above:'俯拍',Wheel:'轮毂',Side:'正侧',
   'Gravel special':'砂石拉力车',
   Transmission:'变速箱',Automatic:'自动挡','Manual · 5 speed':'手动五速','Manual · Q down / E up':'手动五速 · Q 降挡 / E 升挡',
   'Slow down before downshifting':'转速过高，请先减速','Press V for manual transmission':'按 V 切换到手动挡',

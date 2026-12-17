@@ -1,3 +1,4 @@
+import { shadowFor } from './caster'
 import {
   BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, Group,
   InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, type Camera,
@@ -230,6 +231,7 @@ function rosettes(parent:Group,sheet:Habitat,grade:Grade){
     plant(mesh,lod===2?.907:.544,lod===2?174:158)
     mesh.receiveShadow=true
     mesh.castShadow=near
+    if(near)mesh.customDepthMaterial=shadowFor(mat)
     mesh.count=0
     parent.add(mesh)
     return mesh

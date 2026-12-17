@@ -1,3 +1,4 @@
+import { shadowFor } from './caster'
 import {
   BufferGeometry, DoubleSide, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial,
   type Group,
@@ -118,6 +119,7 @@ export class Fabric {
     mesh.name='Street fabrics'
     mesh.layers.enable(1)
     mesh.castShadow=mesh.receiveShadow=true
+    mesh.customDepthMaterial=shadowFor(material)
     root.add(mesh)
     return {
       update(dt:number) { breeze.value=(breeze.value+dt*2.67)%(Math.PI*500) },

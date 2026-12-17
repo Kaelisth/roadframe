@@ -2,6 +2,8 @@ import { BoxGeometry, CylinderGeometry, SphereGeometry } from 'three'
 import { Panels, type Point } from './panels'
 import { interior } from './interior'
 import { aerokit } from './aero'
+import { forged } from './forged'
+import type { Rim } from './options'
 import {rally,gravelWheel} from './rally'
 import { spyder } from './spyder'
 import { heritage,periodRim } from './heritage'
@@ -326,12 +328,28 @@ export function makeBodywork(model:VehicleModel='gt',side:1|-1=1) {
     nose(paint,trim,metal,head)
     if (model==='apex') aerokit(paint,trim,metal,rear,(x,z)=>deck(z,x/halfWidth(z)))
   }
+  if(model==='gt'||model==='apex'||model==='spyder') {
+    // Wheel houses are open only on the outboard side. An inner tub and
+    // vertical returns mask the far floor under steering lock and at axle level.
+    const r=model==='spyder'?.412:.4
+    trim.box(0,.156,0,1.288,.036,3.865,black)
+    for(const axle of AXLES)for(const side of [-1,1]){
+      trim.box(.635*side,.33,axle,.084,.379,1.021,black)
+      const shape=(u:number,x:number):Point=>[x*side,.365+r*Math.sin(u*Math.PI),axle-r*Math.cos(u*Math.PI)]
+      trim.grid(26,1,(u,v)=>{
+        const [x,y,z]=shape(u,.618)
+        return [x,interpolate(.146,y,v),z]
+      },black)
+      trim.grid(26,1,(u,v)=>shape(u,.616+.217*v),black)
+      for(const end of [-1,1])trim.grid(1,1,(u,v)=>[side*(.611+u*.326),.144+.237*v,axle+end*r],black)
+    }
+  }
   interior(trim,metal,model,side)
   return { paint: paint.finish(), glass: glass.finish(), trim: trim.finish(), metal: metal.finish(),
     head: head.finish(), rear: rear.finish() }
 }
 
-export function wheelGeometry(model:VehicleModel='gt') {
+export function wheelGeometry(model:VehicleModel='gt',rim:Rim='stock') {
   const wheel = new Panels()
   const point = (axial: number, r: number, a: number): Point => [axial,r*Math.cos(a),r*Math.sin(a)]
   const profile = [[-.135,.231],[-.137,.28],[-.13,.338],[-.11,WHEEL_RADIUS],[-.056,WHEEL_RADIUS],
@@ -339,12 +357,18 @@ export function wheelGeometry(model:VehicleModel='gt') {
     [.11,WHEEL_RADIUS],[.13,.338],[.137,.28],[.135,.231]]
   for (let i=1;i<profile.length;i++) {
     const [x,r] = profile[i-1], [end,outer] = profile[i]
-    wheel.grid(28,1,(u,v) => point(interpolate(x,end,v),interpolate(r,outer,v),u*TAU),
+    wheel.grid(48,1,(u,v) => point(interpolate(x,end,v),interpolate(r,outer,v),u*TAU),
       i===1 || i===profile.length-1 ? 0x333941 : i%2 ? 0x191d22 : 0x15181b)
   }
   for (const side of [-1,1]) {
     for (const [x,r,tint] of [[.095,.233,0x606971],[.103,.217,0x373e44],[.118,.085,0x262b30],[.14,.046,alloy]]) {
-      wheel.add(new CylinderGeometry(r,r,.024,24).rotateZ(Math.PI/2).translate(side*x,0,0),tint)
+      if(rim!=='stock' && r<.05)continue
+      wheel.add(new CylinderGeometry(r,r,.024,r>.1?36:20).rotateZ(Math.PI/2).translate(side*x,0,0),tint)
+    }
+    for (const r of [.277,.322]) wheel.grid(48,1,(u,v)=>point(side*(r<.3?.139:.134),r+v*.004,u*TAU),0x34383e)
+    if(rim!=='stock'){
+      forged(wheel,side,rim)
+      continue
     }
     if(model==='s72')periodRim(wheel,side)
     if(model==='r4')gravelWheel(wheel,side)
@@ -366,7 +390,6 @@ export function wheelGeometry(model:VehicleModel='gt') {
         }
       }
     }
-    for (const r of [.277,.322]) wheel.grid(40,1,(u,v)=>point(side*(r<.3?.139:.134),r+v*.004,u*TAU),0x34383e)
     for(let i=0;i<5;i++) {
       const p=point(side*.156,.037,TAU*i/5)
       wheel.add(new CylinderGeometry(.007,.009,.011,6).rotateZ(Math.PI/2).translate(...p),0x191a22)

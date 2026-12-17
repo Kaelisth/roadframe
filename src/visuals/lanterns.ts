@@ -1,3 +1,4 @@
+import { shadowFor } from './caster'
 import {
   BoxGeometry, Color, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4,
   MeshStandardMaterial, ShaderChunk, type BufferGeometry, type Camera, type Group,
@@ -105,6 +106,7 @@ export class Lanterns {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage)
       if(k>0)mesh.layers.enable(1)
       mesh.receiveShadow=mesh.castShadow=k>0
+      if(k>0)mesh.customDepthMaterial=shadowFor(this.material)
       this.bands.push(mesh)
       root.add(mesh)
     }

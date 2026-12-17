@@ -37,6 +37,7 @@ export class DrivingScene {
   readonly renderer: WebGLRenderer
   readonly camera = new PerspectiveCamera(56,1,.35,2600)
   readonly composer: EffectComposer
+  readonly output: OutputPass
   private readonly cinematic: CinematicPost
   private cinematicEnabled = true
   private readonly bloom = new StreetBloom(new Vector2(1, 1), atmospheres.night.bloomStrength, 0.38, 1.0)
@@ -117,7 +118,7 @@ export class DrivingScene {
       target.depthBuffer = false
     }
     this.composer.addPass(this.bloom)
-    const output = new OutputPass()
+    const output = this.output = new OutputPass()
     this.composer.addPass(output)
     this.cinematic = new CinematicPost(this.composer, output, this.camera)
     this.cinematic.setActive(true)

@@ -1,3 +1,4 @@
+import { shadowFor } from './caster'
 import {
   CanvasTexture,DoubleSide,Group,Mesh,MeshStandardMaterial,SRGBColorSpace,
   BufferGeometry,Float32BufferAttribute, type Camera,Vector3,
@@ -363,6 +364,7 @@ export function belvedere(parent:Group,grade:Grade) {
   const sheets=new Mesh(folded,m)
   sheets.name='Terne metal · flared skirts'
   sheets.castShadow=sheets.receiveShadow=true
+  sheets.customDepthMaterial=shadowFor(m)
   sheets.layers.enable(1)
   root.add(sheets)
   const lettering=nameboard(root)

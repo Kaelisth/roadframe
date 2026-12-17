@@ -1,3 +1,4 @@
+import {icon} from './icons'
 import { garage, models, type VehicleModel } from '../vehicle/garage'
 
 const shape:Record<VehicleModel,string>={
@@ -8,7 +9,7 @@ const shape:Record<VehicleModel,string>={
   spyder:'M7 28Q4 17 24 17L42 16 50 9 53 9 48 16H62L65 11H71L75 13Q95 10 104 20L106 26 96 30H10Z',
 }
 
-function silhouette(id:VehicleModel) {
+export function silhouette(id:VehicleModel) {
   return `<svg viewBox="0 0 112 38" fill="none" aria-hidden="true">
     <path d="${shape[id]}" fill="currentColor"/>
     ${id==='spyder'?'':'<path fill="#1a293d" d="M43 16Q57 7 72 11L82 16Z"/><path stroke="currentColor" stroke-width="2" d="M65 9L67 17"/>'}
@@ -27,5 +28,8 @@ export function garageOptions() {
         ${silhouette(id)}<span>${garage[id].name}</span>
       </button>`).join('')}
     </div>
+    <button type="button" class="rf-open-garage" data-action="workshop" aria-keyshortcuts="I" aria-haspopup="dialog">
+      ${icon('car',16)}<span>3D workshop</span><kbd>I</kbd>${icon('right',15)}
+    </button>
   </section>`
 }

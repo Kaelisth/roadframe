@@ -112,7 +112,7 @@ function help() {
       <div><dt>Steer left / right</dt><dd><kbd>A</kbd><kbd>D</kbd><span>or</span><kbd>←</kbd><kbd>→</kbd></dd></div>
       <div><dt>High speed</dt><dd><kbd>Shift</kbd><span>+</span><kbd>W</kbd></dd></div>
       <div><dt>Auto / manual</dt><dd><kbd>V</kbd></dd></div>
-      <div><dt>Shift down / up</dt><dd><kbd>Q</kbd><kbd>E</kbd><span>or</span><kbd>LB</kbd><kbd>RB</kbd></dd></div>
+      <div><dt>Shift down / up</dt><dd><kbd>Q</kbd><kbd>E</kbd></dd></div>
       <div><dt>Handbrake / drift</dt><dd><kbd>Space</kbd></dd></div>
       <div><dt>Recenter on road</dt><dd><kbd>R</kbd></dd></div>
       <div><dt>Road boundaries</dt><dd><kbd>B</kbd></dd></div>
@@ -125,6 +125,7 @@ function help() {
       <div><dt>Toggle telemetry</dt><dd><kbd>H</kbd></dd></div>
       <div><dt>Cycle lighting</dt><dd><kbd>T</kbd></dd></div>
       <div class="rf-studio-key"><dt>Photo mode</dt><dd><kbd>K</kbd></dd></div>
+      <div class="rf-studio-key"><dt>3D workshop</dt><dd><kbd>I</kbd></dd></div>
       <div><dt>Hide / show HUD</dt><dd><kbd>P</kbd></dd></div>
       <div><dt>Pause / resume</dt><dd><kbd>Esc</kbd></dd></div>
     </dl>
@@ -134,9 +135,8 @@ function help() {
         <div><dt>Accelerate / reverse</dt><dd><kbd>RT</kbd><kbd>LT</kbd></dd></div>
         <div><dt>Steer left / right</dt><dd>Left stick</dd></div>
         <div><dt>Boost</dt><dd><kbd>A</kbd></dd></div>
-        <div><dt>Auto / manual</dt><dd><kbd>V</kbd></dd></div>
-      <div><dt>Shift down / up</dt><dd><kbd>Q</kbd><kbd>E</kbd><span>or</span><kbd>LB</kbd><kbd>RB</kbd></dd></div>
-      <div><dt>Handbrake / drift</dt><dd><kbd>X</kbd></dd></div>
+        <div><dt>Shift down / up</dt><dd><kbd>LB</kbd><kbd>RB</kbd></dd></div>
+        <div><dt>Handbrake / drift</dt><dd><kbd>X</kbd></dd></div>
         <div><dt>Recenter on road</dt><dd><kbd>B</kbd></dd></div>
         <div class="rf-camera-key"><dt>Cycle camera</dt><dd><kbd>Y</kbd></dd></div>
         <div><dt>Pause / resume</dt><dd><kbd>Start</kbd></dd></div>

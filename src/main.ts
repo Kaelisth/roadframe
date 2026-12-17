@@ -25,6 +25,7 @@ import { RoadConstraint } from './vehicle/roadConstraint'
 import { RoadDebug } from './ui/roadDebug'
 import { CAR_HALF_WIDTH, TestCar, type DriveAction } from './vehicle/testCar'
 import { GamepadInput } from './vehicle/gamepad'
+import {selection,keepSelection,type Decoration} from './vehicle/options'
 import { garage, type VehicleModel } from './vehicle/garage'
 import type { Finish } from './vehicle/coupe'
 import { Traffic } from './vehicle/traffic'
@@ -97,6 +98,11 @@ function start(boot: Startup) {
   const passport=new Passport()
   let finish: Finish = passport.canUse(launch.finish) ? launch.finish : 'ember'
   let model:VehicleModel=launch.model
+  const trim=new Map<VehicleModel,Decoration>()
+  function configureCar(){
+    if(!trim.has(model))trim.set(model,selection(model))
+    car.configure(model,city.driveSide,trim.get(model))
+  }
   const tailLeft = new Vector3(), tailRight = new Vector3()
   let preset: LightingPreset = launch.preset
   let quality: Quality = launch.quality
@@ -138,6 +144,19 @@ function start(boot: Startup) {
   })
   const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
     passport,
+    renderer:view?.renderer,output:view?.output,
+    onBuild(spec){
+      if(!passport.canUse(spec.finish))return
+      const {wrap,alloy,rim}=spec
+      model=spec.model
+      finish=spec.finish
+      trim.set(model,{wrap,alloy,rim})
+      keepSelection(spec)
+      configureCar()
+      car.setFinish(finish)
+      view?.refreshScenery()
+      drawHud()
+    },
     onTeleport: teleport,
     photoPose() {
       return {altitude:car.position.y,aspect:view?.camera.aspect??1,source:constraint.road?.source,
@@ -187,7 +206,7 @@ function start(boot: Startup) {
     },
     onModel(next) {
       model=next
-      car.configure(model,city.driveSide)
+      configureCar()
       view?.refreshScenery()
       drawHud()
     },
@@ -299,7 +318,7 @@ function start(boot: Startup) {
     landmarks?.rebase()
     google?.teleport()
     stream.reset()
-    car.configure(model,city.driveSide)
+    configureCar()
     car.reset(city.heading)
     view?.arrive(city.stop??city.id,city.lat)
     landmarks?.update(car.position.x, car.position.z)
@@ -388,6 +407,11 @@ function start(boot: Startup) {
     const duration = lastTime ? (time - lastTime) / 1000 : 0
     lastTime = time
     const dt = Math.min(duration, 0.1)
+    if (hud.workshop.frame(dt)) {
+      audio.update(0,0,false,false,true)
+      animation=requestAnimationFrame(tick)
+      return
+    }
     view?.adapt(duration,!paused && Math.abs(car.speed) > 1)
     const gamepad = controls.read(hud.allowGamepad && !document.hidden && document.hasFocus(), hud.gamepad)
     const manual=car.manualInput || !!(gamepad&&(gamepad.pedal || gamepad.steering || gamepad.boost || gamepad.handbrake))
@@ -513,6 +537,7 @@ function start(boot: Startup) {
   function onGraphicsLost(event: Event) {
     event.preventDefault()
     if (disposed || interrupted) return
+    hud.workshop.close()
     interrupted = true
     cancelAnimationFrame(animation)
     car.clearInput()
@@ -539,7 +564,7 @@ function start(boot: Startup) {
   }
   document.addEventListener('focusin', onFocus)
   document.addEventListener('visibilitychange', onVisibility)
-  car.configure(model,city.driveSide)
+  configureCar()
   car.setFinish(finish)
   car.reset(city.heading)
   traffic.setDriveSide(city.driveSide)
@@ -562,6 +587,9 @@ function start(boot: Startup) {
     canvas.removeEventListener('webglcontextrestored', onGraphicsRestored)
     boot.dispose()
     cancelAnimationFrame(animation)
+    // A dialog can own a live studio, lights and render targets. Release it
+    // before the shared renderer or any of the driving subsystems it calls.
+    hud.dispose()
     liveWeather.cancel()
     radio.dispose()
     void audio.dispose()
@@ -585,7 +613,6 @@ function start(boot: Startup) {
     stream.dispose()
     car.dispose()
     view?.dispose(releaseContext)
-    hud.dispose()
   }
 }
 

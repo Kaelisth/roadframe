@@ -5,6 +5,7 @@ import type { Quality } from '../visuals/quality'
 import { bindDriveSettings, type DriveSettingsState, type DriveSettingsActions } from './driveSettings'
 import { Album } from '../game/album'
 import { bindStudio, type StudioActions } from './studio'
+import {bindWorkshop,type ShopActions} from './workshop'
 import { bindDrivingDialog } from './drivingDialog'
 import { hasDistrict } from '../map/archive'
 import type { CityRuns } from '../game/runs'
@@ -45,7 +46,7 @@ export interface HudState extends DriveSettingsState {
   cells?: readonly boolean[]
 }
 
-interface HudActions extends DriveSettingsActions,StudioActions {
+interface HudActions extends DriveSettingsActions,StudioActions,ShopActions {
   onLighting(preset: LightingPreset): void
   onQuality(quality: Quality): void
   onWetness(): void
@@ -185,6 +186,16 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   }
   onClick('journal',showBook)
   const studio=bindStudio(root,actions,signal,t,()=>lastState,album)
+  const workshop=bindWorkshop(root,actions,signal,t,notify)
+  function openWorkshop(){
+    if(!lastState||mapOnly||studio.open||journal.open||atlas.open||trips.open||dialog.open)return
+    settings.close()
+    photoMode(false)
+    toggleTelemetry(false)
+    releaseAll()
+    workshop.start(lastState,paused)
+  }
+  onClick('workshop',openWorkshop)
   function openStudio() {
     if(mapOnly || journal.open || studio.open || trips.open || atlas.open || dialog.open) return
     settings.close()
@@ -220,15 +231,16 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     b.addEventListener('click',e=>{if(!e.detail)select()},{signal})
   }
   window.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || dialog.open || studio.open) return
+    if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || dialog.open || workshop.open || studio.open) return
     if (journal.open && event.code!=='KeyL') return
     if (trips.open && event.code!=='KeyJ') return
     if (atlas.open && event.code !== 'KeyG') return
     if (event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return
-    if (!['KeyV','KeyQ','KeyE','KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','KeyJ','KeyK','KeyL','Escape','Slash'].includes(event.code)) return
+    if (!['KeyI','KeyV','KeyQ','KeyE','KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','KeyJ','KeyK','KeyL','Escape','Slash'].includes(event.code)) return
     event.preventDefault()
     switch (event.code) {
+      case 'KeyI': openWorkshop();break
       case 'KeyV': notify(actions.onTransmission()?'Manual · Q down / E up':'Automatic');break
       case 'KeyQ': paddle(-1);break
       case 'KeyE': paddle(1);break
@@ -316,8 +328,9 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   let noRoad = false
   const hud = {
     clearMap: atlas.clear,
+    workshop,
     get allowGamepad() {
-      return !journal.open && !studio.open && !dialog.open && !atlas.open && !trips.open && !root.classList.contains('rf-configuring')
+      return !workshop.open && !journal.open && !studio.open && !dialog.open && !atlas.open && !trips.open && !root.classList.contains('rf-configuring')
     },
     gamepad(command: PadCommand) {
       if (command==='shiftDown'||command==='shiftUp')paddle(command==='shiftUp'?1:-1)
@@ -334,7 +347,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
       root.classList.toggle('rf-sequential',state.manual)
       lastState = state
       if(studio.open) studio.update()
-      journal.update(studio.open || trips.open || journal.open || atlas.open,notify)
+      journal.update(workshop.open || studio.open || trips.open || journal.open || atlas.open,notify)
       atlas.style(state)
       trips.street(state.road?.name,state.road?.nameEn)
       if (translated) {
