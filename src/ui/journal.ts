@@ -1,3 +1,4 @@
+import {score as racePoints,cobaltCost,maximum,trophyLevels} from '../game/cup'
 import { albumMarkup, bindAlbum } from './album'
 import type { Album } from '../game/album'
 import { flareCost } from '../game/portfolio'
@@ -30,6 +31,7 @@ export const journalMarkup=`<dialog class="rf-journal" aria-labelledby="rf-log-t
   </header>
   <nav class="rf-pages" aria-label="Travel book">
     <button type="button" data-page="stamps" aria-pressed="true">${icon('book')}Departures</button>
+    <button type="button" data-page="standings" aria-pressed="false">${icon('cup')}Road Cup</button>
     <button type="button" data-page="shots" aria-pressed="false">${icon('star')}Shot list</button>
     <button type="button" data-page="album" aria-pressed="false">${icon('album')}Album</button>
   </nav>
@@ -69,6 +71,24 @@ export const journalMarkup=`<dialog class="rf-journal" aria-labelledby="rf-log-t
         <b>${rewards[key]}</b>${icon('check',16)}
       </span>`).join('')}
     </div>
+    </section>
+    <section class="rf-standings" hidden>
+      <div class="rf-log-totals">
+        <div>${icon('cup',18)}<b data-season></b><small>pts</small></div>
+        <div class="rf-log-rewards">
+          <span data-reward="cobalt"><i></i><span>Cobalt</span><b>${cobaltCost}</b>${icon('check',16)}</span>
+        </div>
+      </div>
+      <div class="rf-trophy-case">${trophyLevels.map((level,i)=>
+        `<span data-level="${level}">${icon('cup',17)}<b>${['I','II','III','IV'][i]}</b>${level}</span>`).join('')}</div>
+      <div class="rf-fixtures">
+        ${places.map((site,i)=>`<button type="button" data-event="${site.id}">
+          <img alt="" width="98" height="54" decoding="async">
+          <b>${String(i+1).padStart(2,'0')}</b>
+          <div><strong>${site.district}</strong><small></small></div>
+          <span></span>${icon('forward',14)}
+        </button>`).join('')}
+      </div>
     </section>
     <section class="rf-assignments" hidden>
       <div class="rf-log-totals">
@@ -111,7 +131,7 @@ interface Actions extends Pick<DriveSettingsActions,'onModel'|'onFinish'|'onWeat
 /** Actual frames from the game. Images are requested only on first open.
  * Revisit also restores the saved light, car, paint, weather and road. */
 export function bindJournal(root:HTMLElement,actions:Actions,signal:AbortSignal,t:(s:string)=>string,
-    album:Album,requestPhoto:(id:string)=>void) {
+    album:Album,requestPhoto:(id:string)=>void,requestCup:()=>void) {
   const book=actions.passport
   const dialog=root.querySelector<HTMLDialogElement>('.rf-journal')!
   const find=<E extends HTMLElement=HTMLElement>(s:string)=>dialog.querySelector<E>(s)!
@@ -134,6 +154,23 @@ export function bindJournal(root:HTMLElement,actions:Actions,signal:AbortSignal,
   function show(page:string) {
     for(const tab of tabs)tab.setAttribute('aria-pressed',String(tab.dataset.page===page))
     find('.rf-stamps').hidden=page!=='stamps'
+    find('.rf-standings').hidden=page!=='standings'
+    if(page==='standings'){
+      find('[data-season]').textContent=book.cup.total+' / '+maximum
+      find('[data-reward=cobalt]').classList.toggle('earned',book.canUse('cobalt'))
+      for(const level of trophyLevels){
+        find(`[data-level="${level}"]`).classList.toggle('earned',book.cup.total>=level)
+      }
+      for(const site of places){
+        const item=find(`[data-event="${site.id}"]`)
+        const best=book.cup.best(site.id)
+        const img=item.querySelector('img')!
+        if(!img.hasAttribute('src'))img.src=photos[`../data/postcards/${site.id}.jpg`]
+        item.querySelector('small')!.textContent=best?t(best.division==='club'?'Club class':'Pro')+' · P'+best.place:t(site.city)
+        item.querySelector('span')!.textContent=best?racePoints(best)+' '+t('pts'):'–'
+        item.classList.toggle('won',best?.place===1)
+      }
+    }
     find('.rf-assignments').hidden=page!=='shots'
     find('.rf-album').hidden=page!=='album'
     find('footer label').hidden=page==='album'
@@ -154,6 +191,7 @@ export function bindJournal(root:HTMLElement,actions:Actions,signal:AbortSignal,
       }
     }
     find('[data-log-hint]').textContent=t(page==='shots'?'Pick a scene. Open Photo mode to line up your shot.':
+      page==='standings'?'Choose a region. Open City drives (J) to race.':
       page==='album'?'Download your favorites before clearing site data.':
       grid?'Choose a place to drive on offline streets.':'Choose a picture to depart.')
   }
@@ -168,6 +206,13 @@ export function bindJournal(root:HTMLElement,actions:Actions,signal:AbortSignal,
     },{signal})
   }
   for(const place of places) {
+    find(`[data-event="${place.id}"]`).addEventListener('click',()=>{
+      dialog.close()
+      if(grid)actions.onSource('atlas')
+      if(match.checked)actions.onLighting(postcards[place.id])
+      actions.onTeleport(place)
+      requestCup()
+    },{signal})
     const button=find<HTMLButtonElement>(`[data-place="${place.id}"]`)
     button.addEventListener('click',()=>{
       dialog.close()

@@ -6,7 +6,7 @@ import type { RoadHit } from '../map/roadIndex'
 export type Activity = 'sprint' | 'delivery' | 'explore'
 export interface Start extends Anchor { key:string; heading:number; source:Source }
 export interface Leg { route:Route; name:string; nameEn?:string; kind?: Place['kind'] }
-export interface Trip { mode:Activity; regularity?:boolean; legs:Leg[]; length:number; note?:string }
+export interface Trip { mode:Activity; regularity?:boolean; cup?:import('./cup').Division; legs:Leg[]; length:number; note?:string }
 export interface Board { sprint?:Trip; delivery?:Trip; sights:Trip[]; pin?:Trip }
 export interface Plan {
   origin:Start

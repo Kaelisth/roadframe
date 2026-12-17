@@ -17,6 +17,7 @@ export interface Guide {
   street:RoutePoint
   distance:number
   lost:boolean
+  pack?:readonly import('./race').RacePose[]
   rival?:import('./shadowRun').ShadowPose & {gold:boolean}
 }
 export type Grade = 'Gold' | 'Silver' | 'Bronze' | 'Finish'
@@ -219,7 +220,7 @@ export class Records {
   }
   best(id:string) { return this.items.get(id) }
   save(session:Session,id:string) {
-    if (!session.result || session.trip.mode==='explore') return
+    if (!session.result || session.trip.cup || session.trip.mode==='explore') return
     const prior=this.best(id), value=session.result.value
     const better=prior===undefined || (session.schedule||session.trip.mode==='delivery'?value>prior:value<prior)
     session.result.improved=better

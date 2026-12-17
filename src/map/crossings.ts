@@ -36,10 +36,13 @@ export class Crossings {
     return !!p && onPlaza((x-p.x)/p.scale,(z-p.z)/p.scale)
   }
 
-  advance(dt:number, cells:Iterable<Cell>) {
+  advance(dt:number, cells:Iterable<Cell>,closed=false) {
     this.seconds = (this.seconds+Math.min(.1,Math.max(0,dt)))%CYCLE
+    // A race closes the crossing. Keep the two pavement queues animated
+    // and resume the normal 72 s cycle from the held phase on exit.
+    if(closed)this.clock=(this.clock+Math.min(.1,Math.max(0,dt)))%32
     if(this.square) {
-      this.clock=(this.clock+Math.min(.1,Math.max(0,dt)))%(rhythm.period*2)
+      if(!closed)this.clock=(this.clock+Math.min(.1,Math.max(0,dt)))%(rhythm.period*2)
       this.square.time=this.clock
     }
     if (!this.dirty) return

@@ -1,3 +1,5 @@
+import { Championship } from './cup'
+import { Race,gridHeading } from './race'
 import { aligned, Cruise } from './cruise'
 import { extendStage,stageAt } from './roadTrips'
 import { Drifting } from './drift'
@@ -44,6 +46,13 @@ class PlannerJob {
 export class CityRuns {
   readonly drift=new Drifting()
   get position(){return this.driver}
+  get readyToPlan(){
+    if(!this.driver||this.driver.recovering)return false
+    if(!this.index.readyAt(this.driver.x,this.driver.z))return false
+    let n=0
+    for(const tile of this.stream.activeTiles())if(sameNetwork(tile.source,this.driver.source))n++
+    return n>=9
+  }
   startDrift(){
     if(!this.driver || this.driver.recovering)return false
     this.cancel()
@@ -52,7 +61,7 @@ export class CityRuns {
   }
   private cruise?:Cruise
   canCruise(trip:Trip) {
-    return !trip.regularity && trip.mode!=='delivery' && !!this.driver && !this.driver.recovering && aligned(trip.legs[0].route,this.driver)
+    return !trip.cup && !trip.regularity && trip.mode!=='delivery' && !!this.driver && !this.driver.recovering && aligned(trip.legs[0].route,this.driver)
   }
   get touring(){return !!this.cruise}
   cruiseInput(dt:number,manual:boolean) {
@@ -78,10 +87,13 @@ export class CityRuns {
   private gate=-1
   private waiting=0
   private generation=0
+  race?:Race
+  get locked() { return !!this.race?.locked && !this.active?.stopped }
   active?:Session
   get guiding() { return this.active && !this.active.stopped ? this.active.guide : undefined }
   constructor(private frame:LocalFrame,private index:RoadIndex,private stream:Pick<TileStream,'activeTiles'>,
-    private restore?:(position:Driver)=>boolean) {}
+    private restore?:(position:Driver)=>boolean,
+    readonly cup=new Championship(),readonly region=()=>'' ) {}
 
   private collect(driver:Driver,r:number,places=false):Plan {
     const poi:Place[]=[]
@@ -116,6 +128,7 @@ export class CityRuns {
   preview(trip:Trip) {
     if (!this.driver) return
     const session=new Session(trip,this.driver.source,this.driver.heading)
+    if(trip.cup)return {target:session.target,best:undefined,ghost:false,schedule:undefined}
     const id=this.id(session)
     const best=this.records.best(id)
     return {target:session.target,schedule:session.schedule,best,ghost:this.tapes.matches(id,best)}
@@ -135,7 +148,7 @@ export class CityRuns {
   retry() {
     if(!this.retriable || !this.active || !this.startLine || !this.driver)return false
     const start={...this.startLine,speed:0,steering:0,braking:false,model:this.driver.model}
-    if(!this.restore!(start))return false
+    if(!this.active.trip.cup&&!this.restore!(start))return false
     this.driver=start
     return this.start(this.active.trip)
   }
@@ -145,17 +158,44 @@ export class CityRuns {
   }
   split(i:number) {
     const t=this.active?.splits[i],target=this.active?.schedule?.splits[i]??this.rival?.splits[i]
+    if(t!==undefined && this.race)return this.race.split(i,t)
     if(t===undefined || target===undefined)return
     return t-target
   }
   start(trip:Trip,tour=false) {
-    const driver=this.driver
+    let driver=this.driver
     if (!driver || driver.recovering || gap(driver,trip.legs[0].route.path[0])>17) return false
     if(tour&&!this.canCruise(trip))return false
+    const path=trip.legs[0].route
+    if(trip.cup){
+      if(trip.mode!=='sprint'||trip.regularity||path.length<45)return false
+      const start={...driver,heading:gridHeading(path),speed:0,steering:0,vx:0,vz:0,
+        braking:false,handbrake:false,sliding:false}
+      if(this.restore){
+        // Stagger P4 to the opposite side of the lane from P3. Use a
+        // centre spot on a narrow street or immediately before a junction.
+        const p=path.path[0]
+        const off=(driver.driveSide??-1)*Math.min(1.51,Math.max(0,p.width*.5-1.39))
+        start.x=p.x+off*Math.cos(start.heading)
+        start.z=p.z+off*Math.sin(start.heading)
+        start.key=p.key
+        if(!this.restore(start)){
+          start.x=p.x
+          start.z=p.z
+          if(!this.restore(start))return false
+        }
+      }
+      driver=this.driver=start
+    }
     this.cancel()
     this.active=new Session(trip,driver.source,driver.heading,tour)
     this.course=this.id(this.active)
     if(tour)this.cruise=new Cruise(trip.legs[0].route,driver.driveSide??-1)
+    else if(trip.cup){
+      this.startLine={...driver}
+      this.race=new Race(path,this.active.checks,trip.cup,driver.driveSide??-1)
+      this.active.guide.pack=this.race.cars
+    }
     else if(this.active.schedule)this.startLine={...driver}
     else if(trip.mode==='sprint') {
       this.startLine={...driver}
@@ -190,7 +230,23 @@ export class CityRuns {
     const session=this.active
     if(!session)this.drift.update(dt,driver)
     if (!session || session.stopped || !driver || dt<=0) return
+    const race=this.race
+    if(race) {
+      if(!sameNetwork(driver.source,session.source)){session.ended='newSource';return}
+      if(race.tickLights(dt))return
+      session.started=true
+      session.elapsed=race.clock
+    }
     session.step(Math.min(.05,dt),driver)
+    if(race){
+      race.step(dt,driver,session)
+      session.elapsed=race.clock
+      session.guide.pack=race.cars
+      if(session.result){
+        race.award=this.cup.record(this.region(),session.source,{division:race.division,place:race.place})
+        return
+      }
+    }
     if(this.rival && session.started) {
       const racing=this.at(session.elapsed)
       session.guide.rival=racing?{...racing,gold:this.rival.type==='gold'}:undefined
@@ -217,6 +273,7 @@ export class CityRuns {
   shift(dx:number,dz:number) {
     this.abort()
     this.active?.shift(dx,dz)
+    this.race?.shift()
     this.drift.shift(dx,dz)
     if (this.startLine) {this.startLine.x+=dx;this.startLine.z+=dz}
     if (this.driver) { this.driver.x+=dx; this.driver.z+=dz }
@@ -232,6 +289,7 @@ export class CityRuns {
     this.drift.reset()
     this.abort()
     this.active=undefined
+    this.race=undefined
     this.cruise=undefined
     this.rival=undefined
     this.startLine=undefined

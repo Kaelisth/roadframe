@@ -49,7 +49,8 @@ test('each real place has three stamps and an offline postcard. Custom, mock and
 
 test('unlock notices fire only once, survive refresh and do not change the original five paints',()=>{
   const store=memory(),p=new Passport(store)
-  for(const key of Object.keys(finishes)) assert.equal(p.canUse(key),!(key in rewards) && key!=='flare')
+  assert.deepEqual(Object.keys(finishes).filter(key=>p.canUse(key)),['ember','alpine','riviera','garnet','graphite'])
+  for(const key of [...Object.keys(rewards),'flare','cobalt'])assert.ok(!p.canUse(key))
   let i=0
   for(const {id} of DEPARTURES) for(const kind of ['photo','trip']) {
     p.mark(id,kind,'live')

@@ -67,6 +67,7 @@
 .rf-colours button:disabled i { filter:saturate(.48) brightness(.54) }
 .rf-colours small { display:none }
 .rf-colours button:disabled small { display:block; position:absolute; color:#fff; text-shadow:0 1px 3px #000; font-size:10px; font-weight:bold }
+.rf-colours button[data-finish=cobalt] i { background:linear-gradient(147deg,#ffabe9,#395bf3 46%,#101c72) }
 .rf-colours button[data-finish=flare] i { background:linear-gradient(152deg,#ffcd80,#e34331 42%,#ad0a46 77%,#4a083f) }
 .rf-colours button[data-finish=iris] i { background:linear-gradient(152deg,#78e4f7,#7957e3 62%,#362088) }
 .rf-colours button[data-finish=jade] i { background:linear-gradient(152deg,#92efbc,#047b58 62%,#034438) }

@@ -315,7 +315,7 @@ function nose(paint: Panels, trim: Panels, metal: Panels, lamps: Panels) {
   }
 }
 
-export function makeBodywork(model:VehicleModel='gt',side:1|-1=1) {
+export function makeBodywork(model:VehicleModel='gt',side:1|-1=1,cabin=true) {
   const paint = new Panels(), glass = new Panels(), trim = new Panels(), metal = new Panels()
   const head = new Panels(), rear = new Panels()
   if (model==='spyder') spyder(paint,glass,trim,metal,head,rear)
@@ -344,7 +344,7 @@ export function makeBodywork(model:VehicleModel='gt',side:1|-1=1) {
       for(const end of [-1,1])trim.grid(1,1,(u,v)=>[side*(.611+u*.326),.144+.237*v,axle+end*r],black)
     }
   }
-  interior(trim,metal,model,side)
+  if(cabin)interior(trim,metal,model,side)
   return { paint: paint.finish(), glass: glass.finish(), trim: trim.finish(), metal: metal.finish(),
     head: head.finish(), rear: rear.finish() }
 }

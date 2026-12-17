@@ -1,3 +1,6 @@
+import { paddock } from './paddock'
+import type { Race } from '../game/race'
+import type { Driver } from '../game/session'
 import {engineNote,type TachReading} from '../vehicle/gearbox'
 export {engineNote} from '../vehicle/gearbox'
 
@@ -74,6 +77,7 @@ function makeGraph(ctx: AudioContext) {
 /** One graph per engine, created only by the player's audio gesture. */
 export class EngineAudio {
   private context?: AudioContext
+  private competition?:ReturnType<typeof paddock>
   private graph?: ReturnType<typeof makeGraph>
   private active = false
   private disposed = false
@@ -83,6 +87,17 @@ export class EngineAudio {
   private paused = false
   private suspendTimer?: ReturnType<typeof setTimeout>
   private closing?: Promise<void>
+
+  race(event?:Race,driver?:Driver) {
+    if(!this.active || !event || !driver || event.finished){
+      this.competition?.dispose()
+      this.competition=undefined
+      return
+    }
+    if(!this.context || !this.graph || this.context.state!=='running' || this.paused)return
+    this.competition??=paddock(this.context,this.graph.master)
+    this.competition.update(event,driver)
+  }
 
   get enabled() { return this.active }
 
@@ -157,6 +172,8 @@ export class EngineAudio {
     this.rev++
     clearTimeout(this.suspendTimer)
     document.removeEventListener('visibilitychange', this.volume)
+    this.competition?.dispose()
+    this.competition=undefined
     this.graph?.stop()
     this.graph = undefined
     const ctx = this.context

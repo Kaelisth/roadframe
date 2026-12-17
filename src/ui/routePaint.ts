@@ -1,3 +1,4 @@
+import { opponents } from '../game/race'
 import type { Route } from '../game/roadGraph'
 import type { Guide } from '../game/session'
 
@@ -25,6 +26,18 @@ export function drawRoute(g:CanvasRenderingContext2D, path:Route, scale:number, 
 }
 export function drawGuidance(g:CanvasRenderingContext2D,guide:Guide,scale:number,small=false) {
   drawRoute(g,guide.route,scale,'#4ff2cb',guide.cursor,small?.87:1.1)
+  if(guide.pack)for(const c of guide.pack){
+    if(c.finish!==undefined)continue
+    g.save()
+    g.translate(c.x,c.z);g.rotate(c.heading)
+    g.scale((small?.76:1)/scale,(small?.76:1)/scale)
+    g.lineJoin='round'
+    g.beginPath()
+    g.moveTo(0,-6.7);g.lineTo(4.1,4.5);g.lineTo(-4.1,4.5);g.closePath()
+    g.lineWidth=1.9;g.strokeStyle='#091528';g.stroke()
+    g.fillStyle=opponents[c.id].tint;g.fill()
+    g.restore()
+  }
   if(guide.rival) {
     const p=guide.rival
     g.save()

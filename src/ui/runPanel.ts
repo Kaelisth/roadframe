@@ -1,3 +1,4 @@
+import type { Division } from '../game/cup'
 import { allowance } from '../game/regularity'
 import { bindProfile,climbLabel,profileMarkup } from './profile'
 import { roadReading } from '../game/roadbook'
@@ -13,10 +14,11 @@ import type { AtlasPaint } from './atlasPaint'
 import { drawRoute } from './routePaint'
 import { icon } from './icons'
 import './runPanel.css'
+import { cupDetails,groupName } from './cupPanel'
 
-type Mode=Activity|'drift'|'rally'
-const names={sprint:'Time trial',rally:'Rally',delivery:'Delivery',explore:'Explore',drift:'Drift'}
-const symbols={sprint:'flag',rally:'watch',delivery:'package',explore:'compass',drift:'steer'} as const
+type Mode=Activity|'cup'|'drift'|'rally'
+const names={sprint:'Time trial',cup:'Cup',rally:'Rally',delivery:'Delivery',explore:'Explore',drift:'Drift'}
+const symbols={sprint:'flag',cup:'cup',rally:'watch',delivery:'package',explore:'compass',drift:'steer'} as const
 const actionIcon={left:'turnLeft',right:'turnRight',straight:'straight',return:'uturn',arrive:'flag',stop:'brake'} as const
 const instruction={left:'Turn left',right:'Turn right',straight:'Continue',return:'Turn around',arrive:'Checkpoint',stop:'Stop here'}
 const racers={best:'Personal best',gold:'Gold pace',off:'Off'}
@@ -33,6 +35,7 @@ export const runsMarkup=`
     <kbd>J</kbd><span class="rf-run-time" hidden></span>
     <span class="rf-run-fill" hidden></span>
   </button>
+  <div class="rf-start-lights" role="status" hidden><i></i><i></i><i></i><b></b></div>
   <dialog class="rf-runs" aria-labelledby="rf-runs-title">
     <header class="rf-panel-title">${icon('flag',19)}<h2 id="rf-runs-title">City drives</h2>
       <button aria-label="Close" data-action="close-drives">${icon('close',17)}</button>
@@ -78,6 +81,8 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
   const button=(a:string)=>select<HTMLButtonElement>(`[data-action="${a}"]`)
   const open=button('drives'), title=select('.rf-run-copy b'), subtitle=select('.rf-run-copy span')
   const turn=select('.rf-run-turn'), key=select('.rf-run-key kbd'), timer=select('.rf-run-time')
+  let division:Division='club'
+  const lights=select('.rf-start-lights'), countdown=select('.rf-start-lights b')
   const bar=select('.rf-run-fill')
   const modal=select<HTMLDialogElement>('.rf-runs')
   const chart=select<HTMLCanvasElement>('.rf-course canvas')
@@ -85,6 +90,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
   const tabs=Array.from(modal.querySelectorAll<HTMLButtonElement>('[data-trip]'))
   const retry=button('retry-trip'), other=button('other-trip'), go=button('start-trip'), total=select('.rf-run-total')
   let rows:Trip[]=[], board:Board|undefined, stage:Mode='sprint'
+  let waitingForRoads=0
   let request=0,index=0,offset=0,loading=false,street=''
   let glyph='flag', lastDraw=-Infinity
   let selected:Trip|undefined
@@ -92,6 +98,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
   const score=(trip:Trip,n:number)=>trip.regularity||trip.mode==='delivery'?Math.round(n)+' / 1000':clockFace(n)
   const show=bindDrivingDialog(modal,signal,togglePause,()=>{
     request++
+    waitingForRoads=0
     section.reset();chart.width=chart.height=0;board=undefined;selected=undefined;rows=[]
   })
   const section=bindProfile(root,signal,paintCourse,t)
@@ -198,7 +205,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     const cruise=button('cruise')
     cruise.hidden=true
     retry.hidden=!runs.retriable
-    if (live) stage=live.trip.regularity?'rally':live.trip.mode
+    if (live) stage=live.trip.cup?'cup':live.trip.regularity?'rally':live.trip.mode
     if (runs.drift.round)stage='drift'
     const lock=!!live || !!runs.drift.round
     modal.classList.toggle('rf-run-result',lock)
@@ -209,12 +216,12 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     if (stage==='drift'){section.reset();renderDrift();return}
     list.replaceChildren()
     rows=board && stage==='explore' ? [...(board.pin?[board.pin]:[]),...board.sights] : []
-    const offered=stage==='explore'?rows[index]:board?.[stage==='rally'?'sprint':stage]
-    selected=live?.trip??(stage==='rally' && offered?{...offered,regularity:true}:offered)
+    const offered=stage==='explore'?rows[index]:board?.[stage==='rally'||stage==='cup'?'sprint':stage]
+    selected=live?.trip??(stage==='cup'&&offered?{...offered,cup:division}:stage==='rally' && offered?{...offered,regularity:true}:offered)
     section.reset(selected,paint.grade,live?.guide?.cursor)
     go.disabled=!selected && !live
     const more=stage==='explore'
-    content(go.querySelector('span')!,t(live?(active?'Resume':'More drives'):'Start drive'))
+    content(go.querySelector('span')!,t(live?(active?'Resume':'More drives'):stage==='cup'?'Join grid':'Start drive'))
     content(other.querySelector('span')!,t(live?(active?'End drive':'Free drive'):more?'Refresh':'Change route'))
     other.disabled=loading && !live
     chart.hidden=!selected
@@ -226,13 +233,22 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     }
     const trip=selected
     cruise.hidden=!!live||!runs.canCruise(trip)
-    total.textContent=distanceLabel(trip.length)+'  ·  '+t(trip.regularity?names.rally:names[trip.mode])
+    total.textContent=distanceLabel(trip.length)+'  ·  '+t(trip.cup?'Road Cup':trip.regularity?names.rally:names[trip.mode])
     const preview=runs.preview(trip)
     const best=preview?.best
     const summary=trip.regularity?t('Target time')+'  '+clockFace(preview?.target||0):trip.mode==='sprint'?
       t('Gold')+'  '+clockFace(preview?.target || 0)+'   ·   '+gates(trip.legs[0].route).length+' '+t('gates') :
       trip.mode==='delivery'?t('Keep cargo intact'):label(trip.legs[0])
     info.textContent=summary+(best?'    /    '+t('Best')+'  '+score(trip,best):'')
+    if (trip.cup&&!live?.ended){
+      const race=runs.race
+      content(hint,race?.finished?clockFace(race.clock)+'   ·   P'+race.place+' / 4   ·   '+t(live!.result!.grade):
+        t('Non-contact race. Follow the gates and use the slipstream to accelerate.'))
+      info.textContent=groupName(trip.cup,t)+'   ·   '+gates(trip.legs[0].route).length+' '+t('gates')
+      cupDetails(list,runs,trip.cup,t,clockFace,d=>{division=d;render()})
+      paintCourse()
+      return
+    }
     if (live?.touring){
       content(hint,t(live.result?'Cruise complete':'Steer, brake or accelerate to take over. No scores on a cruise.'))
       const a=trip.legs[0]
@@ -296,14 +312,26 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     }
     paintCourse()
   }
-  async function load() {
-    const token=++request
+  function load() {
+    request++
     board=undefined;index=0;loading=true
     render()
+    // A travel-book jump can replace the entire network while the panel
+    // is opening. Pausing the car still allows tile attachment and the
+    // arrival snap. Wait for that real state, not the old departure.
+    if(!runs.readyToPlan){
+      waitingForRoads=performance.now()+(runs.position?1100:7500)
+      return
+    }
+    void planTrips()
+  }
+  async function planTrips(){
+    waitingForRoads=0
+    const token=request
     const data=await runs.offers(pin(),offset)
     if (request!==token || !modal.open) return
     loading=false;board=data
-    if (data && !data.sprint && (stage==='sprint'||stage==='rally')) stage=data.delivery?'delivery':'explore'
+    if (data && !data.sprint && (stage==='sprint'||stage==='rally'||stage==='cup')) stage=data.delivery?'delivery':'explore'
     render()
   }
   for (const tab of tabs) tab.addEventListener('click',()=>{
@@ -388,6 +416,19 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     const road=!controls&&g.street.name&&['left','right'].includes(g.direction)?' · '+label(g.street):''
     const diff=runs.split(s.stage-1)
     const split=diff!==undefined && s.elapsed-s.splits[s.stage-1]<4.7
+    if(runs.race){
+      const c=runs.race
+      if(c.locked)content(title,t('Road Cup')+' · '+groupName(c.division,t))
+      const gap=(c.gap<0?'−':'+')+distanceLabel(Math.abs(c.gap))
+      content(subtitle,c.locked?t('Grid')+' · '+progress:c.drafting?t('Slipstream')+'  '+gap:
+        split?t('Split')+' '+delta(diff!):gap+'  ·  '+progress+road)
+      subtitle.dataset.delta=c.drafting||c.place===1?'early':''
+      content(timer,'P'+c.place+' / 4')
+      const cursor=s.redirect?s.progress:g.cursor/s.leg.route.length
+      bar.style.transform=`scaleX(${Math.min(1,cursor).toFixed(3)})`
+      iconFor(s.started?show?note?.side:g.direction:undefined)
+      return
+    }
     if(s.schedule){
       const target=s.schedule.splits[s.stage]
       const lead=s.schedule.read(s.redirect?s.goal.s-(s.redirect.length-g.cursor):g.cursor,s.elapsed)
@@ -414,6 +455,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
   }
   return {
     get open() {return modal.open},
+    selectCup(){stage='cup'},
     toggle(paused:boolean) {
       if (modal.open) { modal.close();return }
       show(paused)
@@ -426,7 +468,15 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     update(time:number) {
       if (time-lastDraw<65) return
       lastDraw=time
+      if(waitingForRoads && modal.open && (runs.readyToPlan||performance.now()>=waitingForRoads)) void planTrips()
       const s=runs.active
+      const race=runs.race
+      open.classList.toggle('is-cup',!!race&&!s?.ended)
+      lights.hidden=!race||!!s?.stopped||race.clock>.88
+      if(race&&!lights.hidden){
+        attr(lights,'data-step',String(race.countdown))
+        content(countdown,race.countdown?String(race.countdown):t('Go!'))
+      }
       const sliding=!s && !!(runs.drift.round || runs.drift.lit)
       open.classList.toggle('is-guiding',!!s || sliding)
       open.classList.toggle('is-cruising',!!s?.touring)
@@ -436,6 +486,12 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       if(sliding)showDrift()
       else if (!s) {
         content(title,t('City drives'));content(subtitle,street);iconFor(undefined)
+      } else if(s.result && race){
+        content(title,t(race.place===1?'Winner':'Race results')+' · '+clockFace(s.result.seconds))
+        content(subtitle,race.award?.unlocked?t('Unlocked')+' · '+t('cobalt'):
+          race.award?'+'+race.award.gain+' '+t('pts')+' · '+t('Road Cup')+' '+race.award.total:t('Practice only'))
+        content(timer,'P'+race.place+' / 4')
+        iconFor(undefined,true)
       } else if (s.result || s.ended) {
         content(title,t(s.touring&&s.result?'Cruise complete':s.result?s.result.improved?'New personal best':'Drive complete':'Route expired'))
         content(subtitle,t(s.result?.grade || 'More drives'))

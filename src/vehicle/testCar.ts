@@ -85,6 +85,7 @@ export class TestCar {
   heading = -Math.PI / 2
   vx = 0
   vz = 0
+  drafting=false
   speed = 0
 
   constructor() {
@@ -184,6 +185,7 @@ export class TestCar {
       const sin = Math.sin(this.heading), cos = Math.cos(this.heading)
       let longitudinal = oldX * sin - oldZ * cos
       const lateral = (oldX * cos + oldZ * sin) * Math.exp(-(handbrake ? profile.drift : profile.grip) * h)
+      const acceleration=profile.acceleration*(this.drafting && throttle>0?1.14:1)
       this.serviceBrakeActive = longitudinal * throttle < 0
       const manual=this.gearbox.manual
       if(manual)this.gearbox.update(longitudinal,this.serviceBrakeActive?0:Math.abs(throttle),h)
@@ -191,13 +193,13 @@ export class TestCar {
         // In sequential mode the selected ratio sets the speed ceiling.
         // A shift briefly interrupts torque but never removes braking.
         const cap=Math.min(MAX_SPEED,this.gearbox.limit)
-        const gain=profile.acceleration*this.gearbox.multiplier*throttle
+        const gain=acceleration*this.gearbox.multiplier*throttle
         const drag=.25+.0024*longitudinal*longitudinal
         const coast=Math.max(0,longitudinal-drag*h)
         longitudinal=coast>cap?coast:Math.min(cap,Math.max(0,longitudinal+(gain-drag)*h))
       } else if (throttle) {
         const target = throttle > 0 ? limit : -8
-        longitudinal = approach(longitudinal, target, (this.serviceBrakeActive ? profile.brakes : profile.acceleration) * Math.abs(throttle) * h)
+        longitudinal = approach(longitudinal, target, (this.serviceBrakeActive ? profile.brakes : acceleration) * Math.abs(throttle) * h)
       } else {
         longitudinal = approach(longitudinal, 0, ((manual?this.gearbox.coast:1.05) + 0.003 * longitudinal ** 2) * h)
       }
@@ -270,6 +272,7 @@ export class TestCar {
   reset(heading=-Math.PI/2) {
     this.clearInput()
     this.heading = heading
+    this.drafting=false
     this.speed = this.vx = this.vz = 0
     this.gearbox.reset()
     this.steerInput = this.rollRate = this.pitchRate = this.wheelAngle = 0

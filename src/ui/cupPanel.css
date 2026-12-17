@@ -1,0 +1,99 @@
+/* The car number is the identifier. The colours repeat on the map, race
+   cars and timing board, so position changes do not change teams. */
+.rf-run-list .rf-class {padding:1px;gap:6px}
+.rf-run-list .rf-class button {
+  display:flex;flex:1;justify-content:center;align-items:center;flex-wrap:wrap;
+  gap:2px 7px;border:1px solid #94a9c438;border-radius:9px;min-height:40px;padding:5px 2px;
+  background:#0a172a77;color:#cfdaeb;font-size:13px
+}
+.rf-run-list .rf-class button[aria-pressed=true] {color:#87fce0}
+.rf-class button small {font:500 10px var(--rf-mono);letter-spacing:-.07em}
+.rf-run-list .rf-grid-title {
+  justify-content:space-between;font-size:12px;letter-spacing:.03em;text-transform:uppercase;
+  color:#d3dee8;padding:11px 8px 4px
+}
+.rf-run-list .rf-grid-row {padding:5px 9px;min-height:31px}
+.rf-grid-row i,.rf-grid-row em {font:700 italic 12px var(--rf-mono)}
+.rf-grid-row i {
+  background:var(--team);box-shadow:inset -5px 0 0 #1522342b;color:#112534;text-align:center;
+  border-radius:3px;padding:2px 7px 2px 5px;transform:skew(-10deg)
+}
+.rf-grid-row em {color:#9cafc8}
+.rf-grid-row b {color:var(--team);min-width:25px;text-align:right;font:650 12px var(--rf-mono)}
+.rf-grid-row.rf-local {background:#ff9c5012;border:1px solid #ff974632}
+.rf-grid-row.rf-local em,.rf-grid-row.rf-local strong {color:#ffc8a0}
+.rf-run-list .rf-points {
+  display:grid;align-items:center;padding:12px 8px 4px;gap:7px;color:#84f8d8;font-size:12px
+}
+.rf-points div:first-child {display:flex;align-items:center;gap:6px}
+.rf-points div small {margin-left:auto;color:#eed49c}
+.rf-points div:nth-child(2) {height:4px;background:#35516b;position:relative;border-radius:3px}
+.rf-points div i {display:block;background:#5eebc9;height:100%;border-radius:3px}
+.rf-points em {position:absolute;width:2px;height:8px;top:-2px;background:#ffdf90}
+.rf-points em:first-of-type {background:#989cff}
+.rf-points > small {font-size:11.5px}
+.rf-start-lights {
+  position:absolute;top:max(calc(var(--rf-above) + 31px),16%);left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:10px;pointer-events:none;padding:8px 16px;
+  background:linear-gradient(#0f1c2de8,#081221f5);border:1px solid #cee7ff4a;border-radius:32px;
+  box-shadow:0 6px 30px #0b112644,inset 0 -2px #beddf320
+}
+.rf-start-lights[hidden] { display:none }
+.rf-start-lights i {
+  border-radius:50%;height:20px;width:20px;background:radial-gradient(at 40% 30%,#34445d,#101727);
+  box-shadow:inset 0 2px 2px #000a,0 1px #e9eff844
+}
+.rf-start-lights[data-step="3"] i:first-child,
+.rf-start-lights[data-step="2"] i:nth-child(-n+2),
+.rf-start-lights[data-step="1"] i {
+  background:radial-gradient(at 48% 38%,#fff2be,#ff5538 27%,#cb140d 85%);
+  box-shadow:0 0 14px #ff2b2199,0 0 4px #fa3c28
+}
+.rf-start-lights[data-step="0"] i {
+  background:radial-gradient(at 48% 38%,white,#49ffbb 27%,#108269 80%);
+  box-shadow:0 0 14px #25ffd6ac,0 0 4px #44ffe3
+}
+.rf-start-lights b {padding-left:4px;min-width:32px;font-size:17px;text-align:center;font-style:italic;color:white}
+.rf-start-lights[data-step="0"] b {color:#7affcf}
+.rf-run-key.is-cup .rf-run-time {color:#ffdb99;font-weight:750}
+@container (width < 376px) {
+  .rf-run-select nav button {font-size:11.7px;padding-inline:4px}
+  .rf-run-select nav button[aria-pressed=true] svg {display:none}
+}
+@container (width < 304px) {
+  .rf-run-select nav button {font-size:10.7px;padding-inline:1px}
+}
+@container (width < 248px) {
+  .rf-run-select nav button {font-size:10px;letter-spacing:-.03em;padding-inline:0}
+}
+@media (pointer:coarse) and (max-width:550px) {
+  .rf-start-lights {top:max(25%,calc(var(--rf-above) + 164px));gap:7px;padding:6px 13px}
+  .rf-start-lights i {width:16px;height:16px}
+}
+@media (max-height:520px) {
+  .rf-start-lights {top:calc(var(--rf-above) + 86px);padding:4px 12px;gap:6px}
+  .rf-start-lights b {font-size:14px}
+  .rf-start-lights i {width:14px;height:14px}
+}
+
+.rf-runs:has([data-trip=cup][aria-pressed=true]) .rf-itinerary p {margin:10px 7px 8px}
+.rf-run-list .rf-class button:focus-visible {outline-offset:-3px}
+.rf-run-list .rf-grid-row {padding-block:3px;min-height:28px}
+.rf-run-list .rf-points {padding-top:8px}
+[data-view-mode=cockpit] .rf-start-lights {top:max(calc(var(--rf-above) + 108px),23%)}
+@media(min-height:540px) and (min-width:596px) {
+  .rf-runs:has([data-trip=cup][aria-pressed=true]) {height:min(558px,calc(100dvh - var(--rf-above) - var(--rf-below) - 16px))}
+}
+@media(max-height:520px) {
+  .rf-runs:has([data-trip=cup][aria-pressed=true]) .rf-itinerary p {margin:5px 6px 6px}
+  .rf-grid-row small {font-size:11px}
+  .rf-run-list .rf-grid-title {padding-top:6px}
+  .rf-run-list .rf-class button {display:grid;gap:1px;min-height:36px;padding:3px 2px}
+  .rf-run-list .rf-grid-row {min-height:26px;padding:2px 6px}
+}
+@media(max-width:595px) and (min-height:521px) {
+  .rf-runs:has([data-trip=cup][aria-pressed=true]) .rf-course {height:clamp(144px,26dvh,192px)}
+}
+@media(pointer:coarse) and (max-width:550px) {
+  [data-view-mode=cockpit] .rf-start-lights {top:max(calc(var(--rf-above) + 168px),25%)}
+}

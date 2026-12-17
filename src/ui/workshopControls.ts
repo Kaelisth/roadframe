@@ -1,6 +1,7 @@
 import { finishes,type Finish } from '../vehicle/coupe'
 import { garage, models } from '../vehicle/garage'
 import { alloys, alloyColor, rims, wraps, type Rim } from '../vehicle/options'
+import { cobaltCost } from '../game/cup'
 import { flareCost } from '../game/portfolio'
 import { rewards, type Passport,type Reward } from '../game/passport'
 import { silhouette } from './vehicles'
@@ -67,9 +68,9 @@ export function shopControls(t:Label,passport:Passport){
           <div class="rf-paint-stripe">
           ${Object.entries(finishes).map(([key,color])=>{
             const available=passport.canUse(key as Finish)
-            const rule=key==='flare'?flareCost+'★':rewards[key as Reward]+' '+t('stamps')
+            const rule=key==='cobalt'?t('Road Cup')+' '+cobaltCost+' '+t('pts'):key==='flare'?flareCost+'★':rewards[key as Reward]+' '+t('stamps')
             const name=t(key)+(available?'':' · '+rule)
-            return pick('finish',key,`<i style="--tint:${color}"></i>${available?'':`<small>${key==='flare'?flareCost+'★':rewards[key as Reward]}</small>`}`,name,available?'':'disabled')
+            return pick('finish',key,`<i style="--tint:${color}"></i>${available?'':`<small>${key==='cobalt'?cobaltCost:key==='flare'?flareCost+'★':rewards[key as Reward]}</small>`}`,name,available?'':'disabled')
           }).join('')}
           </div>
           ${chip('Livery','wrap')}

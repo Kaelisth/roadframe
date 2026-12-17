@@ -175,6 +175,9 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   const journal=bindJournal(root,actions,signal,t,album,id=>{
     studio.arm(id)
     notify('Open Photo mode to start the challenge')
+  },()=>{
+    trips.selectCup()
+    notify('Open City drives (J) to join the grid')
   })
   function showBook() {
     if (!lastState || studio.open || atlas.open || dialog.open || trips.open) return

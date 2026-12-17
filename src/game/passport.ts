@@ -1,3 +1,4 @@
+import { Championship,cobaltCost } from './cup'
 import { Portfolio,flareCost } from './portfolio'
 import { DEPARTURES } from '../core/cities'
 import type { Source } from '../map/types'
@@ -40,6 +41,7 @@ function deviceStore() {
 /** No coordinates, screenshots or trip history are persisted. Store cumulative
  * metres and two flags against each of the built-in departure IDs only. */
 export class Passport {
+  readonly cup:Championship
   readonly portfolio:Portfolio
   private readonly pages:Map<string,Page>
   private pending=0
@@ -47,6 +49,7 @@ export class Passport {
   private stamps=0
   private saved:Map<string,Page>
   constructor(private store:Store|undefined=deviceStore()) {
+    this.cup=new Championship(store)
     this.portfolio=new Portfolio(store)
     this.pages=read(store)
     this.saved=new Map()
@@ -59,6 +62,7 @@ export class Passport {
   get distance() { let m=0; for(const page of this.pages.values()) m+=page.metres;return m }
   page(id:string):Readonly<Page> | undefined { return this.pages.get(id) }
   canUse(paint:string) {
+    if (paint==='cobalt') return this.cup.total>=cobaltCost
     if (paint==='flare') return this.portfolio.stars>=flareCost
     return !Object.hasOwn(rewards,paint) || this.stamps>=rewards[paint as Reward]
   }

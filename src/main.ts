@@ -3,6 +3,7 @@ import { CityRuns } from './game/runs'
 import { slip } from './game/drift'
 import { TireMarks } from './visuals/tread'
 import { InteriorView } from './visuals/drivingSeat'
+import { RaceCars } from './vehicle/raceCars'
 import { GhostCar } from './visuals/ghostCar'
 import { Guidance } from './visuals/guidance'
 import { Scene, Vector3 } from 'three'
@@ -59,7 +60,9 @@ function start(boot: Startup) {
   const index = new RoadIndex(stream, frame)
   const district = view && new District(scene, frame, stream, index)
   const marks=view && new TireMarks(scene)
+  const grid=view && new RaceCars(scene)
   const ghost=view && new GhostCar(scene)
+  const passport=new Passport()
   const runs = new CityRuns(frame,index,stream,position=>{
     const deck=constraint.restore(position)
     if(deck===undefined)return false
@@ -70,11 +73,12 @@ function start(boot: Startup) {
     updateStream()
     view?.follow(car.position,car.heading,0,true,0,city.driveSide,constraint.road?.width,constraint.road?.crossing)
     return true
-  })
+  },passport.cup,()=>city.id)
   const guidance = view && new Guidance(scene)
   const constraint = new RoadConstraint(index, CAR_HALF_WIDTH)
   const debug = new RoadDebug(scene, index, CAR_HALF_WIDTH)
   const traffic = new Traffic(scene, index, stream.crossings)
+  let racingStreet=false
   if (view) scene.onBeforeRender = (_, scene, camera) => {
     view.prepareTerrain(camera)
     stream.sightline.prepareView(camera)
@@ -95,7 +99,6 @@ function start(boot: Startup) {
   const touch: Record<string, DriveAction> = {
     KeyW: 'forward', KeyS: 'backward', KeyA: 'left', KeyD: 'right', ShiftLeft: 'boost', Space: 'handbrake',
   }
-  const passport=new Passport()
   let finish: Finish = passport.canUse(launch.finish) ? launch.finish : 'ember'
   let model:VehicleModel=launch.model
   const trim=new Map<VehicleModel,Decoration>()
@@ -291,7 +294,7 @@ function start(boot: Startup) {
       car.clearInput()
       drawHud()
     },
-    onRecenter() { if(runs.touring)runs.cancel(); constraint.recenter() },
+    onRecenter() { if(runs.locked)return; if(runs.touring)runs.cancel(); constraint.recenter() },
     onToggleBoundaries() {
       debug.setEnabled(!debug.enabled)
       drawHud()
@@ -397,6 +400,7 @@ function start(boot: Startup) {
       shade.begin(car.position.x,car.position.z,preset,weather,view.keyLight)
       if(!photo||photo.showCar)shade.vehicle(car.position.x,car.position.z,car.heading,1,model)
       traffic.castShadows(shade)
+      grid?.castShadows(shade)
       commuters?.castShadows(shade)
       scenery?.castShadows(shade)
     }
@@ -421,7 +425,8 @@ function start(boot: Startup) {
     const wasPlaced = !!constraint.road
     const x=car.position.x,z=car.position.z
     const driving=wasPlaced && !paused && !document.hidden && !constraint.recovering
-    car.update(paused ? 0 : dt, constraint,stream.grade)
+    car.drafting=!!runs.race?.drafting && !!runs.guiding
+    car.update(paused || runs.locked || document.hidden ? 0 : dt, constraint,stream.grade)
     if (driving && !touring && constraint.road && !constraint.recovering && Math.abs(car.speed)>.05) {
       passport.travel(city.id,constraint.road.source,Math.hypot(car.position.x-x,car.position.z-z),dt)
     }
@@ -457,11 +462,15 @@ function start(boot: Startup) {
     const round=runs.drift.round
     if (round?.ended==='done' && round.grade!=='Finish')passport.mark(city.id,'trip',round.source)
     if (runs.active?.result && !runs.active.touring) passport.mark(city.id,'trip',runs.active.source)
+    if(view)grid?.update(runs.guiding?runs.race:undefined,car.position,view.camera.position,atmospheres[preset].nightFactor,stream.grade)
     ghost?.update(runs.guiding?runs.rival:undefined,photo?undefined:runs.guiding?.rival,car.position,stream.grade)
     guidance?.update(movingDt,photo||runs.touring?undefined:runs.guiding,runs.active?.trip.mode==='delivery',stream.grade)
-    stream.advanceStreetLife(movingDt, weather === 'rain')
+    const closed=!!runs.guiding?.pack
+    stream.advanceStreetLife(movingDt, weather === 'rain',closed)
     traffic.grade=stream.grade
-    traffic.advance(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
+    if(closed&&!racingStreet)traffic.reset()
+    racingStreet=closed
+    if(!closed)traffic.advance(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
     const square=stream.crossings.square
     if(view && square && quality==='high' && googleState.status!=='ready' &&
         Math.hypot(car.position.x-square.x,car.position.z-square.z)<215) {
@@ -492,6 +501,7 @@ function start(boot: Startup) {
     const film=view?.glass(modeled?wipe:-1,city.driveSide,car.speed)
     cockpit?.update(movingDt, car.steering, car.speed, weather === 'rain' && !(film&&modeled), city.driveSide, car.throttle, preset, modeled, wipe,car.gearbox.reading)
     audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice,car.gearbox.reading)
+    audio.race(runs.guiding?runs.race:undefined,driven)
     if (view && (cameraMode !== 'cockpit' || photo)) stream.reflectStreet(car.reflections,car.position,index.revision)
     if (view && quality === 'high' && wet) {
       car.getTailLightSpan(tailLeft, tailRight)
@@ -605,6 +615,7 @@ function start(boot: Startup) {
     runs.reset()
     marks?.dispose()
     guidance?.dispose()
+    grid?.dispose()
     ghost?.dispose()
     district?.dispose()
     commuters?.dispose()

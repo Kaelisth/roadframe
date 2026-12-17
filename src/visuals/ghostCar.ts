@@ -13,7 +13,7 @@ import type { Point } from '../game/roadGraph'
  * roll hoops. Only one draw, no shadows, no physics or environment map. */
 export function ghostBody(model:VehicleModel) {
   const panels=new Panels()
-  const parts=makeBodywork(model)
+  const parts=makeBodywork(model,1,false)
   panels.add(parts.paint,0x999999)
   panels.add(parts.glass,0x555555)
   panels.add(parts.trim,0x302a26)

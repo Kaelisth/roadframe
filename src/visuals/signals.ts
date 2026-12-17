@@ -118,6 +118,7 @@ export function crossingSignals() {
               amber ? phase>=${signalCycle.green}. && phase<${signalCycle.green+signalCycle.yellow}. :
               phase>=${signalCycle.green+signalCycle.yellow}.;
           }
+          if(signalTime<0.)on=position.y<3.?!green:amber&&fract(-signalTime)<.52;
           if (!on) vColor.rgb=.007*color+vec3(.01);
         }`)
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>

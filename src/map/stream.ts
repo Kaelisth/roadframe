@@ -518,9 +518,10 @@ export class TileStream {
     cell.root.scale.set(scale, 1, scale)
   }
 
-  advanceStreetLife(dt: number, raining = false) {
-    this.crossings.advance(dt,this.cells.values())
-    this.furniture?.advance(dt,raining,this.crossings.seconds,this.crossings.square)
+  advanceStreetLife(dt: number, raining = false, closed=false) {
+    this.crossings.advance(dt,this.cells.values(),closed)
+    const clock=this.crossings.seconds
+    this.furniture?.advance(dt,raining,closed?-1-clock:clock,this.crossings.square)
     this.materials?.advanceRain(dt,raining)
   }
 

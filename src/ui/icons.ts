@@ -1,4 +1,5 @@
 const paths = {
+  cup:'<path d="M6 3h12v5a6 6 0 1 1-12 0zM6 5H2v2c0 3 2 5 5 5m11-7h4v2c0 3-2 5-5 5m-5 2v5m-4 2h8m-6-2h4"/>',
   watch:'<circle cx="12" cy="14" r="8"/><path d="M10 2h4M12 2v4M19 8l2-2m-5 4-4 4v2"/>',
   star:'<path d="M12 2.5 15 9l7 .8-5.2 4.9 1.4 7L12 18l-6.2 3.7 1.4-7L2 9.8 9 9Z"/>',
   center:'<circle cx="12" cy="12" r="6.5"/><path d="M3 12h5m13 0h-5M12 3v5m0 13v-5"/>',
