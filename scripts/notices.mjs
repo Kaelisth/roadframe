@@ -20,6 +20,15 @@ export async function notices() {
     'Highway 1 and Route 120 · OSM road alignment, relief, land use and curve labels · ODbL 1.0\n' +
     'https://github.com/Kaelisth/roadframe/tree/main/scripts/geodata\n' +
     'https://github.com/Kaelisth/roadframe/tree/main/src/data/relief',
+    'Big Sur · USGS 3DEP 1 m DEM, CA_AZ_FEMA_R9_Lidar_2017_D18, tile 10_x59y403\n' +
+    'USGS, USDA, The National Map: Orthoimagery. January 09, 2025 · NAIP vegetation indices\n' +
+    'https://www.usgs.gov/the-national-map-data-delivery',
+    '日光・いろは坂　出典：国土地理院ウェブサイト https://maps.gsi.go.jp/development/ichiran.html#dem5a\n' +
+    '国土地理院の標高タイル（基盤地図情報数値標高モデル DEM5A）を加工して作成\n' +
+    'https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html · PDL 1.0',
+    'Contains modified Copernicus Sentinel data 2024, 2025\n' +
+    'Vegetation, seasonal colour and shore masks derived from Sentinel-2 L2A, accessed via Earth Search.\n' +
+    'https://registry.opendata.aws/sentinel-2-l2a-cogs/ · https://dataspace.copernicus.eu/',
     'Terrain · Mapzen / Tilezen, derived from open Terrarium elevation tiles on AWS.\n' +
     'United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.\n' +
     'Global ETOPO1 terrain data, U.S. National Oceanic and Atmospheric Administration.\n' +

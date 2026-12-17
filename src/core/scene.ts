@@ -334,7 +334,7 @@ export class DrivingScene {
     }
     this.deck = car.y
     this.undercarriage.copy(car)
-    this.land?.update(car.x,car.z,this.quality==='high')
+    this.land?.update(car.x,car.z,this.quality==='high',this.preset)
     const g=this.rig.grade
     if(g) {
       this.contactNormal.set(-g.rise(car.x,car.z,1,0,3.8),1,-g.rise(car.x,car.z,0,1,3.8)).normalize()

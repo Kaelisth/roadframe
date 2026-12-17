@@ -12,6 +12,7 @@ from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 
 from terrain import field
+from ecology import align_ground, index_fields
 
 N = 512
 STEP = 8
@@ -189,7 +190,7 @@ def switchback(roads, base, dem):
     return np.array([x0,z0,width,height],dtype='<i2').tobytes()+q.tobytes()
 
 
-def derive(cache, world, region):
+def derive(cache, world, region, environment):
     info = json.loads((world/(region+'-plan.json')).read_text())
     n, spacing = 321, 16
     coast = region == 'bixby'
@@ -207,6 +208,7 @@ def derive(cache, world, region):
 
     source = data(n, spacing, 14)
     heights, ground, clearance = flatten(region, source, info['runs'])
+    heights, ground = align_ground(environment, region, heights, ground, clearance)
     if not coast:
         u = np.arange(N+1)*.5+32
         sample_grid = np.stack(np.meshgrid(u,u),axis=0)[::-1]
@@ -221,6 +223,7 @@ def derive(cache, world, region):
         np.rint((ground-heights)*16).astype('<i2').tobytes(),
         np.clip(np.rint(clearance),0,255).astype('u1').tobytes(),
         delta(far,2),
+        index_fields(environment, region, ground),
         b'' if coast else fine,
     ])
     payload = gzip.compress(raw, compresslevel=9, mtime=0)
@@ -245,7 +248,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('cache', type=Path)
     parser.add_argument('world', type=Path)
+    parser.add_argument('environment', type=Path)
     args = parser.parse_args()
     args.cache.mkdir(exist_ok=True, parents=True)
     for region in ['bixby', 'iroha']:
-        derive(args.cache, args.world, region)
+        derive(args.cache, args.world, region, args.environment)

@@ -1,6 +1,9 @@
 import {
-  BufferAttribute, BufferGeometry, DataTexture, FloatType, Mesh, MeshLambertMaterial, RedFormat, RGBAFormat, Vector2, type Scene,
+  BufferAttribute, BufferGeometry, DataTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, RedFormat, RGBAFormat, Vector2, type Scene,
 } from 'three'
+import { deposits, earthColor, earthRelief, mineral } from './strata'
+import type { LightingPreset } from './atmosphere'
+import { FIELD_SIZE } from '../map/terrainDecode'
 import type { Grade } from '../map/grade'
 import { mountainHaze } from './aerial'
 
@@ -68,20 +71,6 @@ export function landscapeY(grade:Grade,x:number,z:number) {
   return h+(sampleFar(q.range,x,z)-h)*t
 }
 
-const rockNoise=/*glsl*/`
-  float rnd(vec2 p){
-    vec3 q=fract(vec3(p.xyx)*vec3(.1141,.1069,.0973));
-    q+=dot(q,q.yzx+19.32);
-    return fract((q.x+q.z)*q.y);
-  }
-  float earth(vec2 p){
-    vec2 cell=floor(p),f=fract(p);
-    vec2 u=f*f*(3.-2.*f);
-    return mix(mix(rnd(cell),rnd(cell+vec2(1.,0.)),u.x),
-      mix(rnd(cell+vec2(0.,1.)),rnd(cell+1.),u.x),u.y);
-  }
-`
-
 /** Immutable maps for vertex sampling. X/Z gradients are prefiltered once,
  * so the lighting doesn't breathe when a cell changes LOD. Use texelFetch
  * instead of assuming a device supports linearly filtered float textures. */
@@ -106,11 +95,19 @@ function surveyMaps(grade:Grade){
   // R32F retains 1/32 m precision on devices that relax mediump integer math.
   const pass=inset?new DataTexture(Float32Array.from(inset.levels,h=>h/32),inset.width,inset.height,RedFormat,FloatType):undefined
   if(pass)pass.needsUpdate=true
+  const habitat=new DataTexture(grade.relief!.ecology,FIELD_SIZE,FIELD_SIZE)
+  habitat.name='Canopy, reflectance and horizon visibility'
+  habitat.magFilter=LinearFilter
+  habitat.minFilter=LinearMipmapLinearFilter
+  habitat.generateMipmaps=true
+  habitat.needsUpdate=true
+  const grain=mineral()
   const focus=new Vector2()
   return {
-    uniforms:{uSurvey:{value:local},uRange:{value:horizon},uInset:{value:pass},uFocus:{value:focus}},
+    uniforms:{uSurvey:{value:local},uRange:{value:horizon},uInset:{value:pass},uFocus:{value:focus},
+      uHabitat:{value:habitat},uMineral:{value:grain},uLightCycle:{value:0},uLandHigh:{value:true}},
     focus,
-    dispose(){local.dispose();horizon.dispose();pass?.dispose()},
+    dispose(){local.dispose();horizon.dispose();pass?.dispose();habitat.dispose();grain.dispose()},
   }
 }
 
@@ -175,37 +172,11 @@ function earthMaterial(coast:boolean,maps:ReturnType<typeof surveyMaps>) {
         vec3 transformed=vec3(position.x,site.x-.054-drop,position.z);`)
       .replace('#include <project_vertex>',`#include <project_vertex>
         gl_Position.z=min(gl_Position.z,gl_Position.w*.999993);`)
-    s.fragmentShader=(coast?'#define PACIFIC\n':'')+'varying vec4 vHabitat; varying float vGrade;\n'+rockNoise+s.fragmentShader
-      .replace('#include <color_fragment>',`#include <color_fragment>
-        float alt=vHabitat.z;
-        vec2 land=vHabitat.xy;
-        float broad=earth(land*.0081+7.);
-        float colony=earth(land*.055+1.85*broad);
-        float bush=earth(land*.427);
-        float grain=earth(land*3.27+alt*.12);
-        float coverage=smoothstep(.0,1.,vHabitat.w*.1);
-        float ridge=smoothstep(.05,.29,1.-vGrade+(bush-.5)*.086);
-        vec2 rockPlane=vec2(land.x*.34-land.y*.25,alt*.51+land.x*.23+bush*.3);
-        float vein=earth(rockPlane*.28)*.62+earth(rockPlane*2.4)*.38;
-        #ifdef PACIFIC
-          vec3 dry=mix(vec3(.24,.159,.063),vec3(.47,.361,.16),bush*.67+colony*.33);
-          vec3 shrub=mix(vec3(.048,.072,.032),vec3(.192,.221,.074),bush);
-          vec3 turf=mix(dry,shrub,smoothstep(.36,.7,.58*colony+.48*broad+.09*bush));
-          vec3 stone=mix(vec3(.075,.058,.047),vec3(.43,.355,.273),vein);
-          vec3 soil=mix(vec3(.193,.144,.086),turf,coverage);
-          soil=mix(soil,stone,ridge);
-          soil=mix(stone*.46,soil,smoothstep(1.2,9.,alt));
-        #else
-          float autumn=smoothstep(.32,.74,colony*.42+broad*.48+bush*.28);
-          vec3 canopy=mix(vec3(.027,.069,.034),vec3(.39,.132,.03),autumn);
-          canopy=mix(canopy,vec3(.172,.197,.042),smoothstep(.57,.85,grain*.2+bush*.35+colony*.54));
-          vec3 stone=mix(vec3(.04,.043,.037),vec3(.176,.151,.125),vein);
-          vec3 soil=mix(vec3(.059,.052,.032),canopy,coverage);
-          soil=mix(soil,stone,ridge*.8);
-          soil=mix(soil,vec3(.49,.53,.49),smoothstep(1160.,1330.,alt+37.*bush)*smoothstep(.42,.91,vGrade));
-        #endif
-        soil*=.74+.38*grain+.18*bush;
-        diffuseColor.rgb*=soil*mix(.65,1.,smoothstep(.0,6.3,vHabitat.w));`)
+    s.fragmentShader=(coast?'#define PACIFIC\n':'')+deposits+s.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\n'+earthColor)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n'+earthRelief)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directDiffuse*=.11+.89*openSky;`)
       .replace('#include <fog_fragment>',mountainHaze)
   }
   return m
@@ -245,7 +216,9 @@ export class Landscape {
     this.mesh.layers.enable(1)
     this.scene.add(this.mesh)
   }
-  update(x:number,z:number,high:boolean) {
+  update(x:number,z:number,high:boolean,preset:LightingPreset='day') {
+    this.maps.uniforms.uLightCycle.value=preset==='day'?1:preset==='dusk'?-1:0
+    this.maps.uniforms.uLandHigh.value=high
     if(this.high!==high||!this.mesh)this.build(high)
     const grade=this.grade,k=grade.step/8
     const ax=grade.lowX+2048*k,az=grade.lowZ+2048*k

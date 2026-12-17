@@ -11,7 +11,7 @@ const load=name=>server.ssrLoadModule('/src/'+name+'.ts')
 const {ROAD_TRIPS}=await load('core/cities')
 const {LocalFrame}=await load('core/geo')
 const {Grade,installRelief}=await load('map/grade')
-const {decodeRelief}=await load('map/terrainDecode')
+const {decodeRelief,vegetationAt,FIELD_SIZE}=await load('map/terrainDecode')
 const {atMile,Habitat}=await load('map/habitat')
 const {landscapeY,Landscape,terrainRings}=await load('visuals/landscape')
 const {stand}=await load('visuals/groves')
@@ -41,6 +41,27 @@ test('terrain decoder rejects an incomplete chart, a bad delta and a displaced o
   const moved=buffer.slice(0)
   new DataView(moved).setInt16(moved.byteLength-8-2*1184*576,0,true)
   assert.throws(()=>decodeRelief('iroha',moved),/inset/)
+})
+
+test('calibrated ground fields share the centreline coordinates and both sun directions',()=>{
+  for(const {relief} of [coast,pass]){
+    assert.equal(relief.ecology.length,FIELD_SIZE**2*4)
+    const levels=[new Set(),new Set(),new Set(),new Set()]
+    for(let i=0;i<relief.ecology.length;i++)levels[i%4].add(relief.ecology[i])
+    assert.equal(levels[0].size,64)
+    assert.ok(levels[1].size>56)
+    for(const id of [2,3]) assert.deepEqual([...levels[id]].sort((a,b)=>a-b),[0,85,170,255])
+    for(const x of [-30000,0,8,99,6144,7000]){
+      const green=vegetationAt(relief,x,-x)
+      assert.ok(green>=0&&green<=1)
+    }
+  }
+  // A dense patch of coastal vegetation, the adjoining turnout and
+  // the open Pacific. The last must also lie below the water surface.
+  assert.ok(vegetationAt(coast.relief,-40,-30)>.66)
+  assert.ok(vegetationAt(coast.relief,0,0)<.48)
+  near(vegetationAt(coast.relief,-540,300),0)
+  assert.ok(coast.grade.ground(-540,300)<0)
 })
 
 test('terrain and road charts register across tile seams and floating origin changes',()=>{
@@ -93,18 +114,22 @@ test('moving the landscape does not rebuild its geometry or textures, reducing q
   const [mesh]=scene.children
   const seen=new Set(),watch=obj=>obj.addEventListener('dispose',()=>{assert.ok(!seen.has(obj));seen.add(obj)})
   const images=Object.values(terrain.maps.uniforms).map(u=>u.value).filter(x=>x?.isTexture)
-  assert.equal(images.length,3)
+  assert.equal(images.length,5)
   for(const r of [...images,mesh.geometry,mesh.material])watch(r)
   const count=mesh.geometry.index.count
   terrain.update(432,-174,true)
   assert.equal(seen.size,0)
   near(mesh.position.x,432,1e-7)
-  terrain.update(432,-174,false)
+  terrain.update(432,-174,false,'dusk')
+  assert.equal(terrain.maps.uniforms.uLightCycle.value,-1)
+  assert.equal(terrain.maps.uniforms.uLandHigh.value,false)
+  terrain.update(432,-174,false,'night')
+  assert.equal(terrain.maps.uniforms.uLightCycle.value,0)
   assert.ok(mesh.geometry.index.count<count)
   assert.equal(seen.size,1)
   watch(mesh.geometry)
   terrain.dispose()
-  assert.equal(seen.size,6)
+  assert.equal(seen.size,8)
   assert.equal(scene.children.length,0)
 })
 

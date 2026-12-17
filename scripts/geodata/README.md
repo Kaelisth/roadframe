@@ -69,9 +69,20 @@ python scripts/geodata/public_works.py ../urban-cache lights
 `src/data/relief/` 的 gzip 内依次存储 513 × 513 个行内差分道路高度、同尺寸的地面与道路高差、单字节净空格网，以及 177 × 177 个远景行内差分高度。每行第一项为该行起始高程。高度为小端有符号 16 位数，近景每格 8 米、每单位 1/16 米，远景每格 96 米、每单位 0.5 米。大苏尔以海平面作零点，桥面和谷底分别采样。日光以海拔 1,100 米作零点，另有左上角、宽高四个 16 位字段和 1,184 × 576 个按 1 米步长拟合的路床样点，每单位 1/32 米，−32768 表示使用主格网。细格网用于连续过弯，原始高程数据的分辨率低于这些间距。
 
 ```sh
-python -m pip install numpy scipy pypng
+python -m pip install numpy scipy pypng pillow pyproj rasterio tifffile imagecodecs
 node scripts/geodata/districts.mjs ../osm-cache bixby iroha
 node scripts/geodata/plan.mjs ../urban-cache bixby iroha
 node scripts/geodata/habitat.mjs ../urban-cache
-python scripts/geodata/wilderness.py ../elevation-cache ../urban-cache
+python scripts/geodata/ecology.py ../nature-cache ../urban-cache
+python scripts/geodata/wilderness.py ../elevation-cache ../urban-cache ../nature-cache
 ```
+
+### 海岸与林线调查
+
+`ecology.py` 离线计算植被、地表亮度、地形遮阳与海岸线，`wilderness.py` 在道路 18 米范围外逐渐混入高分辨率高程。没有把整幅航拍照片直接贴到地面上。原始传感器精度、8 米格网采样间距和最终显示精度各不相同。道路、车辆和植被共享同一个经纬度基准，天气、材质与植物造型属于游戏的视觉演绎。
+
+- 大苏尔使用 [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) 的 1 米激光雷达派生高程 `10_x59y403 CA_AZ_FEMA_R9_Lidar_2017_D18` 与 [USGS, USDA, The National Map: Orthoimagery](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer) 的 NAIP 彩色测量。仅采集一块海岸区域。原服务会更新，缓存 `spect.jpg` 以重复生成同一版本。
+- 日光山道使用[日本国土地理院 DEM5A](https://maps.gsi.go.jp/development/ichiran.html#dem5a)。出典：国土地理院ウェブサイト。国土地理院の標高タイル（基盤地図情報数値標高モデル DEM5A）を加工して作成。[公共データ利用規約 第1.0版](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)。
+- Contains modified Copernicus Sentinel data 2024, 2025. [Sentinel‑2 L2A COGs](https://registry.opendata.aws/sentinel-2-l2a-cogs/) 经 [Earth Search](https://earth-search.aws.element84.com/v1) 获取。取 `S2B_54SUF_20241112_0_L2A` 和 `S2B_10SEF_20250920_0_L2A` 的绿、红、近红外波段，计算归一化植被指数、色调、陆水掩膜。对应秋季和旱季的观感，非实时卫星图像。
+
+远景高度和日光精细路床之间写入两张 768 × 768 的单字节格网。每张格网的低 6 位存植被或明暗，高 2 位分别储存正午或傍晚的地形可见日照。地面到归一化纹理坐标的换算为 `asinh(metres / 480) / 6.48 + 0.5`，中心网格约 4 米，外圈延展至约 6.1 千米。仅主渲染器使用这些字段，瓦片 Worker 只接收路床。表面使用同一贴图坐标系，不随局部原点重置滑动。

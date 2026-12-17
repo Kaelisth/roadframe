@@ -2,10 +2,19 @@ export type WildId='bixby'|'iroha'
 type Inset={x:number;z:number;width:number;height:number;levels:Int16Array}
 export type Relief={
   id:WildId; road:Float32Array; floor:Float32Array
-  clearance:Uint8Array; range:Float32Array; inset?:Inset
+  clearance:Uint8Array; range:Float32Array; ecology:Uint8Array; inset?:Inset
 }
 const cells=513*513,far=177*177
-const minimum=cells*5+far*2
+export const FIELD_SIZE=768
+const pixels=FIELD_SIZE**2
+const minimum=cells*5+far*2+2*pixels
+
+/** Nonlinear spacing preserves the road verge while covering a 12 km
+ * square. Coordinates are in the survey frame, not the rebased scene. */
+export function vegetationAt(data:Relief,x:number,z:number) {
+  const pick=(p:number)=>Math.min(FIELD_SIZE-1,Math.max(0,Math.floor((Math.asinh(p/480)/6.48+.5)*FIELD_SIZE)))
+  return data.ecology[(pick(x)+pick(z)*FIELD_SIZE)*4]/255
+}
 
 /** Georeferenced arrays, decoded once when entering the district. Decimetre
  * street archives and colour textures are not involved in height sampling. */
@@ -37,6 +46,18 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
   const clearance=new Uint8Array(buffer.slice(k,k+cells))
   k+=cells
   const range=rows(177,.5)
+  // RG carries measured greenness and local tone. BA is the fraction
+  // of sun visible over the terrain at noon and at sunset respectively.
+  const ecology=new Uint8Array(4*pixels)
+  const bytes=new Uint8Array(buffer,k,2*pixels)
+  for(let i=0;i<pixels;i++){
+    const a=bytes[i],b=bytes[i+pixels]
+    ecology[4*i]=(a&63)*255/63+.5
+    ecology[4*i+1]=(b&63)*255/63+.5
+    ecology[4*i+2]=(a>>>6)*85
+    ecology[4*i+3]=(b>>>6)*85
+  }
+  k+=2*pixels
   let inset:Inset|undefined
   if (id==='iroha'){
     const x=view.getInt16(k,true),z=view.getInt16(k+2,true)
@@ -47,5 +68,5 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
     for(let j=0;j<levels.length;j++,k+=2)levels[j]=view.getInt16(k,true)
     inset={x,z,width,height,levels}
   }
-  return {id,road,floor,clearance,range,inset}
+  return {id,road,floor,clearance,range,ecology,inset}
 }
