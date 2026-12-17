@@ -1,5 +1,6 @@
 import { Passport } from './game/passport'
 import { CityRuns } from './game/runs'
+import { GhostCar } from './visuals/ghostCar'
 import { Guidance } from './visuals/guidance'
 import { Scene, Vector3 } from 'three'
 import type { PhotoLens } from './core/photo'
@@ -51,7 +52,17 @@ function start(boot: Startup) {
   const landmarks = view && new Landmarks(scene, frame)
   const index = new RoadIndex(stream, frame)
   const district = view && new District(scene, frame, stream, index)
-  const runs = new CityRuns(frame,index,stream)
+  const ghost=view && new GhostCar(scene)
+  const runs = new CityRuns(frame,index,stream,position=>{
+    const deck=constraint.restore(position)
+    if(deck===undefined)return false
+    car.restart(position,deck,stream.grade)
+    guidance?.invalidate()
+    debug.invalidate()
+    updateStream()
+    view?.follow(car.position,car.heading,0,true,0,city.driveSide)
+    return true
+  })
   const guidance = view && new Guidance(scene)
   const constraint = new RoadConstraint(index, CAR_HALF_WIDTH)
   const debug = new RoadDebug(scene, index, CAR_HALF_WIDTH)
@@ -368,9 +379,11 @@ function start(boot: Startup) {
     const current=constraint.road
     runs.update(document.hidden ? 0 : movingDt,current ? {
       x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
+      model,deck:car.deck,steering:car.steering,braking:car.braking,
       speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
     } : undefined)
     if (runs.active?.result) passport.mark(city.id,'trip',runs.active.source)
+    ghost?.update(runs.guiding?runs.rival:undefined,photo?undefined:runs.guiding?.rival,car.position,stream.grade)
     guidance?.update(movingDt,photo?undefined:runs.guiding,runs.active?.trip.mode==='delivery',stream.grade)
     stream.advanceStreetLife(movingDt, weather === 'rain')
     traffic.grade=stream.grade
@@ -490,6 +503,7 @@ function start(boot: Startup) {
     google?.dispose()
     runs.reset()
     guidance?.dispose()
+    ghost?.dispose()
     district?.dispose()
     commuters?.dispose()
     railway?.dispose()

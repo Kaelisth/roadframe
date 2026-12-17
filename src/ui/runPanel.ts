@@ -14,6 +14,8 @@ const names={sprint:'Time trial',delivery:'Delivery',explore:'Explore'}
 const symbols={sprint:'flag',delivery:'package',explore:'compass'} as const
 const actionIcon={left:'turnLeft',right:'turnRight',straight:'straight',return:'uturn',arrive:'flag',stop:'brake'} as const
 const instruction={left:'Turn left',right:'Turn right',straight:'Continue',return:'Turn around',arrive:'Checkpoint',stop:'Stop here'}
+const racers={best:'Personal best',gold:'Gold pace',off:'Off'}
+const delta=(n:number)=>(n>0?'+':n<0?'−':'±')+Math.abs(n).toFixed(2)+' s'
 const activityHint={
   sprint:'Pass every gate in order. The timer starts when you move.',
   delivery:'Stop for one second at each marker. Smooth driving protects your cargo.',
@@ -47,6 +49,7 @@ export const runsMarkup=`
     </div>
     <footer>
       <button type="button" data-action="other-trip">${icon('sync',16)}<span>Change route</span></button>
+      <button type="button" data-action="retry-trip" hidden>${icon('uturn',15)}<span>Retry</span></button>
       <button type="button" data-action="start-trip" class="rf-go"><span>Start drive</span>${icon('forward',17)}</button>
     </footer>
   </dialog>`
@@ -73,7 +76,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
   const chart=select<HTMLCanvasElement>('.rf-course canvas')
   const list=select('.rf-run-list'), hint=select('.rf-itinerary p'), info=select('.rf-run-info')
   const tabs=Array.from(modal.querySelectorAll<HTMLButtonElement>('[data-trip]'))
-  const other=button('other-trip'), go=button('start-trip'), total=select('.rf-run-total')
+  const retry=button('retry-trip'), other=button('other-trip'), go=button('start-trip'), total=select('.rf-run-total')
   let rows:Trip[]=[], board:Board|undefined, stage:Activity='sprint'
   let request=0,index=0,offset=0,loading=false,street=''
   let glyph='flag', lastDraw=-Infinity
@@ -134,6 +137,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     if (!modal.open) return
     const live=runs.active
     const active=live && !live.stopped
+    retry.hidden=!runs.retriable
     if (live) stage=live.trip.mode
     modal.classList.toggle('rf-run-result',!!live)
     for (const tab of tabs) {
@@ -172,9 +176,11 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
         row('✓',t(result.grade),clockFace(result.seconds))
       }
       if (trip.mode==='delivery') row('%',t('Cargo condition'),Math.round(live.condition)+'%')
+      if (trip.mode==='sprint' && runs.rival)row('◆',t('Ghost'),t(racers[runs.rival.type]))
       live.checks.forEach((gate,i)=>{
         const name=trip.mode==='sprint'?t('Checkpoint')+' '+(i+1):label(trip.legs[i])
-        row(String(i+1),name,live.splits[i] ? clockFace(live.splits[i]):distanceLabel(gate.s))
+        const diff=runs.split(i)
+        row(String(i+1),name,live.splits[i] ? clockFace(live.splits[i])+(diff!==undefined?'  '+delta(diff):''):distanceLabel(gate.s))
       })
     } else if (more) {
       content(hint,t(pin()&&!board?.pin?'The pin is outside the reachable streets.':activityHint.explore))
@@ -186,7 +192,17 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     } else {
       content(hint,t(activityHint[trip.mode]))
       const a=trip.legs[0]
-      if (trip.mode==='sprint') row('●',street||t('Current position'),'0 m')
+      if (trip.mode==='sprint') {
+        const ghost=!!preview?.ghost
+        const choice=runs.racing(ghost)
+        row('◆',t('Ghost'),t(racers[choice])+'  ↻',()=>{
+          runs.cycle(ghost)
+          render()
+          list.querySelector('button')?.focus({preventScroll:true})
+        },choice!=='off')
+        list.querySelector('button')!.dataset.action='ghost'
+        row('●',street||t('Current position'),'0 m')
+      }
       trip.legs.forEach((leg,i)=>row(trip.mode==='delivery'?String(i+1):'◆',label(leg),distanceLabel(leg.route.length)))
       if (trip.mode==='sprint') row('◷',t('Gold target'),clockFace(preview?.target || 0))
       else if (trip.mode==='delivery') row('◷',t('Delivery target'),clockFace(preview?.target || 0))
@@ -211,6 +227,11 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     if (runs.active) {runs.cancel();modal.close();return}
     offset++;void load()
   },{signal})
+  retry.addEventListener('click',()=>{
+    if(runs.retry()){modal.close();return}
+    retry.hidden=true
+    content(hint,t('The start is outside the current street network.'))
+  },{signal})
   go.addEventListener('click',()=>{
     if (runs.active?.stopped) { runs.cancel();offset++;void load();return }
     if (!runs.active && selected && !runs.start(selected)) {void load();return}
@@ -230,7 +251,11 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     content(title,!s.started?t('Accelerate to start'):s.hold>0?t('Stay stopped'):g.lost?t('Recalculating…'):
       t(instruction[g.direction])+' · '+distanceLabel(g.distance))
     const road=g.street.name&&['left','right'].includes(g.direction)?' · '+label(g.street):''
-    content(subtitle,detail+road)
+    const diff=runs.split(s.stage-1)
+    const split=diff!==undefined && s.elapsed-s.splits[s.stage-1]<4.7
+    subtitle.dataset.delta=!split?'':diff>0?'late':'early'
+    const race=!s.started && runs.rival?t(racers[runs.rival.type])+' · ':''
+    content(subtitle,split?t('Split')+'  '+delta(diff)+'   ·   '+detail:race+detail+road)
     content(timer,delivery && s.stage===1 ? Math.round(s.condition)+'%' :
       s.trip.mode==='explore'?distanceLabel(Math.max(0,g.goal.s-g.cursor)):clockFace(s.elapsed))
     bar.style.transform=`scaleX(${(s.hold>0?s.hold:s.progress).toFixed(3)})`
@@ -253,6 +278,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       open.classList.toggle('is-guiding',!!s)
       key.hidden=!!s; timer.hidden=!s;bar.hidden=!s||s.stopped
       subtitle.hidden=!s&&!street
+      if (!s||s.stopped)subtitle.dataset.delta=''
       if (!s) {
         content(title,t('City drives'));content(subtitle,street);iconFor(undefined)
       } else if (s.result || s.ended) {

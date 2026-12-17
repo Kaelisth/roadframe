@@ -147,3 +147,14 @@
   .rf-run-key.is-guiding .rf-run-turn { justify-self:center; height:22px }
   .rf-run-key.is-guiding .rf-run-copy b { font-size:11px }
 }
+
+.rf-run-copy span[data-delta=early] { color:#75f8cc }
+.rf-run-copy span[data-delta=late] { color:#ffbe86 }
+.rf-runs [data-action=retry-trip] { color:#ffdbab; margin-left:auto; border:1px solid #ffb86a51; background:#ffb86a11 }
+.rf-runs [data-action=retry-trip][hidden] { display:none }
+.rf-runs [data-action=ghost] small { color:#88edd6 }
+@media (max-width:445px) {
+  .rf-runs footer:has([data-action=retry-trip]:not([hidden])) button { padding-inline:7px; min-width:0 }
+  .rf-runs footer:has([data-action=retry-trip]:not([hidden])) svg { display:none }
+  .rf-run-list > * { padding-inline:4px; gap:5px }
+}

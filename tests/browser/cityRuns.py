@@ -135,7 +135,23 @@ def check(url, live, archive):
             assert page.evaluate("JSON.parse(localStorage.getItem('roadframe.runs.v1')).length===1")
             book()
             assert page.locator('.rf-run-list > *').count()>=3
+            assert page.evaluate("JSON.parse(localStorage.getItem('roadframe.ghosts.v1'))[0].splits.length>=2")
+            assert page.locator('[data-action=retry-trip]').is_visible()
+            act('retry-trip')
+            page.evaluate('runDrive.advance(2)')
+            assert 'Personal best' in page.locator('.rf-run-key').inner_text()
+            # Leave the car still after an initial tap. The recorded lap is
+            # now out in front of us, with its own depth-tested silhouette.
+            page.keyboard.down('w')
+            page.evaluate('runDrive.advance(6)')
+            page.keyboard.up('w')
+            page.evaluate('runDrive.advance(54); runDrive.advance(1,true)')
+            assert page.evaluate("!!cityProbe.scene.getObjectByName('Time trial · ghost')?.visible")
+            print('Personal best replay',page.locator('.rf-run-key').inner_text(),flush=True)
+            book()
             act('other-trip')
+            page.evaluate('runDrive.advance(1)')
+            assert page.evaluate("!cityProbe.scene.getObjectByName('Time trial · ghost')")
             act('location')
             act('teleport')
             settle()

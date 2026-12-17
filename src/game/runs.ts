@@ -1,3 +1,4 @@
+import { paceCar, Recorder, TapeShelf, type Rival } from './shadowRun'
 import { sameNetwork } from '../map/types'
 import Planner from '../workers/routeWorker.ts?worker&inline'
 import { plan, type Board, type Plan, type Reply, type Trip } from './itinerary'
@@ -40,7 +41,12 @@ class PlannerJob {
 export class CityRuns {
   private readonly jobs=new PlannerJob()
   private readonly records=new Records()
+  private readonly tapes=new TapeShelf()
+  private recorder?:Recorder
+  private startLine?:Driver
   private driver?:Driver
+  private selection:'auto'|'gold'|'off'='auto'
+  rival?:Rival
   private course=''
   private revision=0
   private pending=false
@@ -50,7 +56,8 @@ export class CityRuns {
   private generation=0
   active?:Session
   get guiding() { return this.active && !this.active.stopped ? this.active.guide : undefined }
-  constructor(private frame:LocalFrame,private index:RoadIndex,private stream:Pick<TileStream,'activeTiles'>) {}
+  constructor(private frame:LocalFrame,private index:RoadIndex,private stream:Pick<TileStream,'activeTiles'>,
+    private restore?:(position:Driver)=>boolean) {}
 
   private collect(driver:Driver,r:number,places=false):Plan {
     const poi:Place[]=[]
@@ -82,7 +89,37 @@ export class CityRuns {
   preview(trip:Trip) {
     if (!this.driver) return
     const session=new Session(trip,this.driver.source,this.driver.heading)
-    return {target:session.target,best:this.records.best(this.id(session))}
+    const id=this.id(session)
+    const best=this.records.best(id)
+    return {target:session.target,best,ghost:this.tapes.matches(id,best)}
+  }
+  racing(ghost:boolean) {
+    return this.selection==='off'?'off':ghost && this.selection==='auto'?'best':'gold'
+  }
+  cycle(ghost:boolean) {
+    const current=this.racing(ghost)
+    this.selection=current==='best'?'gold':current==='gold'?'off':'auto'
+  }
+  get retriable(){
+    const s=this.active,d=this.startLine
+    return !!(this.restore && d && s?.trip.mode==='sprint' && !s.ended &&
+      this.index.readyAt(d.x,d.z) && this.driver && sameNetwork(d.source,this.driver.source))
+  }
+  retry() {
+    if(!this.retriable || !this.active || !this.startLine || !this.driver)return false
+    const start={...this.startLine,speed:0,steering:0,braking:false,model:this.driver.model}
+    if(!this.restore!(start))return false
+    this.driver=start
+    return this.start(this.active.trip)
+  }
+  at(seconds:number){
+    if(!this.startLine||this.active?.stopped)return
+    return this.rival?.sample(seconds,this.startLine)
+  }
+  split(i:number) {
+    const t=this.active?.splits[i],target=this.rival?.splits[i]
+    if(t===undefined || target===undefined)return
+    return t-target
   }
   start(trip:Trip) {
     const driver=this.driver
@@ -90,6 +127,14 @@ export class CityRuns {
     this.cancel()
     this.active=new Session(trip,driver.source,driver.heading)
     this.course=this.id(this.active)
+    if(trip.mode==='sprint') {
+      this.startLine={...driver}
+      this.recorder=new Recorder(driver)
+      const best=this.records.best(this.course)
+      const choice=this.racing(this.tapes.matches(this.course,best))
+      if (choice==='best')this.rival=this.tapes.rival(this.course,best)
+      if (choice==='gold')this.rival=paceCar(this.active,driver.model??'gt')
+    }
     this.gate=0
     this.generation=this.index.revision
     return true
@@ -115,7 +160,17 @@ export class CityRuns {
     const session=this.active
     if (!session || session.stopped || !driver || dt<=0) return
     session.step(Math.min(.05,dt),driver)
-    if (session.result) { this.records.save(session,this.course);return }
+    if(this.rival && session.started) {
+      const racing=this.at(session.elapsed)
+      session.guide.rival=racing?{...racing,gold:this.rival.type==='gold'}:undefined
+    }
+    if(this.startLine)this.recorder?.take(session.elapsed,driver,this.startLine)
+    if (session.result) {
+      this.records.save(session,this.course)
+      if(this.recorder && session.result.improved)this.tapes.replace(this.course,this.recorder.finish(this.course,session.splits))
+      this.recorder=undefined
+      return
+    }
     if (this.gate!==session.stage || this.generation!==this.index.revision) {
       this.gate=session.stage; this.generation=this.index.revision; this.retries=0
     }
@@ -126,6 +181,7 @@ export class CityRuns {
   shift(dx:number,dz:number) {
     this.abort()
     this.active?.shift(dx,dz)
+    if (this.startLine) {this.startLine.x+=dx;this.startLine.z+=dz}
     if (this.driver) { this.driver.x+=dx; this.driver.z+=dz }
   }
   private abort() {
@@ -135,6 +191,12 @@ export class CityRuns {
     this.waiting=0
     this.retries=0
   }
-  cancel() { this.abort();this.active=undefined }
+  cancel() {
+    this.abort()
+    this.active=undefined
+    this.rival=undefined
+    this.startLine=undefined
+    this.recorder=undefined
+  }
   reset() { this.cancel();this.driver=undefined }
 }

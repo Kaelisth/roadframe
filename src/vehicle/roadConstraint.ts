@@ -1,4 +1,5 @@
 import type { RoadHit, RoadIndex } from '../map/roadIndex'
+import { sameNetwork, type Source } from '../map/types'
 import { roadSurfaceY } from '../map/roadSurface'
 
 /** Heading clockwise from north; velocities in scene metres per second. */
@@ -112,6 +113,22 @@ export class RoadConstraint {
     this.deck = roadSurfaceY('minor', 0)
   }
 
+  /** Retry only at a still-drivable position on the original deck. Reloaded
+   * streets can have new segment ordinals even when geometry is unchanged. */
+  restore(start:{key:string;x:number;z:number;heading:number;layer?:number;source:Source}) {
+    const {x,z,layer,source,heading}=start
+    if(!this.index.readyAt(x,z))return
+    const candidates=this.index.query(x,z,18).filter(h=>sameNetwork(source,h.source) &&
+      h.line.layer===layer && strip(h,x,z,this.halfCar).error<.025)
+    const cost=(h:RoadHit)=>(h.key===start.key?0:4)+1-Math.abs(alignment(h,heading))+h.distance*.12
+    const hit=candidates.sort((a,b)=>cost(a)-cost(b))[0]
+    if(!hit)return
+    this.reset()
+    this.road=hit
+    this.spawned=this.driven=true
+    this.deck=roadSurfaceY(hit.line.roadClass,hit.line.layer)
+    return this.deck
+  }
   recenter() { this.requested = true; this.emptyRevision = -1 }
 
   shift(dx: number, dz: number) {

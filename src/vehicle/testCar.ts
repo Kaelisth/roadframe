@@ -235,6 +235,14 @@ export class TestCar {
     setIncline(this.mesh.rotation,grade,this.position.x,this.position.z,-this.heading)
   }
 
+  get deck(){return this.position.y-this.ground}
+  restart(position:{x:number;z:number;heading:number},deck:number,grade?:Grade) {
+    this.reset(position.heading)
+    const {x,z}=position
+    this.ground=grade?.elevation(x,z)??0
+    this.position.set(x,this.ground+deck,z)
+    setIncline(this.mesh.rotation,grade,x,z,-this.heading)
+  }
   reset(heading=-Math.PI/2) {
     this.clearInput()
     this.heading = heading

@@ -2,7 +2,10 @@ import { sameNetwork } from '../map/types'
 import { arrival, gates, pointAt, type Start, type Trip } from './itinerary'
 import { gap, type Anchor, type Point, type Route, type RoutePoint } from './roadGraph'
 
-export type Driver = Start & { speed:number; sliding:boolean; recovering:boolean }
+export type Driver = Start & {
+  speed:number; sliding:boolean; recovering:boolean
+  model?:import('../vehicle/garage').VehicleModel; deck?:number; braking?:boolean; steering?:number
+}
 export interface Guide {
   route:Route
   cursor:number
@@ -12,6 +15,7 @@ export interface Guide {
   street:RoutePoint
   distance:number
   lost:boolean
+  rival?:import('./shadowRun').ShadowPose & {gold:boolean}
 }
 export type Grade = 'Gold' | 'Silver' | 'Bronze' | 'Finish'
 export interface Result {

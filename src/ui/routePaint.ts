@@ -25,6 +25,17 @@ export function drawRoute(g:CanvasRenderingContext2D, path:Route, scale:number, 
 }
 export function drawGuidance(g:CanvasRenderingContext2D,guide:Guide,scale:number,small=false) {
   drawRoute(g,guide.route,scale,'#4ff2cb',guide.cursor,small?.87:1.1)
+  if(guide.rival) {
+    const p=guide.rival
+    g.save()
+    g.translate(p.x,p.z);g.rotate(p.heading)
+    g.scale((small?.72:1)/scale,(small?.72:1)/scale)
+    g.beginPath()
+    g.moveTo(0,-7);g.lineTo(5,5);g.lineTo(0,3);g.lineTo(-5,5);g.closePath()
+    g.lineJoin='round';g.lineWidth=2.2
+    g.strokeStyle='#0b2139';g.stroke();g.fillStyle=p.gold?'#ffd363':'#77e4ff';g.fill()
+    g.restore()
+  }
   const goal=guide.goal
   g.save()
   g.translate(goal.x,goal.z)
