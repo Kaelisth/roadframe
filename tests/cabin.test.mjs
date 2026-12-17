@@ -186,3 +186,30 @@ test('both hinged wipers match the optical clock at each edge of the sweep on le
   wipers.dispose();material.dispose()
   assert.equal(count,1)
 })
+
+test('tile culling restores roads in the two looking glasses but never in a pavement reflection',async()=>{
+  const {TileVisibility,StreetView}=await load('map/visibility')
+  const {Mesh,BufferGeometry}=await import('three')
+  const tile=new Group(),cell=new TileVisibility(1000),view=new StreetView()
+  const mirror=new Auxiliary('Driver',220,74,25),roadMirror=new PerspectiveCamera()
+  roadMirror.layers.set(1)
+  const main=new PerspectiveCamera()
+  const objects=['buildings','roads','surfaces'].map(name=>{
+    const mesh=new Mesh(new BufferGeometry())
+    mesh.name=name
+    tile.add(mesh)
+    return mesh
+  })
+  for(const visible of [true,false,true]){
+    for(const o of objects)o.geometry.setDrawRange(0,visible?3:0)
+    view.update(mirror.eye,.003,1.43)
+    cell.update(view,tile)
+    for(const o of objects){
+      assert.equal(o.layers.test(mirror.eye.layers),visible)
+      assert.equal(o.layers.test(roadMirror.layers),visible&&o.name==='buildings')
+      assert.equal(o.layers.test(main.layers),visible)
+    }
+  }
+  for(const o of objects){o.material.dispose();o.geometry.dispose()}
+  mirror.dispose()
+})

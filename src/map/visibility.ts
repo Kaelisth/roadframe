@@ -184,7 +184,10 @@ export class TileVisibility {
       if (object instanceof InstancedMesh) object.layers.mask = object.count ? 3 : 0
       else if ('geometry' in object) {
         const active = (object.geometry as BufferGeometry).drawRange.count !== 0
-        object.layers.mask = active ? (object.name === 'buildings' ? 3 : 1) : 0
+        // Preserve the surface bit installed by TileStream. Auxiliary
+        // rear and bend cameras see layer 2; wet reflection cameras
+        // use layer 1 alone so a road can never reflect itself.
+        object.layers.mask = active ? (object.name === 'buildings' ? 3 : 5) : 0
       }
     }
   }
