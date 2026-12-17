@@ -9,6 +9,7 @@ interface Stage {
   root:Group
   field?:import('./groundLight').LampField
   update(dt:number,night:number,rain:boolean,high:boolean,x:number,z:number):void
+  castShadows?(field:import('./travellingShade').TravellingShade):void
   prepareView?(camera:Camera):void
   dispose():void
 }
@@ -72,6 +73,7 @@ export class Quarter {
   }
   get auxiliary(){return this.stage?.auxiliary}
   get field(){return this.stage?.field}
+  castShadows(field:import('./travellingShade').TravellingShade){this.stage?.castShadows?.(field)}
   prepareView(camera:Camera) { this.stage?.prepareView?.(camera) }
   dispose() {
     if(this.stage)this.revision++

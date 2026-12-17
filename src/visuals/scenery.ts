@@ -47,6 +47,7 @@ export class Scenery {
   get auxiliary(){return this.quarter.auxiliary}
   get revision(){return this.quarter.revision}
   get field(){return this.quarter.field}
+  castShadows(field:import('./travellingShade').TravellingShade){this.quarter.castShadows(field)}
   prepareView(camera:Camera) {this.quarter.prepareView(camera)}
   update(x:number,z:number,allow:boolean,preset:LightingPreset,weather:WeatherKind,city:string,revision:number,dt:number,high=true) {
     if (this.disposed) return 0

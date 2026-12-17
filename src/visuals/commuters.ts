@@ -96,6 +96,7 @@ export class Commuters {
     }
   }
 
+  castShadows(field:import('./travellingShade').TravellingShade){this.batch.castShadows(field)}
   prepareView(camera:Camera) { this.batch.prepareView(camera) }
   dispose() { this.batch.dispose() }
 }

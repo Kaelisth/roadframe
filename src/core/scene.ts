@@ -202,6 +202,7 @@ export class DrivingScene {
     this.renderer.shadowMap.enabled = this.sun.castShadow
     this.shadowRevision = -1
     if (!this.sun.castShadow) {
+      this.groundLight.moving.dispose()
       this.sun.shadow.map?.dispose()
       this.sun.shadow.map = null
       this.mirror.dispose()
@@ -365,6 +366,7 @@ export class DrivingScene {
     this.sun.shadow.map?.dispose()
     this.sun.shadow.map = null
     this.groundLight.invalidate()
+    this.groundLight.moving.dispose()
     this.renderer.info.autoReset = false
     this.refreshScenery()
     this.resize()
@@ -379,6 +381,7 @@ export class DrivingScene {
 
   render(stream: TileStream, wet: boolean, revision: number, paused = false) {
     this.renderer.info.reset()
+    this.groundLight.moving.render(this.renderer)
     this.dome.mesh.position.copy(this.camera.position)
     const p = this.undercarriage
     const waterDepth=stream.basinFrame(this.plaza.basin)

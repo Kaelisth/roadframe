@@ -44,6 +44,11 @@ export class WalkerBatch {
     mesh.instanceColor!.setUsage(DynamicDrawUsage)
   }
 
+  castShadows(field:import('./travellingShade').TravellingShade,origin:Object3D=this.mesh){
+    const {x,z}=origin.position
+    for(let i=0;i<this.poses.length;i++)field.person(this.poses[i],this.seeds[i].seed,x,z,origin.scale.x)
+  }
+
   prepareView(camera:Camera,range=Infinity,min=0) {
     const {mesh,poses}=this,o=this.pose
     mesh.updateWorldMatrix(true,false)

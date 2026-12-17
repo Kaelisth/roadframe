@@ -1,4 +1,5 @@
 import { DataTexture, LinearFilter, Vector4, type Group, type WebGLProgramParametersWithUniforms } from 'three'
+import { TravellingShade } from './travellingShade'
 import type { TileData } from '../map/types'
 
 const SIZE = 384
@@ -19,6 +20,7 @@ type Source = { root?: Group; data?: TileData }
  */
 export class GroundLight {
   private readonly pixels = new Uint8Array(SIZE*SIZE*4)
+  readonly moving = new TravellingShade()
   readonly texture = new DataTexture(this.pixels,SIZE,SIZE)
   readonly chart = new Vector4(0,0,0,1)
   private valid = false
@@ -135,25 +137,34 @@ export class GroundLight {
   apply(shader: WebGLProgramParametersWithUniforms, strength: string) {
     shader.uniforms.uAmbience = {value:this.texture}
     shader.uniforms.uAmbienceChart = {value:this.chart}
-    const vary = 'varying vec2 vStreetUv; uniform vec4 uAmbienceChart;'
+    shader.uniforms.uMoving=this.moving.map
+    shader.uniforms.uMovingChart=this.moving.chart
+    const vary = 'varying vec4 vStreetUv; uniform vec4 uAmbienceChart; uniform vec3 uMovingChart;'
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n'+vary)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec2 surface = (modelMatrix*vec4(position,1.)).xz;
-        vStreetUv = (surface-uAmbienceChart.xy)*uAmbienceChart.z + .5;`)
+        vStreetUv.xy = (surface-uAmbienceChart.xy)*uAmbienceChart.z + .5;
+        vStreetUv.zw=(surface-uMovingChart.xy)*uMovingChart.z+.5;`)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n'+vary+'\nuniform sampler2D uAmbience;')
+      .replace('#include <common>', '#include <common>\n'+vary+'\nuniform sampler2D uAmbience,uMoving;')
       .replace('#include <opaque_fragment>', `
-        vec2 distanceToEdge = abs(vStreetUv-.5);
+        vec2 distanceToEdge = abs(vStreetUv.xy-.5);
         float weight = (1.-smoothstep(.32,.49,max(distanceToEdge.x,distanceToEdge.y))) * (${strength});
         if (weight>.001 && uAmbienceChart.z>0.) {
-          vec4 field = texture2D(uAmbience,vStreetUv)*weight;
+          vec4 field = texture2D(uAmbience,vStreetUv.xy)*weight;
           vec3 spill = field.r*vec3(.148,.073,.032) + field.g*vec3(.048,.117,.177) + field.a*vec3(.136,.082,.044);
           outgoingLight += spill * uAmbienceChart.w * (.73+.44*diffuseColor.rgb);
           outgoingLight *= 1.-.74*field.b;
         }
+        vec2 nearEdge=abs(vStreetUv.zw-.5);
+        float fadeShadow=1.-smoothstep(.401,.493,max(nearEdge.x,nearEdge.y));
+        if(fadeShadow>0. && uMovingChart.z>0.) {
+          float passingShade=texture2D(uMoving,vStreetUv.zw).r*fadeShadow;
+          outgoingLight*=1.-vec3(1.,.959,.866)*passingShade;
+        }
         #include <opaque_fragment>`)
   }
 
-  dispose() { this.field=undefined;this.texture.dispose() }
+  dispose() { this.moving.dispose();this.field=undefined;this.texture.dispose() }
 }

@@ -245,6 +245,7 @@ export function broadway() {
   const steel=m.join(root),art=led.build(root)
   return {
     root,
+    castShadows(shadow:import('./travellingShade').TravellingShade){visitors.castShadows(shadow)},
     prepareView(camera:Camera) {visitors.prepareView(camera)},
     update(dt:number,night:number,rain:boolean,high:boolean) {
       steel.light(.14+.86*night)

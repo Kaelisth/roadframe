@@ -167,6 +167,7 @@ function start(boot: Startup) {
     },
     exposeFrame() {
       if(!view || !photo || interrupted || disposed) return
+      castShadows()
       return view.takePhoto(stream,wet,index.revision,car.position)
     },
     onModel(next) {
@@ -356,6 +357,17 @@ function start(boot: Startup) {
     })
   }
 
+  function castShadows(){
+    if(view&&quality==='high'){
+      const shade=view.groundLight.moving
+      shade.begin(car.position.x,car.position.z,preset,weather)
+      if(!photo||photo.showCar)shade.vehicle(car.position.x,car.position.z,car.heading,1,model)
+      traffic.castShadows(shade)
+      commuters?.castShadows(shade)
+      scenery?.castShadows(shade)
+    }
+  }
+
   function tick(time: number) {
     if (disposed || interrupted) return
     const duration = lastTime ? (time - lastTime) / 1000 : 0
@@ -455,6 +467,7 @@ function start(boot: Startup) {
     // Keep the lightweight startup screen until the centre has geometry.
     // Compiling an empty city can otherwise starve local map decoding.
     if (!boot.waiting || index.readyAt(car.position.x,car.position.z)) {
+      castShadows()
       view?.render(stream, wet, index.revision, paused)
       if (boot.waiting) boot.ready()
     }

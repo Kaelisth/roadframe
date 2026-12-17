@@ -66,6 +66,7 @@ export class Strollers {
       this.distant.model.setRain(rain)
     }
   }
+  castShadows(field:import('./travellingShade').TravellingShade){this.batch?.castShadows(field,this.parent)}
   prepareView(camera:Camera){
     this.batch?.prepareView(camera,36)
     this.distant?.prepareView(camera,165,36)

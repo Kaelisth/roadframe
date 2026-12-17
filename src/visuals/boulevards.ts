@@ -28,6 +28,7 @@ export function boulevards(id:TreeChart) {
       lan?.update(night,high)
       trees.update(dt,high)
     },
+    castShadows(shadow:import('./travellingShade').TravellingShade){feet?.castShadows(shadow)},
     prepareView(camera:Camera) {
       trees.prepareView(camera)
       lan?.prepareView(camera)

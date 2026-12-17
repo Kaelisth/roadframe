@@ -375,6 +375,14 @@ export class Traffic {
     if (this.rears.instanceColor) this.rears.instanceColor.needsUpdate = true
   }
 
+  castShadows(field:import('../visuals/travellingShade').TravellingShade){
+    for(const [i,car] of this.drivers.entries()){
+      if(car.presence<=0||car.covered)continue
+      const alpha=car.presence**2*(3-2*car.presence)
+      field.vehicle(car.x,car.z,-car.yaw,alpha,fleetModel[i])
+    }
+  }
+
   /** Map rendering never touches the instance matrices or mutates a route. */
   visitDrivers(draw: (x: number, z: number, yaw: number, alpha: number) => void) {
     for (const car of this.drivers) if (car.presence > 0) draw(car.x, car.z, -car.yaw, car.presence)
