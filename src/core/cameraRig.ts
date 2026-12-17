@@ -89,7 +89,14 @@ export class CameraRig {
           + Math.min(4, 10 * Math.max(0, .45 - this.camera.aspect))
         const space = Math.min(1,Math.max(.03,(roadWidth-4.2)/3.6))
         this.shoulder = reset ? space : this.shoulder + (space-this.shoulder)*(1-Math.exp(-5*dt))
-        const side = blend((-1.95 + 1.83 * this.closeFraming) * Math.max(.07, 1 - 1.64 * portrait) * this.shoulder,preset && preset.side*(1-portrait*.93))
+        // The peak lies 24° to the left of the Kawaguchi carriageway.
+        // Retain that bearing when the screen narrows. Moving to the extra
+        // shoulder also leaves both mirrors and the opposite lane in shot.
+        const tall=Math.min(1,portrait*2)
+        const tower=preset===viewpoints['tokyo-tower'] || preset===viewpoints.eiffel
+        const stillSide=preset===viewpoints.fuji ? (back+.52)*(.311+.063*tall)
+          : preset && preset.side*(1-portrait*.93)+(preset===viewpoints['tokyo-tower']?.93*tall:0)
+        const side = blend((-1.95 + 1.83 * this.closeFraming) * Math.max(.07, 1 - 1.64 * portrait) * this.shoulder,stillSide)
         const height = blend(2.23 + .94 * this.closeFraming,preset?.eye) + .34 * portrait
         const orbitWeight = 1 - Math.exp(-(this.parked ? 23 : 5.5)*dt)
         this.spin += (this.azimuth-this.spin) * orbitWeight
@@ -98,14 +105,14 @@ export class CameraRig {
         this.inspecting += (focus-this.inspecting)*orbitWeight
         const lead = blend(1.3 + 2.6 * this.closeFraming,preset?.lead)*(1-this.inspecting)
         const aimHeight = blend(1.34 - .49 * this.closeFraming + .28 * portrait,
-          preset && height+preset.rise*(back+lead)/(preset.back+preset.lead))
+          preset && height+(preset.rise+(tower?.35*tall:0))*(back+lead)/(preset.back+preset.lead))
         this.target.set(car.x + s * lead, car.y + aimHeight - .50*this.inspecting, car.z - c * lead)
         const sin = Math.sin(this.yaw+this.spin), cos = Math.cos(this.yaw+this.spin)
         // Keep the whole car in shot when a portrait display sees the long side.
         const orbitRadius = back * Math.cos(this.pitch) + Math.abs(Math.sin(this.spin))*portrait*7.3
         this.eye.set(car.x - sin * orbitRadius + cos * side, car.y + height + back*Math.sin(this.pitch),
           car.z + cos * orbitRadius + sin * side)
-        targetFov = blend(56 + 9 * speedRatio,preset?.fov)
+        targetFov = blend(56 + 9 * speedRatio,preset && preset.fov+(tower?4:preset===viewpoints.fuji?7:0)*tall)
         break
       }
       case 'cockpit': {

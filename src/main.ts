@@ -220,6 +220,7 @@ function start(boot: Startup) {
     debug.update(0, 0)
     traffic.reset()
     traffic.setDriveSide(city.driveSide)
+    traffic.setDistrict(city.id)
     radio.setLocation(city)
     applyWeather(manualWeather, manualWet)
     weatherSync = 'manual'

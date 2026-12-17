@@ -82,3 +82,48 @@ test('traffic uses three batches, mirrors lanes with local drive side, and survi
   assert.equal(scene.children.length, 0)
   index.dispose()
 })
+
+test('five fleet profiles share the same three draws and wheel parameters compact along with the correct taxi',async()=>{
+  const {cabPaint,fleetModel}=await server.ssrLoadModule('/src/vehicle/fleet.ts')
+  const {Color,PerspectiveCamera}=await import('three')
+  assert.deepEqual([...new Set(fleetModel)].sort(),[0,1,2,3,4])
+  assert.equal(cabPaint('brooklyn'),cabPaint('new-york'))
+  assert.notEqual(cabPaint('new-york'),cabPaint('tokyo'))
+  const scene=new Scene(),traffic=new Traffic(scene,{})
+  const observed=new Map()
+  try {
+    const [body,head,tail]=scene.children
+    assert.equal(body.geometry.attributes.aDrive,head.geometry.attributes.aDrive)
+    assert.equal(body.geometry.attributes.aDrive,tail.geometry.attributes.aDrive)
+    const ids=new Set(body.geometry.attributes.carPart.array)
+    assert.ok(ids.size>=11)
+    for (const mesh of scene.children) {
+      for(const item of [mesh,mesh.geometry,mesh.material]) {
+        observed.set(item,0)
+        item.addEventListener('dispose',()=>observed.set(item,observed.get(item)+1))
+      }
+      const g=mesh.geometry
+      for(const name of ['position','normal']) assert.ok(g.attributes[name].array.every(Number.isFinite))
+      assert.ok(g.index.array.every(j=>j<g.attributes.position.count))
+      assert.ok(g.index.count/3<4000)
+    }
+    for(const [i,d] of traffic.drivers.entries())
+      Object.assign(d,{presence:1,x:0,y:.31,z:i===2?-22:88,spin:i*.125,steer:i*.0625})
+    const camera=new PerspectiveCamera(66,1,.05,450)
+    camera.position.set(0,2,0)
+    camera.lookAt(0,1,-30)
+    camera.updateMatrixWorld()
+    for(const district of ['tokyo','new-york','paris']) {
+      traffic.setDistrict(district)
+      traffic.prepareView(camera)
+      for(const mesh of scene.children) assert.equal(mesh.count,1)
+      const pose=body.geometry.attributes.aDrive.array
+      assert.deepEqual(Array.from(pose.slice(0,3)),[3,.25,.125])
+      const tint=new Color()
+      body.getColorAt(0,tint)
+      const expected=new Color(cabPaint(district))
+      assert.ok(Math.abs(tint.r-expected.r)+Math.abs(tint.g-expected.g)+Math.abs(tint.b-expected.b)<1e-5)
+    }
+  } finally {traffic.dispose()}
+  for(const n of observed.values()) assert.equal(n,1)
+})

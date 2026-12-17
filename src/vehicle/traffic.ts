@@ -1,192 +1,18 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute,
-  type Camera, Frustum, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, type Scene, Sphere,
+  Color, DynamicDrawUsage, type Camera, Frustum, InstancedBufferAttribute, InstancedMesh,
+  Matrix4, Object3D, type Scene, Sphere,
 } from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { bodyGeometry, fleetLights, fleetPaint, lamps, cabPaint, fleetModel } from './fleet'
 import type { Crossings } from '../map/crossings'
 import type { RoadHit, RoadIndex } from '../map/roadIndex'
 import type { DriveSide } from '../core/cities'
 import { roadSurfaceY } from '../map/roadSurface'
 
-const COUNT = 20
+const COUNT = fleetModel.length
 const JOIN = 0.6 // metres, including MVT quantisation on a shared road node
 const palette = ['#ecf2ff', '#325884', '#232732', '#adb7c2', '#c33821', '#f6ebd8', '#49656e', '#e1a341']
 type PointOfView = {x:number; y:number; z:number}
 type Direction = 1 | -1
-type Point = [number, number, number]
-
-function painted(source: BufferGeometry, hex: string) {
-  const geometry = source.index ? source.toNonIndexed() : source
-  if (geometry !== source) source.dispose()
-  geometry.deleteAttribute('uv')
-  const color = new Color(hex)
-  const colors = new Float32Array(geometry.getAttribute('position').count * 3)
-  for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i)
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  return geometry
-}
-
-function ring(w: number, y: number, front: number, rear: number, b: number): Point[] {
-  const section: Point[] = []
-  for (const [sx,sz] of [[-1,1],[1,1],[1,-1],[-1,-1]]) {
-    const end = sz<0 ? front : rear
-    for (let i=0;i<=3;i++) {
-      const angle = Math.PI/6*(sx*sz < 0 ? i : 3-i)
-      section.push([sx*(w-b+b*Math.cos(angle)), y, end+sz*b*(Math.sin(angle)-1)])
-    }
-  }
-  return section
-}
-
-function shell(bottom: Point[], top: Point[], color: string, cap=false) {
-  const p: number[] = []
-  for (let i = 0; i < top.length; i++) {
-    const j = (i + 1) % top.length
-    p.push(...bottom[i], ...bottom[j], ...top[j], ...bottom[i], ...top[j], ...top[i])
-    if (cap && i > 0 && j > i) p.push(...top[0], ...top[i], ...top[j])
-  }
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(p, 3))
-  geometry.computeVertexNormals()
-  return painted(geometry, color)
-}
-
-function merged(parts: BufferGeometry[]) {
-  const unified = mergeGeometries(parts)!
-  for (const part of parts) part.dispose()
-  return unified
-}
-
-function bodyGeometry() {
-  const sill = ring(.819,.185,-2.065,2.06,.16)
-  const belt = ring(.885,.62,-2.18,2.122,.242)
-  const shoulder = ring(.866,.812,-2.12,2.095,.296)
-  const hood = ring(.806,.913,-1.51,1.86,.22)
-  const canopy = ring(.802,.921,-1.16,1.632,.138)
-  const roof = ring(.65,1.425,-.464,1.042,.124)
-  const parts = [
-    shell(ring(.952,.012,-2.22,2.16,.38), ring(.914,.016,-2.17,2.14,.38),'#08090c',true),
-    shell(sill,ring(.866,.285,-2.135,2.107,.183),'#191d25'),
-    shell(ring(.866,.283,-2.135,2.107,.183),belt,'#d2d5db'),
-    shell(belt,shoulder,'#ffffff'),
-    shell(shoulder,hood,'#ffffff'),
-    shell(hood,canopy,'#ffffff'),
-    shell(canopy,roof,'#192b39'),
-    shell(roof,ring(.603,1.461,-.407,1.026,.141),'#fdfdfd',true),
-  ]
-  function trim(w: number,h: number,d: number,x: number,y: number,z: number,hex: string, roll=0) {
-    parts.push(painted(new BoxGeometry(w,h,d).rotateZ(roll).translate(x,y,z),hex))
-  }
-  trim(1.125,.213,.081,0,.465,-2.156,'#0b101b')
-  trim(1.35,.074,.042,0,.671,-2.171,'#171f26')
-  trim(.082,.061,.042,0,.677,-2.182,'#b2bec7')
-  trim(.42,.126,.028,0,.475,-2.205,'#b9bcc1')
-  trim(.311,.048,.011,0,.481,-2.219,'#4b5057')
-  for (const h of [.405,.456,.509]) trim(1.06,.013,.015,0,h,-2.195,'#515660')
-  trim(1.51,.039,.115,0,.253,-2.102,'#0b1118')
-  trim(1.42,.145,.034,0,.713,2.119,'#240f19')
-  trim(1.26,.014,.061,0,.796,2.112,'#aab3ba')
-  trim(.495,.165,.028,0,.486,2.122,'#161926')
-  trim(.428,.126,.026,0,.489,2.144,'#b9bec4')
-  trim(.294,.049,.014,0,.498,2.158,'#484f5a')
-  trim(1.59,.092,.12,0,.248,2.058,'#101721')
-  for (const side of [-1,1]) {
-    trim(.082,.546,.086,side*.734,1.165,.19,'#151d25',side*.29)
-    trim(.48,.137,.093,side*.492,.732,-2.139,'#151a21',side*.077)
-    trim(.149,.151,.07,side*.684,.433,-2.139,'#1c2227')
-    trim(.123,.028,.067,side*.681,.382,-2.147,'#a4abbd')
-    trim(.037,.041,1.686,side*.87,.342,.006,'#272c30')
-    for (const z of [.008,1.086]) trim(.041,.034,.171,side*.883,.758,z,'#929eaa')
-    trim(.055,.103,.196,side*.858,.874,-.837,'#111418')
-    trim(.042,.029,2.38,side*.797,.939,.234,'#858f97')
-    trim(.194,.115,.194,side*.926,.94,-.83,'#232735')
-    trim(.155,.074,.054,side*.929,.94,-.739,'#68778c')
-    trim(.18,.066,.061,side*.55,.241,2.10,'#797f83')
-    trim(.196,.039,.08,side*.614,.365,2.086,'#5d1f26')
-    trim(.086,.493,.055,side*.744,1.159,.875,'#18222d',side*.286)
-    for (const z of [-1.322,1.328]) {
-      const tyre = new CylinderGeometry(.336,.336,.202,12).rotateZ(Math.PI/2)
-        .translate(side*.813,.336,z)
-      const rim = new CylinderGeometry(.224,.224,.022,10).rotateZ(Math.PI/2)
-        .translate(side*.916,.336,z)
-      parts.push(painted(tyre,'#12151a'),painted(rim,'#788591'))
-      const blades: number[] = []
-      for (let i=0; i<5; i++) {
-        const angle = i*Math.PI*.4
-        for (const [r,a] of [[.06,angle],[.195,angle-side*.364],[.195,angle+side*.36]]) {
-          blades.push(side*.93,.336 + Math.cos(a)*r,z+Math.sin(a)*r)
-        }
-      }
-      const wheel = new BufferGeometry()
-      wheel.setAttribute('position',new Float32BufferAttribute(blades,3))
-      wheel.computeVertexNormals()
-      parts.push(painted(wheel,'#343943'))
-    }
-  }
-  return merged(parts)
-}
-
-function lamps(front: boolean) {
-  const parts: BufferGeometry[] = [-1,1].flatMap(s => [
-    new BoxGeometry(.444,.035,.034).rotateZ(s*.08).translate(s*.494,.758,front?-2.189:2.135),
-    new BoxGeometry(.056,.041,.218).rotateY(s*(front ? .58 : -.58)).translate(s*.76,.775,front?-2.094:2.039),
-    new BoxGeometry(.195,.035,.037).translate(s*.533,.708,front?-2.19:2.139),
-  ])
-  if (!front) parts.push(new BoxGeometry(.33,.035,.034).translate(0,1.354,1.15))
-  // Light footprints share the front and rear lamp draws. No city-wide
-  // spotlights, shadow cameras or extra per-vehicle render targets.
-  parts.push(new PlaneGeometry(front ? 8.2 : 3.5,front ? 13 : 3.8)
-    .rotateX(-Math.PI/2).translate(0,.028,front ? -8.66 : 4.06))
-  return merged(parts)
-}
-
-function fleetLights() {
-  const lens = new MeshBasicMaterial({transparent:true,depthWrite:false,blending:AdditiveBlending})
-  lens.onBeforeCompile = shader => {
-    const field = 'varying vec3 vLampFootprint;'
-    shader.vertexShader = shader.vertexShader.replace('#include <common>','#include <common>\n'+field)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        float heightScale = length(instanceMatrix[1].xyz)/max(.0001,length(instanceMatrix[0].xyz));
-        if (heightScale>1.085 && position.y>1.) transformed.z+=.32;
-        vLampFootprint=vec3(position.xz,0.);
-        if (position.y<.1) {
-          vLampFootprint.z = cameraPosition.y > instanceMatrix[3].y+.06 ? 1. : -1.;
-        }`)
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>','#include <common>\n'+field)
-      .replace('#include <opaque_fragment>', `
-        if (vLampFootprint.z<0.) discard;
-        if (vLampFootprint.z>.5) {
-          bool front=vLampFootprint.y<0.;
-          float along=abs(vLampFootprint.y)-2.16;
-          float width=front ? .42+.178*along : .51+.163*along;
-          float side=(abs(vLampFootprint.x)-.608)/width;
-          float spread=exp2(-side*side*2.17);
-          float fade=front ? smoothstep(.85,3.4,along)*(1.-smoothstep(4.3,12.7,along)) :
-                             smoothstep(.0,.81,along)*(1.-smoothstep(.84,3.65,along));
-          diffuseColor.a *= fade*spread*(front ? .038 : .015)*smoothstep(1.,2.4,max3(outgoingLight));
-        }
-        #include <opaque_fragment>`)
-  }
-  return lens
-}
-
-function fleetPaint() {
-  const paint = new MeshStandardMaterial({ vertexColors:true, roughness:.32, metalness:.38 })
-  paint.name = 'Traffic · enamel and detailing'
-  paint.onBeforeCompile = shader => {
-    // Only the enamel takes the instance tint. Glass, rubber, number plates
-    // and brightwork retain their own finish in the same draw.
-    shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
-      if (color.r < .62) vColor.rgb = color.rgb;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-      float variant = length(instanceMatrix[1].xyz)/max(.0001,length(instanceMatrix[0].xyz));
-      if (variant > 1.085 && position.y > 1. && position.z > .8) {
-        transformed.z += smoothstep(.92,1.38,position.y)*.32;
-      }`)
-  }
-  return paint
-}
-
 interface Route {
   hit: RoadHit
   direction: Direction
@@ -210,6 +36,14 @@ interface Driver {
   presence: number
   retry: number
   braking: boolean
+  spin: number
+  steer: number
+  covered: boolean
+  maskX:number
+  maskZ:number
+  maskLayer?:number
+  maskDeck?:number
+  maskRevision:number
 }
 
 function yawOf(hit: RoadHit, direction: Direction) {
@@ -219,7 +53,9 @@ function yawOf(hit: RoadHit, direction: Direction) {
 /** Global instancing for the entire resident window. Routing retains the source
  * line's identity so a newly loaded tile cannot inherit the previous route. */
 export class Traffic {
-  private readonly bodies = new InstancedMesh(bodyGeometry(),fleetPaint(),COUNT)
+  private readonly evening={value:1}
+  private readonly motion=new InstancedBufferAttribute(new Float32Array(COUNT*3),3).setUsage(DynamicDrawUsage)
+  private readonly bodies = new InstancedMesh(bodyGeometry(),fleetPaint(this.evening),COUNT)
   private readonly running = new Color(1,1,1)
   private readonly stop = new Color(3,3,3)
   private readonly fronts = new InstancedMesh(lamps(true), fleetLights(), COUNT)
@@ -242,10 +78,12 @@ export class Traffic {
   private driveSide: DriveSide = 1
 
   constructor(scene: Scene, private readonly index: RoadIndex, private readonly lights?: Crossings) {
+    this.bodies.setColorAt(0,this.running)
     this.bodies.name = 'Traffic bodies'
     this.fronts.name = 'Traffic headlights'
     this.rears.name = 'Traffic taillights'
     for (const mesh of this.batches) {
+      mesh.geometry.setAttribute('aDrive',this.motion)
       mesh.count = 0
       mesh.frustumCulled = false
       mesh.layers.enable(1)
@@ -254,14 +92,23 @@ export class Traffic {
       scene.add(mesh)
     }
     for (let i = 0; i < COUNT; i++) {
-      this.drivers.push({ speed: 0, cruise: 6.5 + this.random() * 6, paint: new Color(palette[i % palette.length]),
-        x: 0, y: 0, z: 0, yaw: 0, retry: 0, presence: 0, braking: false })
+      this.drivers.push({ speed: 0, cruise: 6.5 + this.random() * 6, paint: new Color(), spin:0, steer:0,
+        x: 0, y: 0, z: 0, yaw: 0, retry: 0, presence: 0, braking: false, covered:false, maskX:Infinity, maskZ:Infinity, maskRevision:-1 })
     }
+    this.setDistrict('tokyo')
     this.setNightFactor(1)
   }
 
+  setDistrict(id:string) {
+    const taxi=cabPaint(id)
+    this.drivers.forEach((driver,i)=>{
+      const style=fleetModel[i]
+      driver.paint.set(style===3?taxi:style===4?'#e3ebed':palette[i % palette.length])
+    })
+  }
+
   setNightFactor(value: number) {
-    const n = Math.max(0, Math.min(1, value))
+    const n = this.evening.value = Math.max(0, Math.min(1, value))
     this.fronts.material.color.set('#d7edff').multiplyScalar(.82 + 3.5 * n)
     this.rears.material.color.set('#ff2824').multiplyScalar(1.09 + 3.33 * n)
   }
@@ -310,6 +157,9 @@ export class Traffic {
       driver.x = px
       driver.z = pz
       driver.speed = driver.cruise
+      driver.maskX=Infinity
+      driver.braking=false
+      driver.steer=0
       driver.yaw = yawOf(s, direction)
       driver.route = { hit: s, direction, t, enterT: t, lateralX: offset.x, lateralZ: offset.z, enterYaw: driver.yaw }
       return
@@ -401,7 +251,44 @@ export class Traffic {
     driver.z = h.az + h.tz * h.length * route.t + route.lateralZ + (offset.z - route.lateralZ) * u
     driver.y = roadSurfaceY(h.line.roadClass, h.line.layer)
     const yaw = yawOf(h, route.direction) - route.enterYaw
-    driver.yaw = route.enterYaw + Math.atan2(Math.sin(yaw), Math.cos(yaw)) * u
+    const nextYaw=route.enterYaw + Math.atan2(Math.sin(yaw), Math.cos(yaw)) * u
+    if(dt>0) {
+      const dTheta=nextYaw-driver.yaw
+      const distance=driver.speed*dt
+      const steer=-Math.atan2(2.65*Math.atan2(Math.sin(dTheta),Math.cos(dTheta)),Math.max(.08,distance))
+      driver.steer+=(Math.max(-.38,Math.min(.38,steer))-driver.steer)*(1-Math.exp(-dt*10))
+      driver.spin=(driver.spin-distance/.335)%(Math.PI*2)
+    }
+    driver.yaw=nextYaw
+  }
+
+  /** Road layers use centimetre offsets for depth ordering, not real deck
+   * clearance. Cull a crossing vehicle from the driving lens while it is
+   * under or above the player's carriageway. Its route and map dot keep
+   * moving. Cache the footprint instead of querying on every render pass. */
+  private occluded(driver:Driver,layer?:number) {
+    const line=driver.route?.hit.line
+    if (!line) return driver.covered
+    if (layer===undefined || line.layer===layer) return false
+    if (line.brunnel==='tunnel') return true
+    if (layer===driver.maskLayer && line.layer===driver.maskDeck && driver.maskRevision===this.index.revision &&
+        Math.abs(driver.maskX-driver.x)+Math.abs(driver.maskZ-driver.z)<1) return driver.covered
+    driver.maskX=driver.x
+    driver.maskZ=driver.z
+    driver.maskLayer=layer
+    driver.maskDeck=line.layer
+    driver.maskRevision=this.index.revision
+    const roads=this.index.query(driver.x,driver.z,22)
+    for (const h of roads) {
+      if (h.line.layer!==layer || h.distance>h.width*.5+3.3) continue
+      // Adjoining ramps change level at a shared endpoint. Do not blank
+      // traffic on a collinear continuation as it reaches the joint.
+      const route=driver.route!.hit
+      if (Math.abs(h.tx*route.tx+h.tz*route.tz)>.953 &&
+        (h.t<.001||h.t>.999) && (route.t<.001||route.t>.999)) continue
+      return true
+    }
+    return false
   }
 
   /** For clients that draw the whole fleet in a single view. */
@@ -432,6 +319,7 @@ export class Traffic {
           this.drive(driver, dt, playerX, playerZ, layer)
         }
       }
+      driver.covered=this.occluded(driver,layer)
       driver.presence = Math.max(0, Math.min(1, driver.presence + (driver.route ? 1 : -1) * dt * 3))
     }
   }
@@ -448,7 +336,7 @@ export class Traffic {
     }
     let row = 0
     for (const [i, driver] of this.drivers.entries()) {
-      if (!driver.presence) continue
+      if (!driver.presence || driver.covered) continue
       if (camera) {
         this.bound.center.set(driver.x,driver.y+.8,driver.z)
         if (!this.view.intersectsSphere(this.bound)) continue
@@ -465,8 +353,9 @@ export class Traffic {
       }
       this.pose.position.set(driver.x, driver.y, driver.z)
       this.pose.rotation.y = driver.yaw
-      const wagon = i%4 === 1
-      this.pose.scale.set(scale,scale*(wagon ? 1.12 : 1),scale*(wagon ? 1.04 : i%4 === 3 ? .94 : 1))
+      const model=fleetModel[i]
+      this.motion.setXYZ(row,model,driver.spin,driver.steer)
+      this.pose.scale.set(scale,scale,scale*(model===2?.904:model===1 || model===4?1.043:1))
       this.pose.updateMatrix()
       this.bodies.setColorAt(row, driver.paint)
       this.rears.setColorAt(row, driver.braking ? this.stop : this.running)
@@ -477,6 +366,7 @@ export class Traffic {
       mesh.count = row
       mesh.instanceMatrix.needsUpdate = true
     }
+    this.motion.needsUpdate=true
     if (this.bodies.instanceColor) this.bodies.instanceColor.needsUpdate = true
     if (this.rears.instanceColor) this.rears.instanceColor.needsUpdate = true
   }
@@ -494,7 +384,12 @@ export class Traffic {
   }
 
   reset() {
-    for (const driver of this.drivers) { driver.route = undefined; driver.retry = driver.presence = 0 }
+    for (const driver of this.drivers) {
+      driver.route=undefined
+      driver.retry=driver.presence=0
+      driver.covered=false
+      driver.maskRevision=-1
+    }
     this.revision = -1
     this.candidates = []
     for (const mesh of this.batches) mesh.count = 0

@@ -276,3 +276,45 @@ test('the hulls and turning radii stay on actual water, pause in place, and rele
     assert.equal(scene.children.length,0)
   }
 })
+
+test('the summit and both wing mirrors stay in the frame on portrait, landscape and tablet departures',()=>{
+  const city=EXCURSIONS.find(d=>d.id==='fuji')
+  const frame=new LocalFrame(city.lon,city.lat)
+  const summit=frame.toLocal(138.7274,35.3606)
+  const c=Math.cos(city.heading),s=Math.sin(city.heading)
+  const car=new Vector3(-1.84*c,.407,-1.84*s)
+  for(const aspect of [320/888,390/844,768/1024,1,4/3,16/9,22/9]) {
+    const cam=new PerspectiveCamera(56,aspect,.2,50000),rig=new CameraRig(cam)
+    rig.arrive(city.id)
+    rig.follow(car,city.heading,0,true)
+    cam.updateMatrixWorld()
+    const peak=new Vector3(summit.x,3776-842,summit.z).project(cam)
+    assert.ok(Math.abs(peak.x)<.8 && Math.abs(peak.y)<.83,[aspect,peak.x,peak.y])
+    for(const side of [-1,1]) {
+      const mirror=new Vector3(c*1.12*side+s*.62,.96,s*1.12*side-c*.62).add(car).project(cam)
+      assert.ok(Math.abs(mirror.x)<.95 && Math.abs(mirror.y)<.83)
+    }
+  }
+})
+
+test('Water Street traffic cannot project through Brooklyn Bridge and remains on the map while occluded',async()=>{
+  const city=EXCURSIONS.find(d=>d.id==='brooklyn')
+  const {roads}=streets(city,true)
+  const {Traffic}=await load('vehicle/traffic')
+  const scene=new Scene(),traffic=new Traffic(scene,roads)
+  try {
+    const h=roads.query(-11,-11,5).find(h=>h.line.name==='Water Street')
+    assert.ok(h && !h.line.layer)
+    const d=traffic.drivers[0]
+    Object.assign(d,{presence:1,x:-11,z:-11,y:.35,retry:1,
+      route:{hit:h,direction:1,t:h.t,enterT:h.t,lateralX:0,lateralZ:0,enterYaw:Math.PI/2}})
+    traffic.drivers.slice(1).forEach(driver=>driver.retry=10)
+    traffic.update(0,0,0,3)
+    assert.equal(scene.children[0].count,0)
+    let visible=0
+    traffic.visitDrivers(()=>visible++)
+    assert.equal(visible,1)
+    traffic.update(0,0,0,0)
+    assert.equal(scene.children[0].count,1)
+  } finally {traffic.dispose();roads.dispose()}
+})
