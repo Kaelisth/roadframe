@@ -1,4 +1,5 @@
-import { UnsignedByteType, type Texture, type WebGLRenderTarget } from 'three'
+import { contactShade } from './contactShade'
+import { UnsignedByteType, type PerspectiveCamera, type ShaderMaterial, type Texture, type WebGLRenderTarget } from 'three'
 import type { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import type { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
@@ -52,6 +53,7 @@ class CitySMAAPass extends SMAAPass {
   // r180 stores these handles under underscored names; its .d.ts still lists the former names.
   declare private readonly _edgesRT: WebGLRenderTarget
   declare private readonly _weightsRT: WebGLRenderTarget
+  declare readonly _materialBlend: ShaderMaterial
   declare private readonly _areaTexture: Texture
   declare private readonly _searchTexture: Texture
 
@@ -75,9 +77,10 @@ class CitySMAAPass extends SMAAPass {
 
 /** Optional passes run in linear light, before the composer's final ACES/sRGB output. */
 export class CinematicPost {
-  private active?: { smaa: CitySMAAPass; grade: ShaderPass }
+  private active?: { smaa: CitySMAAPass; grade: ShaderPass; contact?: ReturnType<typeof contactShade> }
 
-  constructor(private readonly composer: EffectComposer, private readonly output: OutputPass) {
+  constructor(private readonly composer: EffectComposer, private readonly output: OutputPass,
+    private readonly camera?: PerspectiveCamera) {
     // Output writes straight to the canvas. Keeping read/write stable lets us
     // free the unused ping-pong attachment when the two optional passes leave.
     output.needsSwap = false
@@ -96,18 +99,21 @@ export class CinematicPost {
     const at = this.composer.passes.indexOf(this.output)
     this.composer.insertPass(smaa, at)
     this.composer.insertPass(grade, at + 1)
-    this.active = { smaa, grade }
+    const contact = this.camera && contactShade(this.composer.readBuffer,smaa._materialBlend,this.camera)
+    this.active = { smaa, grade, contact }
   }
 
   setSpeed(metresPerSecond: number) {
     if (!this.active) return
     const t = Math.max(0, Math.min(1, (Math.abs(metresPerSecond) * 3.6 - 45) / 75))
     this.active.grade.uniforms.uMotion.value = t * t * (3 - 2 * t)
+    if (this.active.contact) this.active.contact.strength.value = 1-.24*t
   }
 
   dispose() {
     if (!this.active) return
-    const { smaa, grade } = this.active
+    const { smaa, grade, contact } = this.active
+    contact?.dispose()
     this.composer.removePass(smaa)
     this.composer.removePass(grade)
     smaa.dispose()

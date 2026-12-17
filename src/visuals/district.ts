@@ -136,6 +136,11 @@ export class District {
     }
     for (const wall of walls) {
       if (k.available<130) break
+      if (wall.distance<39 && wall.base<.65) {
+        const px=wall.x+wall.nz*wall.nearest, pz=wall.z-wall.nx*wall.nearest
+        const front = this.roads.query(px,pz,13).filter(s=>s.line.layer===0)
+        if (front.length) wall.clearance=Math.min(...front.map(s=>s.distance-s.width/2))
+      }
       arcade(k,wall,region,places,used)
     }
     k.commit()

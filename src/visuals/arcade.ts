@@ -5,7 +5,7 @@ export interface FacadeRun {
   x: number; z: number; nx: number; nz: number
   from: number; to: number; length: number
   base: number; top: number; height: number; seed: number
-  distance: number; nearest: number
+  distance: number; nearest: number; clearance?: number
 }
 
 const iron = 0x2b3945, bronze = 0x816149, silver = 0x9baeb6
@@ -26,6 +26,7 @@ export function arcade(k: DetailKit, w: FacadeRun, region: string, nearby: Place
   const wall = paris ? 0xd0b99a : stone ? 0xb49a83 : curtain ? 0x405668 : 0x84898b
   const trim = paris ? 0xbca587 : seed%4===0 ? bronze : iron
   const near = distance < 38
+  const confined = (w.clearance ?? distance) < 1.42
   const from = Math.max(w.from,w.nearest-52), to = Math.min(w.to,w.nearest+52)
   const mid = .5*(from+to), span = to-from
   if (span < .5) return
@@ -63,7 +64,7 @@ export function arcade(k: DetailKit, w: FacadeRun, region: string, nearby: Place
           k.box(u+s*.087,1.47,.163,.032,.56,.064,silver,.88)
           for (const t of [.265,.43]) k.box(u+s*bay*t,paneHeight*.5+.25,.065,.047,paneHeight-.23,.095,trim,.68)
         }
-        k.box(u,.48,.229,bay*.265,.15,.49,0x9a8c7e,.18)
+        if (!confined) k.box(u,.48,.229,bay*.265,.15,.49,0x9a8c7e,.18)
         k.box(u,paneHeight-.32,.085,bay*.23,.079,.12,trim,.77)
         k.box(u,paneHeight-.06,.14,bay*.91,.028,.128,0xffdeaa,.09,lit?2.6:1)
       }
@@ -75,7 +76,7 @@ export function arcade(k: DetailKit, w: FacadeRun, region: string, nearby: Place
         const score = Math.hypot(dx,dz)+.66*Math.abs(dx*nz-dz*nx)
         if (score < best && dx*nx+dz*nz < 3.5) { best = score; shop = p }
       }
-      const awning = (paris || salt%6<2) && bay>3.1 && top>4.2
+      const awning = !confined && (paris || salt%6<2) && bay>3.1 && top>4.2
       if (shop && bay>2.65 && distance<71) {
         const slot = k.signs.add(shop,shop.kind==='cafe' || shop.kind==='food' ? 'cafe':'shop',region)
         if (slot >= 0) {
@@ -97,7 +98,7 @@ export function arcade(k: DetailKit, w: FacadeRun, region: string, nearby: Place
           }
           for (const s of [-1,1]) k.box(u+s*bay*.42,paneHeight-.27,.654,.05,.048,1.24,iron,.35,0,-1,-.228)
         }
-      } else if (salt%3===1 || curtain) {
+      } else if (!confined && (salt%3===1 || curtain)) {
         k.box(u,paneHeight+.12,.536,bay,.101,1.09,trim,.64)
         k.box(u,paneHeight+.145,1.077,bay,.091,.055,silver,.63)
         k.box(u,paneHeight+.049,.9,bay*.92,.037,.08,0xffe5b2,.17,lit ? 1.65 : .5)

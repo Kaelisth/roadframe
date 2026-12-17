@@ -97,7 +97,7 @@ export class DrivingScene {
     this.composer.addPass(this.bloom)
     const output = new OutputPass()
     this.composer.addPass(output)
-    this.cinematic = new CinematicPost(this.composer, output)
+    this.cinematic = new CinematicPost(this.composer, output, this.camera)
     this.cinematic.setActive(true)
     this.setPreset('night')
     this.orbit = new OrbitInput(canvas,this.rig)
