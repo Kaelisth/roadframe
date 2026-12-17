@@ -177,10 +177,14 @@ export class StreetFurniture {
       const p=data.walks
       const mesh=add('Pedestrians',this.people.geometry,this.people.material,p.length/5)
       for (let j=0;j<p.length;j+=5) {
-        pose.position.set(p[j],p[j+4]+ground(p,j),p[j+1])
+        const walk=grade?.sidewalk(p[j],p[j+1],p[j+2],p[j+3])
+        pose.position.set(walk?.x??p[j],p[j+4]+(walk?.y??0),walk?.z??p[j+1])
         pose.rotation.y=p[j+2]
-        pose.scale.set(1,1,p[j+3])
+        pose.scale.set(1,1,walk?.span??p[j+3])
         pose.updateMatrix()
+        // Vertical component of the encoded path tangent. Visibility
+        // compaction copies this along with all other matrix elements.
+        pose.matrix.elements[9]=walk?.slope??0
         mesh.setMatrixAt(j/5,pose.matrix)
         mesh.setColorAt(j/5,tint.setHex(coatColor(p[j],p[j+1])))
       }

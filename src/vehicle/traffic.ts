@@ -122,7 +122,7 @@ export class Traffic {
   }
 
   private lane(hit: RoadHit, direction: Direction) {
-    const shift = this.driveSide * direction * Math.max(0, Math.min(3.2, hit.width * .24, hit.width / 2 - .96))
+    const shift = this.driveSide * direction * (hit.line.cable ? hit.width*.365 : Math.max(0, Math.min(3.2, hit.width * .24, hit.width / 2 - .96)))
     return { x: hit.tz * shift, z: -hit.tx * shift }
   }
 

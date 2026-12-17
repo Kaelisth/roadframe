@@ -1,4 +1,4 @@
-import { DEPARTURES } from './cities'
+import { DEPARTURES,departureByName } from './cities'
 import { finishes, type Finish } from '../vehicle/coupe'
 import { models } from '../vehicle/garage'
 import type { SourceMode } from '../map/types'
@@ -11,7 +11,7 @@ export function departure(search:string) {
   const q=new URLSearchParams(search)
   const pick=<T extends string>(key:string,values:readonly T[]):T=>
     values.find(v=>v===q.get(key))??values[0]
-  const city=DEPARTURES.find(d=>d.id===q.get('city'))??DEPARTURES[0]
+  const city=departureByName(q.get('city'))??DEPARTURES[0]
   const preset=pick<LightingPreset>('time',['night','dusk','day'])
   const weather=pick<WeatherKind>('weather',['clear','rain','fog'])
   const mode=pick<SourceMode>('source',['auto','atlas','mock'])

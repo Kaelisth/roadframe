@@ -6,14 +6,14 @@ import { midtown } from '../map/avenues'
 interface Stage {
   root:Group
   field?:import('./groundLight').LampField
-  update(dt:number,night:number,rain:boolean,high:boolean):void
+  update(dt:number,night:number,rain:boolean,high:boolean,x:number,z:number):void
   prepareView?(camera:Camera):void
   dispose():void
 }
 type Builder=()=>Stage
 const places=[
   ...precincts.map(({id,site,radius})=>({
-    ...site,range:radius+(id==='eiffel'?510:282),
+    ...site,range:id==='san-francisco'?1820:radius+(id==='eiffel'?510:282),
     load:()=>import('./boulevards').then(m=>()=>m.boulevards(id)),
   })),
   {...midtown,range:545,load:()=>import('./broadway').then(m=>m.broadway)},
@@ -62,7 +62,8 @@ export class Quarter {
       this.position()
       this.scene.add(this.stage.root)
     }
-    this.stage.update(dt,night,rain,high)
+    const a=this.anchors[next]
+    this.stage.update(dt,night,rain,high,(x-a.x)/a.scale,(z-a.z)/a.scale)
   }
   get field(){return this.stage?.field}
   prepareView(camera:Camera) { this.stage?.prepareView?.(camera) }

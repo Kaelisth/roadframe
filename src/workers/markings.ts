@@ -6,7 +6,7 @@ export type Section = {
   a: Point; b: Point; miterA: Point; miterB: Point
   width: number; lanes: number; deck: number; layer: number; owner: number; ordinal: number; last: boolean
   distance: number; length: number; curb: boolean; rail: boolean; sidewalk: boolean
-  paint: boolean; span?: 'gate'|'brooklyn'|'fuji'|'eiffel'|'tokyo-tower'
+  paint: boolean; cable?:boolean; span?: 'gate'|'brooklyn'|'fuji'|'eiffel'|'tokyo-tower'
 }
 export interface RoadBatch extends FacetBatch {
   setFinish(width: number, lanes: number, kind: number): void
@@ -99,6 +99,10 @@ export function paintRoad(batch: RoadBatch, s: Section, left: Interval[], right:
     const period = s.rail || s.span ? 13 : 11
     for (let lane=1;lane<s.lanes;lane++) {
       const x = laneWidth*lane-half
+      if (s.cable && lane===2){
+        for(const side of [-1,1])patch(from,to,side*.104-.056,side*.104+.056,0xf3b631)
+        continue
+      }
       for (let d=Math.floor((s.distance+from)/period)*period-s.distance;d<to;d+=period) {
         patch(Math.max(from,d),Math.min(to,d+period*.36),x-.085,x+.085,0xf2efe3)
       }

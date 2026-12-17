@@ -30,6 +30,7 @@ const zh: Record<string, string> = {
   'In progress':'任务进行中','Route expired':'路线已失效','The street network changed. Choose a fresh route.':'当前路网已更换，请重新选择路线。',
   'The pin is outside the reachable streets.':'标记点不在当前可达范围内。','Unable to reconnect to the route.':'无法返回原路线。',
   Close:'关闭',Best:'最佳',Refresh:'刷新',Gold:'金牌',Silver:'银牌',Bronze:'铜牌',Finish:'已抵达',
+  'Street scenes':'特色街道','Nob Hill':'诺布山',
   'Scenic drives':'风景线路','Golden Gate Bridge':'金门大桥','Eiffel Tower':'埃菲尔铁塔','Brooklyn Bridge':'布鲁克林大桥',
   'Tokyo Tower':'东京塔','Lake Kawaguchi':'河口湖 · 远眺富士山',Fujikawaguchiko:'富士河口湖町',
   Tokyo: '东京', Shibuya: '涩谷', Japan: '日本', 'San Francisco': '旧金山', 'Financial District': '金融区',

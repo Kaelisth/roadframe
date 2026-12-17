@@ -1,4 +1,4 @@
-import { customDestination, DEPARTURES, EXCURSIONS, DESTINATIONS, type Destination } from '../core/cities'
+import { customDestination, departureByName,STREET_STARTS, EXCURSIONS, DESTINATIONS, type Destination } from '../core/cities'
 import type { CameraMode } from '../core/scene'
 import type { WeatherKind } from '../visuals/atmosphere'
 import type { RadioState } from '../audio/localRadio'
@@ -62,6 +62,9 @@ export function driveSettingsMarkup() {
         ${DESTINATIONS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
         <optgroup label="Scenic drives">
           ${EXCURSIONS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
+        </optgroup>
+        <optgroup label="Street scenes">
+          ${STREET_STARTS.map(place => `<option value="${place.stop}">${place.city} · ${place.district}</option>`).join('')}
         </optgroup>
         <option value="custom">Custom coordinates</option>
       </select><button type="submit" class="rf-go" data-action="teleport" aria-label="Go to destination">Go ${icon('forward',14)}</button></div>
@@ -200,7 +203,7 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
     event.preventDefault()
     const place = destination.value === 'custom'
       ? customDestination(lat.valueAsNumber, lon.valueAsNumber, side.value === '1' ? 1 : -1)
-      : DEPARTURES.find(place => place.id === destination.value)
+      : departureByName(destination.value)
     if (!place) { form.reportValidity(); return }
     actions.onTeleport(place)
     close(true)
@@ -249,7 +252,7 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
     update(state: DriveSettingsState, translated = false) {
       if (city !== state.city) {
         city = state.city
-        destination.value = city.id
+        destination.value = city.stop??city.id
         lat.value = String(city.lat)
         lon.value = String(city.lon)
         side.value = String(city.id === 'custom' ? city.driveSide : -1)

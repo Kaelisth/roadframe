@@ -75,6 +75,22 @@ export class Grade {
     cut(v,dz/this.step)
     cut(u+v,(dx+dz)/this.step)
   }
+  /** A shader-driven pedestrian walks along one straight line. Choose the
+   * longest unbroken part of the pavement, so the shoe height is an exact
+   * affine function of travelled distance without per-frame CPU updates. */
+  sidewalk(x:number,z:number,bearing:number,span:number) {
+    const dx=Math.sin(bearing)*span,dz=Math.cos(bearing)*span
+    const ox=x-dx*.5,oz=z-dz*.5
+    const splits=new Set([0,1])
+    this.breaks(ox,oz,dx,dz,splits)
+    const cuts=[...splits].sort((a,b)=>a-b)
+    let a=0,b=0
+    for(let i=1;i<cuts.length;i++){
+      if(cuts[i]-cuts[i-1]>b-a){a=cuts[i-1];b=cuts[i]}
+    }
+    const low=this.elevation(ox+dx*a,oz+dz*a),high=this.elevation(ox+dx*b,oz+dz*b)
+    return {x:ox+dx*(a+b)*.5,z:oz+dz*(a+b)*.5,y:(low+high)*.5,span:span*(b-a),slope:high-low}
+  }
   /** Rise per horizontal metre along a unit vector. A wheelbase filter
    * keeps a rigid vehicle stable as the two axles straddle a cell edge. */
   rise(x:number,z:number,dx:number,dz:number,half=1.44) {

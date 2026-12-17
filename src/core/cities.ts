@@ -13,6 +13,9 @@ export interface Destination {
   readonly lon: number
   readonly driveSide: DriveSide
   readonly heading?:number
+  /** Alternate drop within a district, sharing its map and travel stamps. */
+  readonly stop?:string
+  readonly laneOffset?:number
 }
 
 export const DESTINATIONS: readonly Destination[] = [
@@ -48,3 +51,11 @@ export const EXCURSIONS:readonly Destination[]=[
     lat:35.6560136,lon:139.7458275,driveSide:1,heading:.05 },
 ]
 export const DEPARTURES=[...DESTINATIONS,...EXCURSIONS]
+
+export const STREET_STARTS:readonly Destination[]=[
+  {...DESTINATIONS[1],stop:'nob-hill',district:'Nob Hill',lat:37.79212018,lon:-122.40861746,heading:1.4117,laneOffset:-4.96},
+]
+
+export function departureByName(code:string|null){
+  return DEPARTURES.find(d=>d.id===code)??STREET_STARTS.find(d=>d.stop===code)
+}

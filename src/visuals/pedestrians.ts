@@ -140,7 +140,7 @@ const motion = /* glsl */ `
     float stature = .914 + .143*fract(seed*51.777);
     // Encoded in the otherwise unused z scale. Restore metric proportions
     // before instancing and compensate the inverse normal transform.
-    float span = max(.1,length(instanceMatrix[2].xyz));
+    float span = max(.1,length(instanceMatrix[2].xz));
     float travel = seed*2. + uWalkTime*(1.12+.43*fract(seed*19.4))/span;
     float along = 1.-abs(mod(travel,2.)-1.);
     float heading = 3.14159265 * smoothstep(.934,1.,fract(travel));
@@ -212,8 +212,11 @@ const motion = /* glsl */ `
     p.xz = direction*p.xz;
     n.xz = direction*n.xz;
     p *= stature;
+    float rise=instanceMatrix[2].y;
+    p.y-=rise*p.z/span;
     p.z = p.z/span + along-.5;
-    n.z *= span;
+    n.y-=rise*n.z/span;
+    n.z *=(span*span+rise*rise)/span;
   }`
 
 export function pedestrians(plaza=false,compact=false) {

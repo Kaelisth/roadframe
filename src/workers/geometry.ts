@@ -1,4 +1,6 @@
 import { Grade } from '../map/grade'
+import { inCableDistrict } from '../map/california'
+import { tramway } from './tramway'
 import { drape } from './drape'
 import { mansard } from './mansard'
 import { spanInTile } from '../map/sights'
@@ -32,6 +34,7 @@ export interface RoadOptions {
   tunnel?: boolean
   plaza?: boolean
   cobbles?: boolean
+  cable?:boolean
 }
 
 const srgb = Array.from({ length: 256 }, (_, value) => {
@@ -198,6 +201,8 @@ export class TileBuilder {
   private readonly furniture: FurnitureSampler
   private readonly edges: RoadEdges
   private basin?:Basin
+  private cable?:ReturnType<typeof inCableDistrict>
+  private onLine=false
   private grade?:Grade
   private crossing?:ReturnType<typeof spanInTile>
   private waySequence = 0
@@ -205,6 +210,7 @@ export class TileBuilder {
   private readonly landmarks: ReturnType<typeof landmarkFootprints>
 
   constructor(readonly span: number, id?: TileId, private readonly planOnly = false, private readonly compact = false) {
+    if(id)this.cable=inCableDistrict(id,span)
     if (id && !planOnly)this.grade=Grade.tile(id,span)
     this.landmarks = id ? landmarkFootprints(id,span) : []
     this.furniture = new FurnitureSampler(span)
@@ -401,6 +407,11 @@ export class TileBuilder {
       if (crossing==='fuji') options={...options,lanes:2}
       if (crossing==='brooklyn') options={...options,width:12.94,lanes:3}
     }
+    if(this.cable && options.class==='tertiary' && !options.layer && !options.tunnel && !options.bridge &&
+        input.length>1 && this.cable.serves(input[0],input[input.length-1])){
+      options={...options,width:13.8,lanes:4,cable:true}
+      this.onLine=true
+    }
     const half = options.width * 0.5
     const rank = roadRank[options.class]
     if (!(half > 0) || !overlapsTile(input, this.span, Math.max((half + 2.6) * 2.5, half + (rank >= 2 ? 20 : 4)))) return
@@ -436,7 +447,7 @@ export class TileBuilder {
       const seg = segments[i]
       this.edges.add({
         a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
-        width: options.width, lanes, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
+        width: options.width, lanes, cable:options.cable, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
         distance: length, length: seg.len, span:crossing, curb: !crossing && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
         sidewalk: !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !crossing && (!!options.bridge || options.class === 'motorway'),
       })
@@ -464,6 +475,7 @@ export class TileBuilder {
         id: opts.id ?? '', roadClass: opts.class, width: opts.width, layer: opts.layer ?? 0,
         oneWay: opts.oneWay ?? 0, access: opts.access ?? 'unspecified',
         startNode, endNode,
+        ...(opts.cable && {cable:true}),
         ...(opts.name && { name: opts.name, nameEn: opts.nameEn }),
         brunnel: opts.bridge ? 'bridge' : opts.tunnel ? 'tunnel' : '',
       })
@@ -493,6 +505,7 @@ export class TileBuilder {
     const basin=this.basin?.active ? this.basin.drop : undefined
     this.basin?.land(this.batches.surfaces)
     this.edges.emit(this.batches.roads,this.furniture)
+    if(this.cable && this.onLine && source!=='mock')tramway(this.batches.roads,this.cable,this.span)
     if(this.grade) {
       drape(this.batches.roads,this.grade)
       drape(this.batches.surfaces,this.grade)

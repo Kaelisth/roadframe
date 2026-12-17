@@ -62,8 +62,8 @@ export function skylineMesh(key:string) {
           color+=emission*mask*smoothstep(.7,.94,light)*(.81*night+.39*dusk);
         }
         float haze=(1.-exp(-.000365*d))*(1.-.21*level);
-        float blend=(1.-haze)*smoothstep(410.,650.,d)*(1.-storm);
-        blend*=.79+.21*smoothstep(.0,.43,level);
+        float blend=(1.-haze)*smoothstep(410.,630.,d)*(1.-storm);
+        blend*=.07+.93*smoothstep(.01,.37,level);
         gl_FragColor=vec4(mix(horizon,color,blend),1.);
       }`,
   })

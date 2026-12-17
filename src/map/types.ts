@@ -37,6 +37,8 @@ export interface RoadLine {
   nameEn?: string
   points: Float32Array
   roadClass: RoadClass
+  /** The two inner lanes carry the California Street cable. */
+  cable?:boolean
   width: number
   layer: number
   oneWay: -1 | 0 | 1

@@ -93,7 +93,7 @@ test('Étoile ring, survey cuts and twelve radiating streets survive clipping in
 
 test('lanterns and avenue trees have radial clearance from every surface corridor',()=>{
   const lights=candelabra('paris'),trees=inventory('paris')
-  for(const [id,n,l] of [['paris',1308,470],['eiffel',3649,629],['san-francisco',776,0]]){
+  for(const [id,n,l] of [['paris',1308,470],['eiffel',3649,629],['san-francisco',761,0]]){
     const woods=inventory(id)
     assert.equal(woods.length,n)
     assert.equal(candelabra(id).length,l)

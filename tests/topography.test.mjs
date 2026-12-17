@@ -122,3 +122,20 @@ test('upright suspension, bumper and pursuit eyes share the local road pitch',()
   assert.equal(angles.x,0)
   assert.equal(angles.z,0)
 })
+
+test('GPU walking spans follow a single sidewalk triangle through turnarounds on steep slopes',()=>{
+  let truncated=0
+  for(let i=0;i<192;i++){
+    const x=-845+i*4.22, z=Math.cos(i*7.55)*129, bearing=i*.28
+    const path=height.sidewalk(x,z,bearing,19.59)
+    if(path.span<19.5)truncated++
+    assert.ok(path.span>4)
+    for(let j=0;j<=12;j++){
+      const q=j/12-.5
+      const px=path.x+Math.sin(bearing)*path.span*q,pz=path.z+Math.cos(bearing)*path.span*q
+      assert.ok(Math.hypot(px-x,pz-z)<9.796)
+      nearly(path.y+path.slope*q,height.elevation(px,pz),1e-6)
+    }
+  }
+  assert.ok(truncated>110)
+})
