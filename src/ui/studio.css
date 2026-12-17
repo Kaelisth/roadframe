@@ -1,0 +1,114 @@
+#ui.rf-shooting > :not(.rf-studio,.rf-credits,.rf-google-credit) {visibility:hidden;pointer-events:none}
+#ui.rf-flat :is([data-action=studio],[data-action=shoot],.rf-studio-key) {display:none}
+.rf-studio {
+  position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;
+  padding:0;border:0;overflow:hidden;user-select:none;color:#f6f9ff;
+  background:none;pointer-events:auto;overscroll-behavior:none;
+}
+.rf-studio::backdrop {background:transparent}
+.rf-film-area {position:absolute;inset:0;cursor:grab;touch-action:none;outline:none}
+.rf-film-area:active {cursor:grabbing}
+.rf-thirds {
+  position:absolute;inset:33.333333% 0;border-block:1px solid #fffe;
+  opacity:.45;filter:drop-shadow(0 0 1px #141d2b);pointer-events:none
+}
+.rf-thirds:after {content:"";position:absolute;inset:-101% 33.33333%;border-inline:1px solid #fff}
+.rf-studio header {
+  position:absolute;top:var(--rf-above);left:var(--rf-left);right:var(--rf-right);
+  display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none;
+}
+.rf-film-bar,.rf-film-dials,.rf-print>div {
+  pointer-events:auto;display:flex;align-items:center;background:#101926e8;
+  border:1px solid #ffffff42;box-shadow:0 6px 24px #09101e40;backdrop-filter:blur(20px)
+}
+.rf-film-bar {border-radius:28px;height:44px;padding:0 3px}
+.rf-film-bar strong {padding:0 18px 0 4px;font-size:13px}
+.rf-film-bar button,.rf-film-slider button {width:36px;height:36px;color:#e0e8f1;border-radius:50%}
+.rf-film-bar button[aria-pressed=true] {background:#374659;color:#ffae7e}
+.rf-film-bar [data-lens=light] {margin-right:8px;color:#ffac7f}
+.rf-film-bar [data-lens=light]:after {content:"";position:absolute;margin-left:44px;width:1px;height:18px;background:var(--rf-rule)}
+.rf-film-foot {
+  position:absolute;bottom:calc(var(--rf-below) + 37px);left:var(--rf-left);right:var(--rf-right);
+  display:grid;justify-items:center;gap:12px;pointer-events:none
+}
+.rf-studio [data-film-hint] {
+  position:absolute;bottom:calc(var(--rf-below) + 139px);left:var(--rf-left);right:var(--rf-right);
+  pointer-events:none;font-size:12px;text-align:center;text-shadow:0 1px 4px #000,0 1px 12px #000
+}
+.rf-studio [data-film-hint].rf-framing-tip {
+  top:calc(var(--rf-above) + 55px);bottom:auto;animation:rf-hide-tip 4.5s forwards
+}
+@keyframes rf-hide-tip {0%,58%{opacity:1}100%{opacity:0}}
+.rf-film-row {display:flex;align-items:center;gap:21px;width:min(100%,640px);min-width:0}
+.rf-film-dials {min-width:0;flex:1;border-radius:18px;padding:6px 9px;flex-direction:column;gap:2px}
+.rf-film-dials [role=group],.rf-film-slider {display:flex;width:100%;gap:2px;align-items:center}
+.rf-film-dials [role=group] button {
+  flex:1 0 auto;height:32px;padding:0 6px;border-radius:12px;color:var(--rf-muted);font-size:12px;font-weight:600;
+}
+.rf-film-dials [role=group] button[aria-pressed=true] {color:white;background:#435368}
+.rf-film-slider {padding:0 3px}
+.rf-film-slider button {flex:none;width:30px;height:32px}
+.rf-film-slider input {flex:1;min-width:1px;accent-color:var(--rf-orange);height:32px;touch-action:none}
+.rf-film-slider output {width:73px;text-align:center;border-left:1px solid var(--rf-rule);font-size:12px;font-variant-numeric:tabular-nums}
+.rf-studio .rf-shutter {
+  position:relative;flex:none;width:64px;height:64px;border-radius:50%;
+  background:#fc6e31;color:#fff;box-shadow:0 2px 16px #101a2988,0 0 0 3px #10192677,0 0 0 6px #fffffffa
+}
+.rf-shutter:active {transform:scale(.96)}
+.rf-shutter:disabled svg {animation:rf-turn 1.1s infinite linear}
+@keyframes rf-turn {to{ transform:rotate(360deg) }}
+.rf-studio.rf-review > :not(.rf-print,header) {visibility:hidden}
+.rf-studio.rf-review .rf-film-bar + .rf-film-bar {visibility:hidden}
+.rf-studio.rf-review {background:#070e1dee}
+.rf-print {
+  position:absolute;inset:calc(var(--rf-above) + 52px) var(--rf-right) calc(var(--rf-below) + 22px) var(--rf-left);
+  display:grid;grid-template-rows:minmax(0,1fr) 48px;justify-items:center;gap:18px
+}
+.rf-print img {
+  object-fit:contain;max-width:100%;max-height:100%;align-self:center;user-select:auto;
+  -webkit-touch-callout:default;-webkit-user-select:auto;box-shadow:0 8px 44px #030a15ab
+}
+.rf-print>div {padding:3px;gap:12px;border-radius:24px}
+.rf-print small {color:#bfcdde;white-space:nowrap;font-size:12px}
+.rf-print :is(a,button) {
+  display:inline-flex;align-items:center;gap:7px;border-radius:21px;padding:0 15px;height:39px;
+  font-size:13px;font-weight:650;white-space:nowrap
+}
+.rf-print a {background:var(--rf-orange);color:#121724}
+@media (hover:hover) {
+  .rf-film-dials button:hover,.rf-film-bar button:hover {background:#516176;color:white}
+  .rf-shutter:hover,.rf-print a:hover {background:#ff904a;text-decoration:none}
+}
+@media(max-width:680px){
+  .rf-film-row {gap:12px}
+  .rf-film-dials [role=group] button {padding:0 4px;font-size:11px}
+}
+@media(max-width:560px) {
+  .rf-film-row {flex-direction:column-reverse;gap:14px}
+  .rf-film-dials {width:100%;padding:4px 5px}
+  .rf-studio .rf-shutter {width:50px;height:50px}
+  .rf-film-dials [role=group] {gap:0}
+  .rf-film-dials [role=group] button {padding:0 3px;font-size:11px}
+  .rf-film-bar strong {font-size:12px;padding-right:10px}
+  .rf-film-foot {bottom:calc(var(--rf-below) + 29px)}
+  .rf-studio [data-film-hint] {font-size:11px;bottom:calc(var(--rf-below) + 179px)}
+  .rf-film-row .rf-shutter {align-self:flex-end;margin-right:6px}
+}
+@media(max-width:396px){
+  .rf-film-dials [role=group] {overflow-x:auto;scrollbar-width:none}
+  .rf-film-bar strong {display:none}
+  .rf-film-bar button {width:36px}
+  .rf-print :is(button,a) {padding-inline:8px;font-size:12px}
+  .rf-print>div {gap:6px}
+}
+@media(max-height:490px) {
+  .rf-film-foot {bottom:calc(var(--rf-below) + 21px)}
+  .rf-studio [data-film-hint].rf-framing-tip {display:none}
+  .rf-film-row {width:min(100%,520px)}
+  .rf-studio .rf-shutter {width:46px;height:46px}
+  .rf-film-bar {height:38px}
+  .rf-film-bar button {height:32px}
+  .rf-film-dials {padding:3px 6px;gap:0}
+  .rf-film-dials [role=group] button {height:27px}
+  .rf-print {inset-block:calc(var(--rf-above) + 40px) calc(var(--rf-below) + 11px);gap:6px}
+}

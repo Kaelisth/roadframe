@@ -96,6 +96,10 @@ export class RoadDebug {
     this.lines.visible = vertex > 0
   }
 
+  show(visible:boolean) {
+    if (this.lines) this.lines.visible=visible && this.lines.geometry.drawRange.count>0
+  }
+
   dispose() {
     if (!this.lines) return
     this.lines.removeFromParent()

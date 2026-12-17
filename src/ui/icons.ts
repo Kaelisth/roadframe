@@ -1,4 +1,8 @@
 const paths = {
+  aperture:'<circle cx="12" cy="12" r="9"/><path d="M14 3.4 20 14M5.2 6.3H16M3.8 15.7 9.4 6.3M10 20.6 4 10M18.8 17.7H8M20.2 8.3l-5.6 9.4"/>',
+  grid:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18m6-18v18M3 9h18M3 15h18"/>',
+  save:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
+  caption:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6 12h6M6 15h9"/>',
   flag: '<path d="M4 21V4c5.4-4 10.7 4 16 0v11c-5.3 4-10.6-4-16 0"/><path fill="currentColor" stroke="none" d="M4 4q4-2 8 0v5q4 2 8 0v6q-4 2-8 0V9q-4-2-8 0Z"/>',
   package: '<path d="m3 6.8 9-4.6 9 4.6v10.4l-9 4.6-9-4.6zM3 7l9 5 9-5m-9 5v9.5M7.5 4.5l9 5v4"/>',
   straight: '<path d="M12 21V3m-7 7 7-7 7 7"/>',

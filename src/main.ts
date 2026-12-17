@@ -1,6 +1,7 @@
 import { CityRuns } from './game/runs'
 import { Guidance } from './visuals/guidance'
 import { Scene, Vector3 } from 'three'
+import type { PhotoLens } from './core/photo'
 import { Startup, useMapMode } from './core/startup'
 import { AtlasPaint } from './ui/atlasPaint'
 import { LocalFrame } from './core/geo'
@@ -84,6 +85,7 @@ function start(boot: Startup) {
     if (!driveAudioRequested && (state.status === 'off' || state.status === 'unavailable')) muted = true
   })
   radio.setLocation(city)
+  let photo:PhotoLens|undefined
   let paused = false
   let fps = 0
   let elapsed = 0
@@ -100,6 +102,34 @@ function start(boot: Startup) {
   })
   const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
     onTeleport: teleport,
+    beginPhoto() {
+      if (!view) return
+      photo=view.beginPhoto(car.position,car.heading)
+      car.setExteriorVisible(true)
+      cockpit?.setMode('chase')
+      debug.show(false)
+      guidance?.dispose()
+      return photo
+    },
+    showPhotoCar() {
+      if(!photo) return
+      car.setExteriorVisible(photo.showCar)
+      car.mesh.visible=photo.showCar
+      view?.refreshScenery()
+    },
+    endPhoto() {
+      photo=undefined
+      car.mesh.visible=true
+      car.setExteriorVisible(cameraMode!=='cockpit')
+      cockpit?.setMode(cameraMode)
+      debug.show(true)
+      view?.endPhoto()
+      lastTime=0
+    },
+    exposeFrame() {
+      if(!view || !photo || interrupted || disposed) return
+      return view.takePhoto(stream,wet,index.revision,car.position)
+    },
     onModel(next) {
       model=next
       car.configure(model,city.driveSide)
@@ -311,7 +341,7 @@ function start(boot: Startup) {
       debug.invalidate()
     }
     updateStream()
-    debug.update(car.position.x, car.position.z)
+    if (!photo) debug.update(car.position.x, car.position.z)
     view?.follow(car.position, car.heading, dt, !wasPlaced && !!constraint.road, car.speed, city.driveSide, constraint.road?.width)
     const movingDt = paused ? 0 : dt
     const current=constraint.road
@@ -319,7 +349,7 @@ function start(boot: Startup) {
       x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
       speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
     } : undefined)
-    guidance?.update(movingDt,runs.guiding,runs.active?.trip.mode==='delivery')
+    guidance?.update(movingDt,photo?undefined:runs.guiding,runs.active?.trip.mode==='delivery')
     stream.advanceStreetLife(movingDt, weather === 'rain')
     traffic.advance(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
     landmarks?.update(car.position.x, car.position.z)
@@ -328,10 +358,10 @@ function start(boot: Startup) {
     view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && cameraMode === 'chase')
     cockpit?.update(movingDt, car.steering, car.speed, weather === 'rain', city.driveSide, car.throttle, preset)
     audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice)
-    if (view && cameraMode !== 'cockpit') stream.reflectStreet(car.reflections,car.position,index.revision)
+    if (view && (cameraMode !== 'cockpit' || photo)) stream.reflectStreet(car.reflections,car.position,index.revision)
     if (view && quality === 'high' && wet) {
       car.getTailLightSpan(tailLeft, tailRight)
-      stream.setCarReflection(tailLeft, tailRight, car.braking ? 1 : .4)
+      stream.setCarReflection(tailLeft, tailRight, photo && !photo.showCar ? 0 : car.braking ? 1 : .4)
     }
     if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
       !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt)

@@ -16,6 +16,7 @@ import { TireSpray } from '../visuals/spray'
 import { RainField } from '../visuals/weather'
 import { CinematicPost, protectHighlights } from '../visuals/cinematicPass'
 import { pixelRatio, ResolutionBudget, type Quality } from '../visuals/quality'
+import { PhotoLens, photoRatio } from './photo'
 import { OrbitInput } from './orbit'
 import { CameraRig, type CameraMode } from './cameraRig'
 export type { CameraMode } from './cameraRig'
@@ -37,6 +38,8 @@ export class DrivingScene {
   private readonly reflections = new Map<LightingPreset, WebGLRenderTarget>()
   private readonly rain = new RainField(this.scene)
   private spray?: TireSpray
+  private lens?:PhotoLens
+  private exposure=1
   private preset: LightingPreset = 'night'
   private weather: WeatherKind = 'clear'
   private quality: Quality = 'high'
@@ -165,7 +168,8 @@ export class DrivingScene {
     this.waterMirror.invalidate()
     this.ground.material.color.setHex(p.ground)
     this.scene.environmentIntensity = p.environmentIntensity
-    this.renderer.toneMappingExposure = p.exposure
+    this.exposure=p.exposure
+    this.renderer.toneMappingExposure = this.exposure*2**(this.lens?.ev??0)
     this.bloom.strength = p.bloomStrength
   }
 
@@ -213,6 +217,65 @@ export class DrivingScene {
     this.camera.updateProjectionMatrix()
   }
 
+  beginPhoto(car:Vector3,heading:number) {
+    if(!this.lens) this.lens=new PhotoLens(this.camera,car,heading)
+    this.orbit.release()
+    return this.lens
+  }
+
+  endPhoto() {
+    if(!this.lens) return
+    this.camera.fov=this.lens.projectionFov
+    this.camera.updateProjectionMatrix()
+    this.lens=undefined
+    this.renderer.toneMappingExposure=this.exposure
+    this.cinematic.setFocus(1,0)
+    this.refreshScenery()
+  }
+
+  /** Draw the shutter frame before copying it. This works with the normal
+   * non-preserved WebGL buffer. Only the detached 2D print survives a
+   * resize and the caller can encode it asynchronously. */
+  takePhoto(stream:TileStream,wet:boolean,revision:number,car:Vector3) {
+    if(!this.lens) throw new Error('No active photo lens')
+    const w=Math.max(1,this.canvas.clientWidth),h=Math.max(1,this.canvas.clientHeight)
+    const gl=this.renderer.getContext()
+    if (gl.isContextLost()) throw new Error('Renderer unavailable')
+    const limit=Math.min(this.renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
+    const ratio=photoRatio(w,h,this.quality==='high',limit)
+    const print=document.createElement('canvas')
+    try {
+      this.composer.setPixelRatio(ratio)
+      this.renderer.setDrawingBufferSize(w,h,ratio)
+      this.composer.setSize(w,h)
+      this.camera.aspect=w/h
+      this.camera.updateProjectionMatrix()
+      this.focus(car)
+      this.refreshScenery()
+      this.render(stream,wet,revision,true)
+      print.width=this.canvas.width
+      print.height=this.canvas.height
+      const ctx=print.getContext('2d',{alpha:false})
+      if (!ctx || gl.isContextLost()) throw new Error('Capture buffer unavailable')
+      ctx.drawImage(this.canvas,0,0)
+      return print
+    } finally {
+      this.resize()
+      this.refreshScenery()
+      // A buffer resize clears the onscreen frame. Restore it even if
+      // another animation frame will be throttled by the browser.
+      if (!gl.isContextLost()) this.render(stream,wet,revision,true)
+    }
+  }
+
+  private focus(car:Vector3) {
+    const lens=this.lens!
+    lens.compose(this.camera,car)
+    this.renderer.toneMappingExposure=this.exposure*2**lens.ev
+    this.cinematic.setSpeed(0)
+    this.cinematic.setFocus(lens.showCar?lens.focus:450,lens.aperture)
+  }
+
   arrive(id:string) { this.rig.arrive(id) }
   setCameraMode(mode: CameraMode) { this.rig.setMode(mode) }
 
@@ -222,12 +285,15 @@ export class DrivingScene {
       this.plaza.offset.set(0,0)
       this.orbit.release()
       this.mirror.invalidate()
-    this.waterMirror.invalidate()
+      this.waterMirror.invalidate()
       this.shadowRevision = -1
     }
-    this.rig.follow(car, heading, dt, snap, speed, driveSide, roadWidth)
-    this.orbit.update()
-    this.cinematic.setSpeed(speed)
+    if(this.lens) this.focus(car)
+    else {
+      this.rig.follow(car, heading, dt, snap, speed, driveSide, roadWidth)
+      this.orbit.update()
+      this.cinematic.setSpeed(speed)
+    }
     this.deck = car.y
     this.ground.position.x = car.x
     this.ground.position.z = car.z

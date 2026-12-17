@@ -5,7 +5,7 @@ const weave=0x20252b, satin=0x616872, stripe=0xddeb47
 
 /** Fixed inverted airfoil with swan-neck stays and a raised Gurney lip.
  * The lower surface stays clear between the two endplates. */
-export function aerokit(paint:Panels,trim:Panels,metal:Panels,lamps:Panels) {
+export function aerokit(paint:Panels,trim:Panels,metal:Panels,lamps:Panels,hood:(x:number,z:number)=>number) {
   function wing(u:number,v:number,t:number):Point {
     const x=1.028*(2*u-1)
     return [x,1.193+.059*x*x+.049*v-.037*Math.sin(v*Math.PI)+t*.026,1.902+.271*v+.049*x*x]
@@ -41,7 +41,13 @@ export function aerokit(paint:Panels,trim:Panels,metal:Panels,lamps:Panels) {
     }
     for (let i=0;i<4;i++) {
       const z=-1.507+i*.072
-      trim.bar([s*.674,.917,z],[s*.826,.946,z+.029],.026,.042,weave)
+      // The louvers sit on the sculpted fender. Evaluate the same deck
+      // surface for each rib so side views never expose a floating strip.
+      trim.grid(7,3,(u,v)=>{
+        const x=(.632+u*.147)*s,d=z+u*.026+v*.041
+        const lip=[.001,.019,.012,.001][Math.round(v*3)]
+        return [x,hood(x,d)+lip,d]
+      },weave,s<0)
     }
     for (const x of [.402,.543,.735]) {
       trim.add(new BoxGeometry(.026,.134,.259).rotateX(-.22).translate(x*s,.17,2.107-.1*x*x),weave)

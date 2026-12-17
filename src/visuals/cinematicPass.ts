@@ -103,6 +103,13 @@ export class CinematicPost {
     this.active = { smaa, grade, contact }
   }
 
+  setFocus(metres:number,aperture:number) {
+    const contact=this.active?.contact
+    if(!contact) return
+    contact.focus.value=Math.max(.75,metres)
+    contact.aperture.value=Math.max(0,Math.min(1,aperture/100))
+  }
+
   setSpeed(metresPerSecond: number) {
     if (!this.active) return
     const t = Math.max(0, Math.min(1, (Math.abs(metresPerSecond) * 3.6 - 45) / 75))

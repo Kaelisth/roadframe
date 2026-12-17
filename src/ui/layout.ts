@@ -1,3 +1,4 @@
+import { studioMarkup } from './studio'
 import { runsMarkup } from './runPanel'
 import { atlasMarkup } from './atlas'
 import { driveSettingsMarkup } from './driveSettings'
@@ -54,6 +55,7 @@ function toolbar() {
   <nav class="rf-utilities" aria-label="Display and help">
     ${tool('collapse','activity','Show telemetry (H)','aria-keyshortcuts="H" aria-expanded="false" aria-controls="rf-dock-body"')}
     ${tool('help','keyboard','Driving controls (?)','aria-keyshortcuts="?"')}
+    ${tool('studio','aperture','Photo mode (K)','aria-keyshortcuts="K"')}
     ${tool('photo','photo','Hide HUD (P)','aria-keyshortcuts="P"')}
     ${tool('fullscreen','full','Enter fullscreen')}
   </nav>`
@@ -118,6 +120,7 @@ function help() {
       <div><dt>City map</dt><dd><kbd>G</kbd></dd></div>
       <div><dt>Toggle telemetry</dt><dd><kbd>H</kbd></dd></div>
       <div><dt>Cycle lighting</dt><dd><kbd>T</kbd></dd></div>
+      <div class="rf-studio-key"><dt>Photo mode</dt><dd><kbd>K</kbd></dd></div>
       <div><dt>Hide / show HUD</dt><dd><kbd>P</kbd></dd></div>
       <div><dt>Pause / resume</dt><dd><kbd>Esc</kbd></dd></div>
     </dl>
@@ -167,5 +170,6 @@ export function layout() {
     <div class="rf-toast" role="status" hidden></div>
     <span class="rf-map-notice" role="status" hidden>Map mode · WebGL 2 unavailable</span>
     ${help()}
-    ${atlasMarkup}`
+    ${atlasMarkup}
+    ${studioMarkup}`
 }

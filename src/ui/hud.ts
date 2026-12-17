@@ -3,6 +3,7 @@ import type { RoadLine } from '../map/types'
 import type { LightingPreset } from '../visuals/atmosphere'
 import type { Quality } from '../visuals/quality'
 import { bindDriveSettings, type DriveSettingsState, type DriveSettingsActions } from './driveSettings'
+import { bindStudio, type StudioActions } from './studio'
 import { bindDrivingDialog } from './drivingDialog'
 import { hasDistrict } from '../map/archive'
 import type { CityRuns } from '../game/runs'
@@ -42,7 +43,7 @@ export interface HudState extends DriveSettingsState {
   cells?: readonly boolean[]
 }
 
-interface HudActions extends DriveSettingsActions {
+interface HudActions extends DriveSettingsActions,StudioActions {
   onLighting(preset: LightingPreset): void
   onQuality(quality: Quality): void
   onWetness(): void
@@ -166,6 +167,17 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     releaseAll()
     trips.toggle(paused)
   }
+  const studio=bindStudio(root,actions,signal,t,()=>lastState)
+  function openStudio() {
+    if(mapOnly || studio.open || trips.open || atlas.open || dialog.open) return
+    settings.close()
+    photoMode(false)
+    toggleTelemetry(false)
+    releaseAll()
+    studio.openLens(paused)
+  }
+  onClick('studio',openStudio)
+  onClick('shoot',openStudio)
   onClick('drives',showRuns)
   onClick('map', showMap)
   onClick('cycle-camera', settings.cycleCamera)
@@ -181,12 +193,12 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     tap = undefined
   }, { signal })
   window.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || dialog.open) return
+    if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || dialog.open || studio.open) return
     if (trips.open && event.code!=='KeyJ') return
     if (atlas.open && event.code !== 'KeyG') return
     if (event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return
-    if (!['KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','KeyJ','Escape','Slash'].includes(event.code)) return
+    if (!['KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','KeyJ','KeyK','Escape','Slash'].includes(event.code)) return
     event.preventDefault()
     switch (event.code) {
       case 'KeyB': actions.onToggleBoundaries(); break
@@ -195,6 +207,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
       case 'KeyH': photoMode(false); toggleTelemetry(); break
       case 'KeyC': if (!mapOnly) settings.cycleCamera(); break
       case 'KeyJ': showRuns(); break
+      case 'KeyK': openStudio(); break
       case 'KeyG': showMap(); break
       case 'KeyP': photoMode(); break
       case 'KeyT': actions.onLighting(presets[(presets.indexOf(activePreset) + 1) % presets.length]); break
@@ -272,7 +285,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   const hud = {
     clearMap: atlas.clear,
     get allowGamepad() {
-      return !dialog.open && !atlas.open && !trips.open && !root.classList.contains('rf-configuring')
+      return !studio.open && !dialog.open && !atlas.open && !trips.open && !root.classList.contains('rf-configuring')
     },
     gamepad(command: PadCommand) {
       if (command === 'pause') actions.onPause()
@@ -286,6 +299,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     },
     update(state: HudState, translated = false) {
       lastState = state
+      if(studio.open) studio.update()
       atlas.style(state)
       trips.street(state.road?.name,state.road?.nameEn)
       if (translated) {

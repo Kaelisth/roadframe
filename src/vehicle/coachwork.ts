@@ -320,7 +320,7 @@ export function makeBodywork(model:VehicleModel='gt',side:1|-1=1) {
     greenHouse(paint,glass,trim)
     tail(paint,trim,metal,rear)
     nose(paint,trim,metal,head)
-    if (model==='apex') aerokit(paint,trim,metal,rear)
+    if (model==='apex') aerokit(paint,trim,metal,rear,(x,z)=>deck(z,x/halfWidth(z)))
   }
   interior(trim,metal,model,side)
   return { paint: paint.finish(), glass: glass.finish(), trim: trim.finish(), metal: metal.finish(),

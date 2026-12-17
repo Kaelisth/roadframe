@@ -73,7 +73,7 @@ export function driveSettingsMarkup() {
         ${Object.entries(finishes).map(([name,color]) => `<button type="button" data-finish="${name}" title="${name[0].toUpperCase()+name.slice(1)}" aria-label="${name}" aria-pressed="${name === 'ember'}" style="--paint:${color}"><i></i></button>`).join('')}
       </div>
     </section>
-    <div class="rf-panel-section rf-camera-options"><div class="rf-panel-heading"><h3 id="rf-camera-heading">Camera</h3><kbd>C</kbd></div>
+    <div class="rf-panel-section rf-camera-options"><div class="rf-panel-heading"><h3 id="rf-camera-heading">Camera</h3><button type="button" class="rf-live" data-action="shoot">${icon('aperture',15)}Photo mode <kbd>K</kbd></button></div>
       <div class="rf-options" role="group" aria-labelledby="rf-camera-heading">
         ${cameraModes.map(mode => `<button type="button" data-camera="${mode}" aria-pressed="${mode === 'chase'}">${cameraLabels[mode]}</button>`).join('')}
       </div>

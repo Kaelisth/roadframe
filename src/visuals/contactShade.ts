@@ -15,6 +15,36 @@ vec3 viewAt(vec2 uv) {
   return h.xyz / max(.00001,h.w);
 }
 
+uniform float uAperture;
+uniform float uFocus;
+vec3 defocus(vec2 uv,vec3 original) {
+  float metres=max(.01,-viewAt(uv).z);
+  float diff=abs(metres-uFocus);
+  // Hold a slab around the chosen plane in focus. Far objects produce
+  // circles of confusion that asymptotically approach a fixed angular size.
+  float mask=smoothstep(1.36,3.1,diff);
+  float coc=mask*clamp((diff-1.36)/metres*1.61,0.,1.);
+  float extent=coc*uAperture*.00875;
+  if(extent<resolution.y*.45) return original;
+  vec2 p=vec2(.62349,.78183);
+  vec3 sum=original;
+  float weight=1.;
+  for(int i=0;i<20;i++) {
+    float radius=sqrt((float(i)+.7)/20.);
+    vec2 q=uv+extent*p*vec2(resolution.x/resolution.y,1.)*radius;
+    float z=-viewAt(q).z;
+    // Reject taps on in-focus foreground silhouettes. Preserve the bright
+    // discs from lamp lenses and signal bulbs in linear light.
+    float pass=smoothstep(1.1,2.7,abs(z-uFocus))*smoothstep(.26,.71,z/metres);
+    vec3 rgb=textureLod(tColor,q,0.).rgb;
+    float w=pass*(1.+min(1.67,dot(rgb,vec3(.27,.51,.22))*.37));
+    sum+=rgb*w;
+    weight+=w;
+    p=mat2(-.737369,.67549,-.67549,-.737369)*p;
+  }
+  return mix(original,sum/weight,smoothstep(.45,1.44,extent/resolution.y));
+}
+
 float obscurance(vec2 uv) {
   vec3 p = viewAt(uv);
   float depth = -p.z;
@@ -61,6 +91,9 @@ export function contactShade(target: WebGLRenderTarget, material: ShaderMaterial
   depth.generateMipmaps = false
   target.depthTexture = depth
   const strength = { value:1 }
+  const aperture={value:0},focus={value:7}
+  material.uniforms.uAperture=aperture
+  material.uniforms.uFocus=focus
   material.uniforms.uCityDepth = { value:depth }
   material.uniforms.uUnproject = { value:camera.projectionMatrixInverse }
   material.uniforms.uObscurance = strength
@@ -71,9 +104,10 @@ export function contactShade(target: WebGLRenderTarget, material: ShaderMaterial
        float light = dot(street.rgb,vec3(.2126,.7152,.0722));
        float shade = obscurance(vUv) * (1.-smoothstep(.44,1.48,light));
        street.rgb *= 1. - shade*vec3(1.,.955,.86);
+       if (uAperture > .0) street.rgb=defocus(vUv,street.rgb);
        gl_FragColor = street;`)
   return {
-    strength,
+    strength,aperture,focus,
     dispose() {
       // Three owns and releases the depth attachment with its render target.
       // Dispose first so the depth handle remains reachable during deletion.

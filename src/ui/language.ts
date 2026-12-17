@@ -4,6 +4,12 @@ export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  'Photo mode':'摄影模式','Photo mode (K)':'摄影模式 (K)','Exit photo mode':'退出摄影','Photo tools':'摄影工具',
+  'Thirds grid':'九宫格','Show car':'显示车辆','Location stamp':'地点印记','Reset camera':'重置镜头',
+  'Drag to orbit. Pinch or scroll to zoom.':'拖动环绕，双指捏合或滚轮变焦','Take photo':'拍照',
+  'Developing photo…':'正在生成照片…','Photo unavailable. Try again.':'照片暂未生成，请重试。',
+  'Captured photograph':'拍摄的照片','Save PNG':'保存 PNG',Retake:'重拍',Decrease:'减小',Increase:'增加',
+  Lens:'镜头',Distance:'距离',Aim:'仰角',Pan:'平移',Roll:'倾斜',Exposure:'曝光',Blur:'虚化','Lens controls':'镜头控制',
   Garage:'车库','Grand tourer':'长途轿跑','Open roadster':'双座敞篷','Track special':'赛道版',
   'City drives':'城市任务','City drives (J)':'城市任务 (J)', 'Time trial':'计时赛',Delivery:'城市配送',Explore:'寻访',
   'Pass every gate in order. The timer starts when you move.':'依次通过全部检查点，起步时自动开始计时。',

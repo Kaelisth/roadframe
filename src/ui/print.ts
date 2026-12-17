@@ -1,0 +1,77 @@
+import { garage } from '../vehicle/garage'
+import type { HudState } from './hud'
+
+function coordinate(n:number,plus:string,minus:string) {
+  return Math.abs(n).toFixed(5)+'° '+(n>=0?plus:minus)
+}
+
+/** Always credit the map and applicable providers, even on an unbranded
+ * photograph. An optional margin caption is drawn only on the local print. */
+export function letterPrint(canvas:HTMLCanvasElement,state:HudState,caption:boolean,
+    t:(key:string)=>string,logo:HTMLImageElement) {
+  const ctx=canvas.getContext('2d',{alpha:false})!
+  const w=canvas.width,h=canvas.height
+  const edge=Math.round(Math.min(w,h)*.041)
+  const k=Math.max(10,Math.min(18,Math.min(w,h)*.014))
+  const place=t(state.city.district)
+  const type=garage[state.model].name
+  const credits=['© OpenStreetMap contributors · ODbL','OpenMapTiles · OpenFreeMap']
+  if (state.city.id==='tokyo' && state.source!=='Mock Fallback') credits.push('MLIT PLATEAU · CC BY 4.0')
+  if (state.city.id==='fuji'||state.city.id==='gate') credits.push('Mapzen · USGS')
+  const hybrid=state.google.status==='ready'
+  const gradient=ctx.createLinearGradient(0,h,0,h-Math.max(k*(hybrid?10:5),caption?edge*4.8:0))
+  gradient.addColorStop(0,caption||hybrid?'rgba(4,11,21,.77)':'rgba(4,11,21,.54)')
+  gradient.addColorStop(1,'rgba(4,11,21,0)')
+  ctx.fillStyle=gradient
+  ctx.fillRect(0,0,w,h)
+  ctx.save()
+  ctx.font='500 '+k+'px Inter, sans-serif'
+  ctx.textAlign='right'
+  ctx.fillStyle='white'
+  ctx.fillText(credits.join('   ·   '),w-k,k*-1+h,w-k*2)
+  let baseline=h-2.6*k
+  if (hybrid) {
+    // These attributions are current at the exact frame of exposure.
+    if(!logo.complete || !logo.naturalWidth) throw new Error('Waiting for imagery credits')
+    const wide=k*8.8,high=wide*logo.naturalHeight/logo.naturalWidth
+    ctx.drawImage(logo,k,baseline-high,wide,high)
+    const lineWidth=w-wide-k*4
+    const rows:string[]=[]
+    let row=''
+    for (const label of state.google.attribution.split(/,\s*/)) {
+      const next=row?row+', '+label:label
+      if (row && ctx.measureText(next).width>lineWidth) { rows.push(row);row=label }
+      else row=next
+    }
+    rows.push(row)
+    for (const text of rows.reverse()) {
+      ctx.fillText(text,w-k,baseline,lineWidth)
+      baseline-=k*1.32
+    }
+    baseline-=high
+  }
+  if (caption) {
+    const size=Math.min(w*.053,h*.052)
+    ctx.textAlign='left'
+    ctx.font='italic 800 '+size*.455+'px Barlow, sans-serif'
+    ctx.fillStyle='#ff833f'
+    ctx.fillText('ROADFRAME',edge,baseline-size*1.83)
+    ctx.font='800 '+size+'px Inter, sans-serif'
+    ctx.fillStyle='#ffffff'
+    ctx.fillText(place,edge,baseline-size*.62,w-2*edge)
+    ctx.font='600 '+size*.314+'px Inter, sans-serif'
+    const details=[type,coordinate(state.latitude,'N','S'),coordinate(state.longitude,'E','W')]
+    ctx.fillText(details.join('    /    '),edge,baseline,w-2*edge)
+  }
+  ctx.restore()
+}
+
+export function encodePrint(photo:HTMLCanvasElement) {
+  return new Promise<Blob>((resolve,reject)=>{
+    photo.toBlob(data=>{
+      photo.width=photo.height=1
+      if(data) resolve(data)
+      else reject(new Error('Could not encode photo'))
+    },'image/png')
+  })
+}
