@@ -87,6 +87,11 @@ test('puddle chart is fixed to the same ground after a rebase across the date li
   left.setScalar(0)
   assert.deepEqual(shader.uniforms.uTailLeft.value.toArray(),[1,2,3])
   assert.equal(shader.uniforms.uTailStrength.value,1)
+  assert.equal(shader.uniforms.uQuadOptics.value,false)
+  materials.setCarReflection(left,right,.5,true)
+  assert.equal(shader.uniforms.uQuadOptics.value,true)
+  materials.setCarReflection(left,right,.1)
+  assert.equal(shader.uniforms.uQuadOptics.value,false)
   materials.dispose()
 })
 

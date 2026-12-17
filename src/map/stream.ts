@@ -562,8 +562,8 @@ export class TileStream {
     strip.update(this.quality === 'high' && this.buildingsVisible, position, revision, this.cells.values())
   }
 
-  setCarReflection(left: THREE.Vector3, right: THREE.Vector3, strength: number) {
-    this.materials?.setCarReflection(left, right, strength)
+  setCarReflection(left: THREE.Vector3, right: THREE.Vector3, strength: number,quad=false) {
+    this.materials?.setCarReflection(left, right, strength,quad)
   }
 
   setQuality(quality: Quality): void {

@@ -1,10 +1,12 @@
 import { CanvasTexture, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
+import { analogue } from './analogue'
 import { garage,type VehicleModel } from '../../vehicle/garage'
 import { engineNote } from '../../audio/engineAudio'
 
 /** Just the luminous LCD is a canvas. The sunshade, surround, aluminium
  * insert, paddles, wheel and gloves are physical moving parts. */
 export function instruments(model:VehicleModel){
+  if(model==='s72')return analogue()
   const screen=document.createElement('canvas')
   screen.width=576
   screen.height=288

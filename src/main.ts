@@ -442,7 +442,7 @@ function start(boot: Startup) {
     if (view && (cameraMode !== 'cockpit' || photo)) stream.reflectStreet(car.reflections,car.position,index.revision)
     if (view && quality === 'high' && wet) {
       car.getTailLightSpan(tailLeft, tailRight)
-      stream.setCarReflection(tailLeft, tailRight, photo && !photo.showCar ? 0 : car.braking ? 1 : .4)
+      stream.setCarReflection(tailLeft, tailRight, photo && !photo.showCar ? 0 : car.braking ? 1 : .4,model==='s72')
     }
     if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
       !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt,quality==='high')

@@ -14,7 +14,7 @@ export function binnacle(scene:Scene,model:DrivingSeat['model'],side:1|-1){
   const root=new Group(),column=new Group()
   root.name='Driver · cockpit'
   const trim=upholstery()
-  const thread=model==='spyder'?0xe6ad71:model==='apex'?0xd7fb36:0xff6818
+  const thread=model==='s72'?0xdfb77d:model==='spyder'?0xe6ad71:model==='apex'?0xd7fb36:0xff6818
   const gauge=instruments(model),mirror=rearView(trim.material)
   const armsOnGlass=wiperPair(trim.material)
   const geometry:BufferGeometry[]=[]

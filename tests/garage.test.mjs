@@ -43,6 +43,10 @@ test('each car fits the road envelope with independent light groups, finite inde
       car.getTailLightSpan(l,r)
       assert.ok(r.x>l.x && l.z>2 && l.z<2.3)
       if(model==='spyder') assert.ok(Math.abs(r.x-l.x-1.126)<1e-6)
+      if(model==='s72') {
+        assert.ok(Math.abs(r.x-l.x-1.36)<1e-6 && l.y>.65 && l.y<.66)
+        assert.ok(car.beam.color.r>car.beam.color.b)
+      }else assert.ok(car.beam.color.b>car.beam.color.r)
       const triangles=body.reduce((n,m)=>n+m.geometry.index.count/3,4*wheels.geometry.index.count/3)
       assert.ok(triangles>30000 && triangles<72000)
       variations.add(triangles)
@@ -65,7 +69,7 @@ test('garage changes replace only retired meshes and switching traffic side move
   }
   try {
     watch()
-    for (const model of ['spyder','apex','gt','spyder']) {
+    for (const model of ['spyder','apex','s72','gt','spyder']) {
       const old=meshes.map(m=>m.geometry)
       car.configure(model,1)
       watch()
@@ -115,6 +119,6 @@ test('different driving profiles change acceleration while retaining the same bo
       assert.equal(car.braking,true)
       car.clearInput()
     }
-    assert.ok(speeds.apex>speeds.gt && speeds.gt>speeds.spyder)
+    assert.ok(speeds.apex>speeds.gt && speeds.gt>speeds.spyder && speeds.spyder>speeds.s72)
   } finally {car.dispose()}
 })

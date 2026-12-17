@@ -32,7 +32,7 @@ const zh: Record<string, string> = {
   'Developing photo…':'正在生成照片…','Photo unavailable. Try again.':'照片暂未生成，请重试。',
   'Captured photograph':'拍摄的照片','Save PNG':'保存 PNG',Retake:'重拍',Decrease:'减小',Increase:'增加',
   Lens:'镜头',Distance:'距离',Aim:'仰角',Pan:'平移',Roll:'倾斜',Exposure:'曝光',Blur:'虚化','Lens controls':'镜头控制',
-  Garage:'车库','Grand tourer':'长途轿跑','Open roadster':'双座敞篷','Track special':'赛道版',
+  Garage:'车库','Grand tourer':'长途轿跑','Open roadster':'双座敞篷','Track special':'赛道版','Vintage fastback':'复古溜背轿跑',
   'Round score':'本轮得分',Banked:'已入账','Best chain':'最佳连段','Best drift':'刷新连段纪录','Chain lost':'连段中断',
   'Free route':'自由路线','Longest slide':'最长漂移',Chains:'连段次数',
   'Steer and tap the handbrake. Link slides within 1.8 s. A wall breaks the chain.':'转弯时轻点手刹。1.8 秒内继续漂移可叠加连段。碰到路边会中断连段。',

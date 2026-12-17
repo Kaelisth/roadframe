@@ -2,7 +2,7 @@ import {
   BufferAttribute, type BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshPhysicalMaterial,
   MeshStandardMaterial, Object3D, ShaderChunk, SpotLight, Vector3,
 } from 'three'
-import type { VehicleModel } from './garage'
+import { models, type VehicleModel } from './garage'
 import { merge } from '../visuals/shapes'
 import { CityStrip } from '../visuals/cityStrip'
 import { AXLES, makeBodywork, tailStrip, wheelGeometry, WHEEL_RADIUS } from './coachwork'
@@ -66,6 +66,24 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
           float hue=.84*(1.-smoothstep(.05,.90,angle));
           diffuseColor.rgb=mix(diffuseColor.rgb,uPearl,hue);
         }
+        if(uCarStyle>2.5 && vGlass<.5){
+          float w=max(.002,fwidth(vPanel.x));
+          vec3 black=vec3(.009,.013,.018);
+          vec3 cream=vec3(.79,.69,.49);
+          // The 1970s coachline wraps over the cowl, roof and deck.
+          if(vPanel.y>.746 && abs(vPanel.x)<.51){
+            float t=abs(abs(vPanel.x)-.142);
+            float racing=1.-smoothstep(.103-w,.103+w,t);
+            float pin=1.-smoothstep(.005,.007+w,abs(t-.123));
+            diffuseColor.rgb=mix(diffuseColor.rgb,black,racing);
+            diffuseColor.rgb=mix(diffuseColor.rgb,cream,pin);
+          }
+          if(abs(vPanel.x)>.749&&abs(vPanel.z)<1.288){
+            float sk=abs(vPanel.y-.324-.034*vPanel.z);
+            diffuseColor.rgb=mix(diffuseColor.rgb,black,1.-smoothstep(.067,.074+w,sk));
+            diffuseColor.rgb=mix(diffuseColor.rgb,cream,1.-smoothstep(.006,.008+w,abs(sk-.087)));
+          }
+        }
         if (uCarStyle>.5 && uCarStyle<1.5 && vGlass<.5) {
           float stripe=abs(vPanel.x+.224);
           float belt=abs(vPanel.z+vPanel.y*.69-.39);
@@ -126,7 +144,7 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
         }
         if (vGlass>.5) {
           float smoked=mix(.48,.79,grazing);
-          diffuseColor.a=uCarStyle>1.5?mix(.23,.62,grazing):smoked;
+          diffuseColor.a=uCarStyle>2.5?mix(.38,.726,grazing):uCarStyle>1.5?mix(.23,.62,grazing):smoked;
         }
         #include <opaque_fragment>`)
     strip.apply(shader)
@@ -134,23 +152,46 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
   return material
 }
 
-// The rims, carbon trim and the two light strips share a second indexed mesh.
+// The rims, carbon trim and both light groups share a second indexed mesh.
 // LED pixels use their unlit, linear HDR colour before the common fog/output path.
-function details(head: Color, tail: Color) {
+function details(head: Color, tail: Color, style:{value:number}) {
   const material = new MeshStandardMaterial({side:DoubleSide,vertexColors:true,roughness:.38,metalness:.28})
   material.name = 'Carbon, alloy and LED optics'
   material.onBeforeCompile = shader => {
     shader.uniforms.uHead = {value:head}
     shader.uniforms.uTail = {value:tail}
+    shader.uniforms.uSeries = style
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float surfaceId;\nvarying float vPart;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = surfaceId;')
+      .replace('#include <common>', '#include <common>\nattribute float surfaceId;\nvarying float vPart; varying vec3 vFit;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = surfaceId; vFit = position;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vPart;\nuniform vec3 uHead, uTail;')
+      .replace('#include <common>', '#include <common>\nvarying float vPart; varying vec3 vFit;\nuniform float uSeries; uniform vec3 uHead, uTail;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPart > .5 ? .24 : roughness;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPart > .5 ? .62 : metalness;')
       .replace('#include <opaque_fragment>', `
         if (vPart > 1.5) outgoingLight = diffuseColor.rgb * (vPart < 2.5 ? uHead : uTail);
+        if(uSeries>2.5 && vPart>1.5){
+          vec2 lightPos=vec2(abs(vFit.x),vFit.y);
+          if(vPart<2.5 && vFit.y>.466 && vFit.z<-2.19){
+            float lamp=step(.595,lightPos.x);
+            vec2 p=(lightPos-vec2(.481+.225*lamp,.603+.007*lamp))/(.088+.013*lamp);
+            float r=length(p);
+            float pattern=p.x*4.72;
+            float fade=1.-smoothstep(.05,.66,fwidth(pattern));
+            float groove=.5+.5*sin(pattern*6.283);
+            float hot=.63+1.56*exp2(-r*r*8.);
+            float bowl=.41+.19*groove*fade+.37*smoothstep(.64,.93,r);
+            outgoingLight*=bowl*hot;
+          }
+          if(vPart>2.5){
+            float lens=step(.543,lightPos.x);
+            vec2 v=lightPos-vec2(.406+lens*.275,.652);
+            float k=atan(v.y,v.x)*5.093;
+            float fade=1.-smoothstep(.11,.76,fwidth(k));
+            float energy=.60+.28*cos(6.283*k)*fade+.79*exp2(-pow(abs(length(v)-.084)*96.,2.));
+            outgoingLight*=vec3(.66,.27,.23)*energy;
+          }
+        }
         #include <opaque_fragment>`)
   }
   return material
@@ -184,7 +225,7 @@ export class Coupe {
     const parts = makeBodywork()
     this.body.name = 'Coupe · sprung body'
     this.shell=new Mesh(panels(parts.paint,parts.glass),this.paint)
-    this.fittings=new Mesh(panels(parts.trim,parts.metal,parts.head,parts.rear),details(this.head,this.tail))
+    this.fittings=new Mesh(panels(parts.trim,parts.metal,parts.head,parts.rear),details(this.head,this.tail,this.style))
     this.body.add(this.shell,this.fittings)
     this.decorateWheels()
     this.wheels.name = 'Coupe · axles'
@@ -227,7 +268,8 @@ export class Coupe {
     }
     this.side=side
     this.model=model
-    this.style.value=model==='gt'?0:model==='apex'?1:2
+    this.style.value=models.indexOf(model)
+    this.setNightFactor(this.night.value)
   }
 
   private decorateWheels() {
@@ -271,6 +313,7 @@ export class Coupe {
 
   setNightFactor(value: number) {
     const n = this.night.value = Math.min(1,Math.max(0,value))
+    this.beam.color.set(this.model==='s72'?0xffe2ae:0xe0eeff)
     this.beam.intensity = 448 * n**1.5
     this.head.setRGB(1.4,1.68,1.93).multiplyScalar(.62+2.4*n)
     this.updateTail()
@@ -284,7 +327,7 @@ export class Coupe {
 
   getTailLightSpan(left: Vector3, right: Vector3) {
     this.body.updateWorldMatrix(true, false)
-    const span=this.model==='spyder'?{width:1.126,y:.565,z:2.18}:tailStrip
+    const span=this.model==='spyder'?{width:1.126,y:.565,z:2.18}:this.model==='s72'?{width:1.36,y:.652,z:2.236}:tailStrip
     left.set(-span.width / 2, span.y, span.z).applyMatrix4(this.body.matrixWorld)
     right.set(span.width / 2, span.y, span.z).applyMatrix4(this.body.matrixWorld)
   }

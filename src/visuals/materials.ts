@@ -95,6 +95,7 @@ export class TileMaterials {
   private readonly tailLeft = { value: new Vector3() }
   private readonly tailRight = { value: new Vector3() }
   private readonly tailStrength = { value: 0 }
+  private readonly quadOptics = { value: false }
 
   constructor(maxAnisotropy: number, light?: GroundLight, sightline?: Sightline) {
     this.maps = asphaltMaps(maxAnisotropy)
@@ -131,6 +132,7 @@ export class TileMaterials {
       shader.uniforms.uTailLeft = this.tailLeft
       shader.uniforms.uTailRight = this.tailRight
       shader.uniforms.uTailStrength = this.tailStrength
+      shader.uniforms.uQuadOptics = this.quadOptics
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
           attribute vec3 roadInfo;
@@ -148,7 +150,7 @@ export class TileMaterials {
           #ifdef USE_NORMALMAP
             uniform sampler2D uCityMirror;
             uniform mat4 uCityProjection;
-            uniform bool uHasMirror;
+            uniform bool uHasMirror, uQuadOptics;
             uniform vec3 uRoadChart, uTailLeft, uTailRight;
             uniform float uTailStrength, uNightFactor, uRainPhase;
           #endif
@@ -386,8 +388,15 @@ export class TileMaterials {
               vec2 sampleXZ = vRoadWorld.xz + t*ray.xz;
               vec2 bar = uTailRight.xz-uTailLeft.xz;
               float along = clamp(dot(sampleXZ-uTailLeft.xz,bar)/max(.01,dot(bar,bar)),0.,1.);
+              if(uQuadOptics) {
+                // Four recessed lamps. Quantise the projection to the
+                // outer or inner bowl before roughness widens it.
+                float edgeLamp=min(along,1.-along);
+                float pair=step(.101,edgeLamp)*.2022;
+                along=along<.5?pair:1.-pair;
+              }
               vec2 gap = sampleXZ-mix(uTailLeft.xz,uTailRight.xz,along);
-              float blur = .055 + t * mix(.23,.052,water);
+              float blur = uQuadOptics?.083+t*mix(.165,.047,water):.055+t*mix(.23,.052,water);
               float reflection = exp2(-dot(gap,gap)/(blur*blur)) * (1.-smoothstep(3.,8.,t));
               float energy = mix(.11,.72,water) * uWetness * uTailStrength * mix(.30,1.,uNightFactor);
               // The reflector is recessed in the rear fascia. From ahead and
@@ -425,7 +434,8 @@ export class TileMaterials {
     if (projection) this.projection.value.copy(projection)
   }
 
-  setCarReflection(left: Vector3, right: Vector3, strength: number) {
+  setCarReflection(left: Vector3, right: Vector3, strength: number,quad=false) {
+    this.quadOptics.value=quad
     this.tailLeft.value.copy(left)
     this.tailRight.value.copy(right)
     this.tailStrength.value = clamp01(strength)

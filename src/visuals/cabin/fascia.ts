@@ -1,6 +1,7 @@
 import { CylinderGeometry } from 'three'
 import type { VehicleModel } from '../../vehicle/garage'
 import type { Point } from '../../vehicle/panels'
+import { chromeRings } from './analogue'
 import { Trim,tau,ring,black,shadow,coal,slate,steel } from './trim'
 
 function turbine(t:Trim,x:number,y:number,z:number,copper:boolean) {
@@ -58,17 +59,17 @@ export function fascia(model:VehicleModel,side:1|-1,thread:number) {
   const edge=(x:number)=>-.722-.235*Math.min(1,Math.max(0,(.257-Math.abs(x))/.05))
   const front=(x:number,v:number):Point=>[x,crest(x)-.162*v,edge(x)+.02*Math.sin(v*3.14)+.011*v]
   for(const [a,b] of [[-1.9,-.257],[-.257,-.207],[-.207,.207],[.207,.257],[.257,1.9]]){
-    const pieces=Math.max(5,Math.ceil((b-a)*32))
+    const pieces=Math.max(5,Math.ceil((b-a)*(model==='s72'?19:32)))
     p.grid(pieces,14,(u,v)=>{
       const x=a+(b-a)*u
       return [x,crest(x)+.019*Math.sin(v*3.14),-1.27+v*(edge(x)+1.27)]
-    },model==='spyder'?0x423327:0x292d32)
-    p.grid(pieces,10,(u,v)=>front(a+(b-a)*u,v),model==='spyder'?0x81452d:coal)
+    },model==='s72'?0x352c26:model==='spyder'?0x423327:0x292d32)
+    p.grid(pieces,10,(u,v)=>front(a+(b-a)*u,v),model==='s72'?0x794530:model==='spyder'?0x81452d:coal)
   }
   // Windscreen seal at the cowl.
   const base=(x:number,y=0,z=0):Point=>[x,crest(x)+y,-1.241+z+.036*x*x]
   p.line(Array.from({length:53},(_,i)=>base((i-26)*.056,.013)),.013,shadow)
-  for(const y of [.147,.233]){
+  if(model!=='s72')for(const y of [.147,.233]){
     for(let j=0;j<164;j++) {
       const x=(j-82)*.017
       if(Math.abs(x)<.268)continue
@@ -81,6 +82,10 @@ export function fascia(model:VehicleModel,side:1|-1,thread:number) {
     // A foam seal, louvred demister slots, a narrow metal rail and
     // the stitching follow the same compound dash profile.
     const contour=(a:number,v:number)=>Array.from({length:21},(_,i)=>front(sign*(a+i*.076),v))
+    if(model==='s72'){
+      m.line(contour(.245,.168),.0037,0xad9982,4)
+      m.line(contour(.245,.889),.0022,0x9e855f,4)
+    }
     m.line(contour(.244,.364),.0052,0x9da3aa)
     t.inlay.line(contour(.244,.424),.0067,black)
     s.line(contour(.244,.422).map(([x,y,z])=>[x,y,z+.0055]),.00181,thread)
@@ -91,7 +96,8 @@ export function fascia(model:VehicleModel,side:1|-1,thread:number) {
     const top=crest(sign*.754)
     p.box(sign*.76,top+.021,-.901,.281,.017,.085,slate,.008)
     for(let j=0;j<6;j++)p.box(sign*.76,top+.03,-.931+j*.011,.26,.002,.006,shadow)
-    turbine(t,sign*.341,-.45,-.686,model==='spyder')
+    turbine(t,sign*.341,-.45,-.686,model==='spyder'||model==='s72')
+    if(model==='s72')continue
     // Fixed up/down paddles behind the steering rim.
     m.box(sign*.128,-.328,-.651,.055,.145,.016,0x42454b,.008)
     m.box(sign*.128,-.265,-.645,.048,.031,.006,0x25282e,.003)
@@ -108,5 +114,6 @@ export function fascia(model:VehicleModel,side:1|-1,thread:number) {
   for(let i=0;i<3;i++) m.bar([-side*(.501+i*.032),-.37,-.674],
     [-side*(.474+i*.032),-.333,-.682],.014,.006,thread)
   cowl(t,thread)
+  if(model==='s72')chromeRings(t)
   return t.join()
 }

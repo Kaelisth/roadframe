@@ -137,6 +137,24 @@ test('the cockpit follows a rebase, turns both wrists, changes sides and release
     assert.equal(resources.size,released.size)
   }
   assert.equal(gl.calls,2)
+  const retro=binnacle(scene,'s72',1)
+  const clock={side:1,model:'s72',wipe:-1,dt:.05,speed:0,braking:false,steering:0,throttle:.4,preset:'day',cruise:false}
+  retro.update(camera,clock)
+  const needles=retro.root.getObjectByName('S72 · speed and crankshaft')
+  assert.equal(needles.count,2)
+  const base=needles.instanceMatrix.array.slice()
+  clock.speed=20
+  retro.update(camera,clock)
+  const {array}=needles.instanceMatrix
+  for(const i of [0,16]){
+    assert.notDeepEqual(array.slice(i,i+12),base.slice(i,i+12))
+    assert.deepEqual(array.slice(i+12,i+16),base.slice(i+12,i+16))
+  }
+  let freed=0
+  for(const o of [needles,needles.material,needles.geometry])o.addEventListener('dispose',()=>freed++)
+  retro.dispose()
+  assert.equal(freed,3)
+  assert.equal(scene.children.length,0)
 })
 
 test('both hinged wipers match the optical clock at each edge of the sweep on left and right-hand cars',async()=>{

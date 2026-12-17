@@ -10,8 +10,8 @@ const sphere=(x:number,y:number,z:number,a:number,b:number,c:number)=>
 /** The dashboard, driver and seat shells are part of the opaque trim draw.
  * Side is the local seat offset, based on the destination's drive side. */
 export function interior(trim:Panels,metal:Panels,model:VehicleModel,driver:1|-1) {
-  const open=model==='spyder',track=model==='apex',leather=open?earth:0x25303a
-  const stitch=open?0xe0b381:track?0xd2e83e:0xac4b24
+  const open=model==='spyder',track=model==='apex',leather=open?earth:model==='s72'?0x92452b:0x25303a
+  const stitch=(open||model==='s72')?0xe0b381:track?0xd2e83e:0xac4b24
   trim.box(0,.415,.04,1.54,.22,1.76,black)
   trim.box(0,.64,.717,1.48,.36,.16,grip)
   trim.box(0,.79,.892,1.5,.132,.37,grip,.047)
