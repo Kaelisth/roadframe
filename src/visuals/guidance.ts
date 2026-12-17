@@ -9,7 +9,7 @@ import type { Point, Route, RoutePoint } from '../game/roadGraph'
 
 /** A single depth-tested ribbon. All markers share one buffer; only cursor
  * and clock change while driving. Layer selection comes from the route. */
-function ribbon(route:Route, goal:RoutePoint,grade?:Grade) {
+function ribbon(route:Route, goal:RoutePoint,grade?:Grade,cursor=0) {
   const xyz:number[]=[], st:number[]=[], indices:number[]=[]
   function pair(p:Point,y:number,nx:number,nz:number,s:number,kind:number,weld:boolean) {
     const i=xyz.length/3
@@ -20,11 +20,14 @@ function ribbon(route:Route, goal:RoutePoint,grade?:Grade) {
     if (weld) indices.push(i-2,i-1,i,i,i-1,i+1)
   }
   const path=route.path
-  for (let i=0;i<path.length;i++) {
+  // Avoid subdividing kilometres of already completed mountain road.
+  let start=path.findIndex(p=>p.s>=cursor-75)
+  start=Math.max(0,start-1)
+  for (let i=start;i<path.length;i++) {
     const current=path[i]
     const a=pointAt(route,current.s-1.1), b=pointAt(route,current.s+1.1)
     const scale=.67/Math.max(.1,Math.hypot(b.x-a.x,b.z-a.z))
-    pair(current,Math.max(current.y,a.y)+.042,(b.z-a.z)*scale,(a.x-b.x)*scale,current.s,0,i>0)
+    pair(current,Math.max(current.y,a.y)+.042,(b.z-a.z)*scale,(a.x-b.x)*scale,current.s,0,i>start)
     if (current.s>goal.s+22) break
   }
   const a=pointAt(route,goal.s-1.4), b=pointAt(route,goal.s+1.4)
@@ -59,8 +62,15 @@ export class Guidance {
     if (!guide) { this.dispose();return }
     this.time+=dt
     if (!this.active || this.active.route!==guide.route || this.active.goal!==guide.goal) {
-      this.dispose()
-      const material=new ShaderMaterial({
+      const shape=ribbon(guide.route,guide.goal,grade,guide.cursor)
+      const previous=this.active?.mesh
+      if(previous) {
+        previous.geometry.dispose()
+        previous.geometry=shape
+        previous.material.uniforms.warm.value=delivery?1:0
+        this.active={mesh:previous,route:guide.route,goal:guide.goal}
+      }else{
+        const material=new ShaderMaterial({
         name:'Route • lane & timing gate',
         transparent:true,depthWrite:false,side:DoubleSide,forceSinglePass:true,
         polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
@@ -101,11 +111,12 @@ export class Guidance {
             #include <colorspace_fragment>
           }`,
       })
-      const mesh=new Mesh(ribbon(guide.route,guide.goal,grade),material)
+      const mesh=new Mesh(shape,material)
       mesh.name='City run'
       mesh.renderOrder=2
       this.scene.add(mesh)
       this.active={mesh,route:guide.route,goal:guide.goal}
+      }
     }
     const u=this.active.mesh.material.uniforms
     u.cursor.value=guide.cursor

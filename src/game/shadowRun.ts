@@ -16,7 +16,7 @@ export interface Rival {
   sample(seconds:number,anchor:Point):ShadowPose|undefined
 }
 export const tapeKey='roadframe.ghosts.v1'
-const rate=12, stride=12, maxTime=240
+const rate=12, stride=12, maxTime=240,rallyTime=720
 const turn=Math.PI*2
 const clip=(x:number)=>Math.min(1,Math.max(0,x))
 const lerp=(a:number,b:number,t:number)=>a+(b-a)*t
@@ -52,7 +52,9 @@ function pack(samples:ShadowPose[]) {
     view.setInt8(k+10,Math.round(p.steering*127))
     view.setUint8(k+11,+p.braking)
   }
-  return btoa(String.fromCharCode(...bytes))
+  let body=''
+  for(let k=0;k<bytes.length;k+=8192)body+=String.fromCharCode(...bytes.subarray(k,k+8192))
+  return btoa(body)
 }
 function unpack(b:DataView,i:number):ShadowPose{
   const k=i*stride
@@ -66,13 +68,13 @@ export class Recorder {
   private prev:ShadowPose
   readonly model:VehicleModel
   private invalid=false
-  constructor(start:Driver) {
+  constructor(start:Driver,private rally=false) {
     this.prev=relative(start,start)
     this.model=start.model??'gt'
     this.samples=[this.prev]
   }
   take(t:number,driver:Driver,anchor:Point) {
-    if(t>maxTime || driver.recovering || (driver.model??'gt')!==this.model)this.invalid=true
+    if(t>(this.rally?rallyTime:maxTime) || driver.recovering || (driver.model??'gt')!==this.model)this.invalid=true
     if(this.invalid || t<=this.time)return
     const next=relative(driver,anchor)
     if(gap(next,this.prev)>Math.max(4.2,(t-this.time)*36+1)) {this.invalid=true;return}
@@ -93,8 +95,8 @@ export class Recorder {
  * input. A malformed run cannot affect driving, records or other routes. */
 function valid(t:Tape) {
   if (!t || typeof t.course!=='string' || t.course.length>88 || !models.includes(t.model) ||
-    !Array.isArray(t.splits) || !t.splits.length || t.splits.length>6 ||
-    t.splits.some((n,i)=> !Number.isFinite(n) || n<=0 || n>maxTime || (i>0 && n<=t.splits[i-1]))) return false
+    !Array.isArray(t.splits) || !t.splits.length || t.splits.length>30 ||
+    t.splits.some((n,i)=> !Number.isFinite(n) || n<=0 || n>(t.splits.length>6?rallyTime:maxTime) || (i>0 && n<=t.splits[i-1]))) return false
   const count=1+Math.ceil(t.splits.at(-1)!*rate-1e-7)
   return count>1 && typeof t.data==='string' && t.data.length===count*16 && /^[A-Za-z0-9+/]+$/.test(t.data)
 }
@@ -113,7 +115,13 @@ export class TapeShelf {
   replace(course:string,t?:Tape) {
     this.items.delete(course)
     if(t && t.course===course && valid(t))this.items.set(course,t)
-    while(this.items.size>12)this.items.delete(this.items.keys().next().value!)
+    let bytes=0
+    for(const item of this.items.values())bytes+=item.data.length
+    while(this.items.size>12 || bytes>550000){
+      const oldest=this.items.keys().next().value!
+      bytes-=this.items.get(oldest)!.data.length
+      this.items.delete(oldest)
+    }
     try{this.store?.setItem(tapeKey,JSON.stringify([...this.items.values()]))}catch { /* private tab */ }
   }
   matches(course:string,record?:number){return record!==undefined && this.items.get(course)?.splits.at(-1)===record}
@@ -140,7 +148,7 @@ export class TapeShelf {
  * once to reach the final gate radius exactly at the gold target time. */
 export function paceCar(session:Session,model:VehicleModel):Rival {
   const route=session.trip.legs[0].route
-  const gates=session.checks.map(p=>Math.max(0,p.s-Math.max(7.25,p.width*.54+2)))
+  const gates=session.checks.map(p=>Math.max(0,p.s-(route.controls?Math.max(4.1,p.width*.59):Math.max(7.25,p.width*.54+2))))
   const n=Math.max(2,Math.ceil(gates.at(-1)!/3)),ds=Math.max(.01,gates.at(-1)!/n)
   const v=new Float64Array(n+1),time=new Float64Array(n+1)
   const bearing=(s:number)=>{

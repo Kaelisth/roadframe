@@ -112,7 +112,7 @@ export class RoadEdges {
       if (bucket) bucket.push(s)
       else this.grid.set(key,[s])
     })
-    if (s.curb || s.rail || s.paint) this.edges.push(s)
+    if (s.curb || s.rail || s.paint || s.country) this.edges.push(s)
   }
 
   private runs(s: Section, side: number) {
@@ -178,6 +178,15 @@ export class RoadEdges {
       for (const side of [-1,1]) {
         for (const [lo,hi] of (side<0 ? left : right).runs) {
           if ((hi-lo)*s.length < .08) continue
+          if(s.country){
+            batch.setFinish(s.width,s.lanes,2)
+            // Drop a solid shoulder below the road edge. Outside of a
+            // bridge its final face feathers into the sculpted roadbed.
+            const verge:Profile[]=s.layer!==0 ? [[0,-.004],[.31,-.058],[.38,-1.04]] :
+              [[0,-.004],[.47,-.051],[1.08,-.54],[1.08,-3.92]]
+            const pieces=Math.ceil((hi-lo)*s.length/4.5)
+            for(let j=0;j<pieces;j++)sweep(batch,s,side,mix(lo,hi,j/pieces),mix(lo,hi,(j+1)/pieces),verge,s.country==='coast'?0x9b8e78:0x5f5e59,this.span)
+          }
           if (s.curb) {
             batch.setFinish(s.width,s.lanes,2)
             sweep(batch,s,side,lo,hi,curb,0xc2c3be,this.span)
@@ -187,7 +196,10 @@ export class RoadEdges {
           if (s.sidewalk) this.walk(batch,s,side,lo,hi)
           if (s.rail) {
             batch.setFinish(s.width,s.lanes,3)
-            sweep(batch,s,side,lo,hi,beam,0xb0c0c6,this.span)
+            const parts=s.country?Math.ceil((hi-lo)*s.length/4.8):1
+            for(let j=0;j<parts;j++)
+              sweep(batch,s,side,mix(lo,hi,j/parts),mix(lo,hi,(j+1)/parts),beam,
+                s.country==='coast'?0x97918c:s.country==='pass'?0xe5e1cf:0xb0c0c6,this.span)
             capCut(batch,s,side,lo,beam,beamEnd,0x98a6ad,this.span,true)
             capCut(batch,s,side,hi,beam,beamEnd,0x98a6ad,this.span,false)
             const from = s.distance+lo*s.length+.07, to = s.distance+hi*s.length-.07

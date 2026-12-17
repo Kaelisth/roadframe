@@ -98,6 +98,8 @@ export interface TileData {
 export interface TileJob {
   requestId: number
   planOnly?: boolean
+  /** Standalone demo grids in the mountains must not follow the canyon floor. */
+  flatGrid?: boolean
   id: TileId
   /** Physical side length of the requested child in the shared reference-latitude scale. */
   size: number

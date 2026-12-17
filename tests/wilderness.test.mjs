@@ -1,0 +1,188 @@
+import { test,after } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+import { createServer } from 'vite'
+import { Scene,Group } from 'three'
+
+const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false},appType:'custom'})
+after(()=>server.close())
+const load=name=>server.ssrLoadModule('/src/'+name+'.ts')
+const {ROAD_TRIPS}=await load('core/cities')
+const {LocalFrame}=await load('core/geo')
+const {Grade,installRelief}=await load('map/grade')
+const {decodeRelief}=await load('map/terrainDecode')
+const {atMile,Habitat}=await load('map/habitat')
+const {landscapeY,Landscape,terrainRings}=await load('visuals/landscape')
+const {stand}=await load('visuals/groves')
+const {surfField,pacific}=await load('visuals/pacific')
+const {viaduct}=await load('visuals/viaducts')
+const {bendSigns}=await load('visuals/scenicSigns')
+const near=(a,b,d=.001)=>assert.ok(Math.abs(a-b)<d,`${a} != ${b}`)
+function chart(id) {
+  const city=ROAD_TRIPS.find(d=>d.id===id)
+  const frame=new LocalFrame(city.lon,city.lat)
+  const buffer=Uint8Array.from(gunzipSync(readFileSync('src/data/relief/'+id+'.bin'))).buffer
+  const relief=decodeRelief(id,buffer)
+  installRelief(relief)
+  const grade=Grade.at(frame),sheet=new Habitat(id)
+  return {frame,relief,buffer,grade,sheet}
+}
+const coast=chart('bixby'),pass=chart('iroha')
+
+test('terrain decoder rejects an incomplete chart, a bad delta and a displaced one-metre road inset',()=>{
+  const {buffer,relief}=pass
+  assert.equal(relief.inset.levels.length,1184*576)
+  assert.equal(coast.relief.inset,undefined)
+  assert.throws(()=>decodeRelief('iroha',buffer.slice(1)),/length/)
+  const bad=buffer.slice(0)
+  for(let k=0;k<10;k+=2)new DataView(bad).setInt16(k,32000,true)
+  assert.throws(()=>decodeRelief('iroha',bad),/height/)
+  const moved=buffer.slice(0)
+  new DataView(moved).setInt16(moved.byteLength-8-2*1184*576,0,true)
+  assert.throws(()=>decodeRelief('iroha',moved),/inset/)
+})
+
+test('terrain and road charts register across tile seams and floating origin changes',()=>{
+  for(const {grade,frame,sheet} of [pass,coast]){
+    for(const line of sheet.roads.filter(r=>r.main)){
+      for(let m=0;m<line.length;m+=23.41){
+        const {x,z}=atMile(line,m)
+        if(Math.max(Math.abs(x),Math.abs(z))>1570)continue
+        const id=frame.tileAt(x,z),tile=Grade.tile(id,frame.tileGroundSize(id))
+        const t=frame.tileTransform(id)
+        near(grade.elevation(x,z),tile.elevation((x-t.x)/t.scale,(z-t.z)/t.scale))
+        near(landscapeY(grade,x,z),grade.ground(x,z))
+      }
+    }
+    const f=new LocalFrame(frame.toGeo(0,0).lon,frame.toGeo(0,0).lat)
+    const pin=f.toGeo(212.63,-119.65)
+    f.rebaseIfNeeded(2045,410)
+    const {x,z}=f.toLocal(pin.lon,pin.lat)
+    near(Grade.at(f).elevation(x,z),grade.elevation(212.63,-119.65),1e-5)
+  }
+})
+
+test('stitched DEM rings have a single oriented surface and no open edges except at the far boundary',()=>{
+  for(const step of [1,4]){
+    const n=16
+    const {indices,vertices:p}=terrainRings(step,n)
+    const edges=new Set()
+    for(let i=0;i<indices.length;i+=3){
+      const [a,b,c]=indices.slice(i,i+3).map(x=>x*2)
+      assert.ok((p[b+1]-p[a+1])*(p[c]-p[a])>(p[b]-p[a])*(p[c+1]-p[a+1]))
+      for (const [s,e] of [[a,b],[b,c],[c,a]]) {
+        const k=65536*s+e
+        if(!edges.delete(e*65536+s)) {
+          assert.ok(!edges.has(k))
+          edges.add(k)
+        }
+      }
+    }
+    assert.equal(edges.size,8*n)
+    for(const k of edges) {
+      const a=Math.floor(k/65536)
+      assert.equal(Math.max(Math.abs(p[a]),Math.abs(p[a+1])),256*n)
+    }
+  }
+})
+
+test('moving the landscape does not rebuild its geometry or textures, reducing quality only replaces one mesh buffer',()=>{
+  const scene=new Scene(),terrain=new Landscape(scene,pass.grade)
+  terrain.update(0,0,true)
+  const [mesh]=scene.children
+  const seen=new Set(),watch=obj=>obj.addEventListener('dispose',()=>{assert.ok(!seen.has(obj));seen.add(obj)})
+  const images=Object.values(terrain.maps.uniforms).map(u=>u.value).filter(x=>x?.isTexture)
+  assert.equal(images.length,3)
+  for(const r of [...images,mesh.geometry,mesh.material])watch(r)
+  const count=mesh.geometry.index.count
+  terrain.update(432,-174,true)
+  assert.equal(seen.size,0)
+  near(mesh.position.x,432,1e-7)
+  terrain.update(432,-174,false)
+  assert.ok(mesh.geometry.index.count<count)
+  assert.equal(seen.size,1)
+  watch(mesh.geometry)
+  terrain.dispose()
+  assert.equal(seen.size,6)
+  assert.equal(scene.children.length,0)
+})
+
+test('Highway 1 spans two open ravines, wave attenuation follows the DEM and viaducts release instance buffers',()=>{
+  const {sheet,grade,relief}=coast
+  const main=sheet.roads.filter(r=>r.main&&r.bridge)
+  assert.equal(main.length,2)
+  const root=new Group()
+  const arches=main.map(line=>{
+    const p=atMile(line,line.length*.5)
+    assert.ok(grade.elevation(p.x,p.z)-grade.ground(p.x,p.z)>24)
+    return viaduct(root,line,grade)
+  })
+  assert.equal(root.children.length,2)
+  assert.ok(root.children.every(m=>m.isInstancedMesh && m.count>240))
+  let freed=0
+  const count=root.children.length
+  for(const m of root.children)m.addEventListener('dispose',()=>freed++)
+  for(const a of arches)a.dispose()
+  assert.equal(freed,count)
+  const shore=surfField(relief.floor)
+  const bytes=shore.image.data
+  for(let i=0;i<bytes.length;i+=19)assert.equal(bytes[i]===0,relief.floor[i]>.76)
+  assert.ok(bytes.includes(4)&&bytes.includes(255))
+  shore.dispose()
+  const sea=pacific(root,grade)
+  sea.update(1,.7,true,true)
+  sea.dispose()
+  assert.equal(root.children.length,0)
+})
+
+test('the 28 real Irohazaka markers are in order on the downhill lanes and every tree respects road clearance',()=>{
+  const {sheet,grade}=pass
+  const pins=bendSigns(sheet)
+  assert.equal(pins.length,28)
+  for(const [i,{b,pin,line}] of pins.entries()){
+    assert.equal(b.number,i+21)
+    assert.equal(line.oneWay,1)
+    assert.ok(sheet.margin(pin.x,pin.z)>.52)
+  }
+  let sampled=0
+  for(const [x,z] of [[0,0],[3,-4],[5,-3],[-2,-1],[7,0],[10,-1]]){
+    const group=stand(sheet,grade,x,z)
+    assert.deepEqual(group,stand(sheet,grade,x,z))
+    for(const p of group){
+      assert.ok(sheet.margin(p.x,p.z)>=p.r-.251)
+      assert.ok(p.height>5)
+      sampled++
+    }
+  }
+  assert.ok(sampled>90)
+})
+
+test('all convex road mirrors share one lathed two-finish mesh, which releases its geometry and buffers',async()=>{
+  const {bendMirrors,reflector}=await load('visuals/bendMirrors')
+  const geometry=reflector(),{normal,polish,position}=geometry.attributes
+  assert.ok(polish.array.includes(1)&&polish.array.includes(0))
+  assert.ok(position.getZ(0)-position.getZ(288)>.09)
+  for(let i=0;i<normal.count;i++)near(Math.hypot(normal.getX(i),normal.getY(i),normal.getZ(i)),1)
+  geometry.dispose()
+  const root=new Group()
+  const release=bendMirrors(root,bendSigns(pass.sheet).map(s=>({...s.pin,y:122,yaw:0,tilt:.1})))
+  assert.equal(root.children.length,1)
+  const [mesh]=root.children
+  assert.equal(mesh.count,28)
+  const freed=[]
+  for(const o of [mesh,mesh.geometry,mesh.material])o.addEventListener('dispose',()=>freed.push(o))
+  release()
+  assert.equal(root.children.length,0)
+  assert.equal(freed.length,3)
+})
+
+test('explicit Mock is a flat demo grid even with an already loaded mountain survey',async()=>{
+  const {buildMock}=await load('workers/decode')
+  const frame=pass.frame,id=frame.tileAt(0,0)
+  const {centerlines,meshes}=buildMock({id,size:frame.tileGroundSize(id),source:'mock',flatGrid:true})
+  assert.ok(centerlines.length>12)
+  assert.ok(centerlines.some(line=>line.width===22))
+  const y=meshes.roads.positions.filter((_,i)=>i%3===1)
+  assert.ok(y.every(v=>Math.abs(v)<2))
+})

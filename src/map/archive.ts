@@ -13,6 +13,10 @@ export function preferArchive(city:string,mode:SourceMode) {
  * further pair of rows in the file, independent of the streaming window. */
 export function firstRow(city:string) { return city==='gate'?-3:-1 }
 
+/** The two backcountry drives include a five-by-five z15 neighbourhood
+ * for switchbacks and the coastal approach. Still stream nine at a time. */
+export function atlasRadius(city:string) { return city==='bixby'||city==='iroha'?2:1 }
+
 function key(x:number,y:number) {return (y<<14)+x}
 
 /** One small independently licensed OSM extract, not a cache of arbitrary
@@ -21,7 +25,7 @@ export function unpackDistrict(buffer:ArrayBuffer) {
   const dv=new DataView(buffer), parents=new Map<number,Uint8Array>()
   let at=0
   while (at<buffer.byteLength) {
-    if (at+8>dv.byteLength || parents.size>=6) throw Error('Invalid district header')
+    if (at+8>dv.byteLength || parents.size>=9) throw Error('Invalid district header')
     const x=dv.getUint16(at,true), y=dv.getUint16(at+2,true)
     const n=dv.getUint32(at+4,true)
     at+=8
@@ -33,7 +37,7 @@ export function unpackDistrict(buffer:ArrayBuffer) {
   return parents
 }
 
-export async function readAtlas(url:string,signal:AbortSignal) {
+export async function readPacked(url:string,signal:AbortSignal,limit=12_000_000) {
   if (signal.aborted) throw signal.reason
   let stream:ReadableStream<Uint8Array<ArrayBuffer>>
   if (url.startsWith('data:') && url.includes(';base64,')) {
@@ -55,13 +59,17 @@ export async function readAtlas(url:string,signal:AbortSignal) {
     const {value,done}=await reader.read()
     if (done) break
     size+=value.byteLength
-    if (signal.aborted || size>12_000_000) { await reader.cancel();throw Error('Invalid district size') }
+    if (signal.aborted || size>limit) { await reader.cancel();throw Error('Invalid district size') }
     chunks.push(value)
   }
   const bytes=new Uint8Array(size)
   let at=0
   for (const chunk of chunks) { bytes.set(chunk,at); at+=chunk.length }
-  return unpackDistrict(bytes.buffer)
+  return bytes.buffer
+}
+
+export async function readAtlas(url:string,signal:AbortSignal) {
+  return unpackDistrict(await readPacked(url,signal))
 }
 
 export class DistrictArchive {
@@ -71,7 +79,8 @@ export class DistrictArchive {
     const departure=DEPARTURES.find(d=>d.id===city)
     if (!departure) return
     const center=new LocalFrame(departure.lon,departure.lat).tileAt(0,0)
-    if (Math.abs(center.x-id.x)>1 || id.y-center.y<firstRow(city) || id.y-center.y>1) return
+    const r=atlasRadius(city)
+    if (Math.abs(center.x-id.x)>r || id.y-center.y<Math.min(-r,firstRow(city)) || id.y-center.y>r) return
     if (!this.file || this.file.id!==city) {
       this.clear()
       const ctrl=new AbortController()

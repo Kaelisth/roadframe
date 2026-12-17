@@ -1,3 +1,4 @@
+import { rallyRoute,type Rally } from './roadTrips'
 import { gap, RoadGraph, type Point, type Route, type Anchor, type RoutePoint } from './roadGraph'
 import type { Place, Source } from '../map/types'
 import type { RoadHit } from '../map/roadIndex'
@@ -5,7 +6,7 @@ import type { RoadHit } from '../map/roadIndex'
 export type Activity = 'sprint' | 'delivery' | 'explore'
 export interface Start extends Anchor { key:string; heading:number; source:Source }
 export interface Leg { route:Route; name:string; nameEn?:string; kind?: Place['kind'] }
-export interface Trip { mode:Activity; legs:Leg[]; length:number }
+export interface Trip { mode:Activity; legs:Leg[]; length:number; note?:string }
 export interface Board { sprint?:Trip; delivery?:Trip; sights:Trip[]; pin?:Trip }
 export interface Plan {
   origin:Start
@@ -13,6 +14,7 @@ export interface Plan {
   places:Place[]
   pin?:Point
   redirect?:Anchor
+  stage?:Rally
   offset?:number
 }
 export type Reply={board:Board} | {route?:Route}
@@ -25,8 +27,13 @@ export function interpolate(a:RoutePoint,b:RoutePoint,s:number) {
 export function pointAt(route:Route,s:number) {
   if (s<=0) return {...route.path[0]}
   if (s>=route.length) return {...arrival(route)}
-  const i=route.path.findIndex(p=>p.s>=s)
-  return interpolate(route.path[i-1],route.path[i],s)
+  let low=0,high=route.path.length-1
+  while(high-low>1){
+    const m=(low+high)>>1
+    if(route.path[m].s<s)low=m
+    else high=m
+  }
+  return interpolate(route.path[low],route.path[high],s)
 }
 function roadStop(route:Route) {
   const end=arrival(route)
@@ -86,13 +93,15 @@ function choose(legs:Leg[],heading:number,ideal:number,offset:number) {
 
 /** One bounded search from the driver and one from the pickup. Deterministic
  * selection makes re-running the same time trial possible. */
-export function plan({roads,origin,places,pin,offset=0,redirect}:Plan):Reply {
+export function plan({roads,origin,places,pin,offset=0,redirect,stage}:Plan):Reply {
   const graph=new RoadGraph(roads,origin,origin.heading,origin.key)
   if (redirect) return {route:graph.to(redirect,5)}
   const samples=graph.samples().filter(r=>r.length>102&&r.length<1100).map(roadStop)
   const board:Board={sights:[]}
   const trial=choose(samples.filter(l=>l.route.length>335),origin.heading,765,offset)
-  if (trial) board.sprint=trip('sprint',trial)
+  const featured=stage&&rallyRoute(graph,stage)
+  if(stage&&featured) board.sprint={...trip('sprint',{name:stage.name,route:featured}),note:stage.note}
+  else if (trial) board.sprint=trip('sprint',trial)
   if (pin) {
     const route=graph.to(pin,85)
     if (route && route.length>8) board.pin=trip('explore',{route,name:'Waypoint'})
@@ -129,6 +138,7 @@ export function plan({roads,origin,places,pin,offset=0,redirect}:Plan):Reply {
 /** Split a trial into ordered, mandatory gates. Move the timing line away
  * from turns and layer transitions to avoid false negatives at a junction. */
 export function gates(route:Route) {
+  if(route.controls?.length)return [...route.controls.map(c=>pointAt(route,c.s)),{...arrival(route)}]
   const count=Math.max(2,Math.min(6,Math.round(route.length/159)))
   const list:RoutePoint[]=[]
   for (let i=1;i<count;i++) {

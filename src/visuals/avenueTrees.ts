@@ -1,5 +1,5 @@
 import {
-  Color, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4,
+  Color, DoubleSide, Matrix4,
   MeshDepthMaterial, MeshLambertMaterial, RGBADepthPacking,
   type Camera,type Group,
 } from 'three'
@@ -9,7 +9,7 @@ import { precincts } from '../map/woodland'
 import type { TreeChart } from '../map/woodland'
 import { Sections } from '../workers/sections'
 import { leafTexture } from './foliage'
-import { branching, trainCrown } from './arbor'
+import { swath, trainCrown } from './arbor'
 import sf from '../data/atlas/canopy/san-francisco.bin?url&inline'
 import arc from '../data/atlas/canopy/paris.bin?url&inline'
 import seine from '../data/atlas/canopy/eiffel.bin?url&inline'
@@ -33,24 +33,6 @@ export function inventory(id:TreeChart){
     trees.push({x,z,height,d,species,r,phase,leaf,ground:grade?.elevation(x,z)??0})
   }
   return trees
-}
-
-function swath(parent:Group,material:MeshLambertMaterial,depth:MeshDepthMaterial,level:0|1|2,size:number) {
-  const g=branching(level)
-  const growth=new InstancedBufferAttribute(new Float32Array(size*4),4).setUsage(DynamicDrawUsage)
-  g.setAttribute('growth',growth)
-  const mesh=new InstancedMesh(g,material,size)
-  mesh.name=['Avenue trees · scaffold limbs','Avenue trees · street','Avenue trees · park'][level]
-  mesh.instanceMatrix.setUsage(DynamicDrawUsage)
-  mesh.instanceColor=new InstancedBufferAttribute(new Float32Array(size*3),3).setUsage(DynamicDrawUsage)
-  mesh.frustumCulled=false
-  mesh.customDepthMaterial=depth
-  mesh.castShadow=level===0
-  mesh.receiveShadow=level!==2
-  if(level!==2)mesh.layers.enable(1)
-  mesh.count=0
-  parent.add(mesh)
-  return {mesh,growth}
 }
 
 export class AvenueTrees {

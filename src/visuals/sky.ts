@@ -39,6 +39,7 @@ export class CitySky {
       void main(){
         direction = position;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+        gl_Position.z=gl_Position.w;
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 horizon, topSky, middleSky, cloudLight, sunVector;

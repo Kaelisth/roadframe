@@ -49,6 +49,7 @@ function start(boot: Startup) {
   scene.add(car.mesh)
   const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view, {...city,mode:launch.mode})
   const scenery=view && new Scenery(scene,frame,stream)
+  let sceneryRevision=0
   let commuters:Commuters|undefined
   let railway:StationLine|undefined
   const landmarks = view && new Landmarks(scene, frame)
@@ -245,7 +246,7 @@ function start(boot: Startup) {
       car.clearInput()
       drawHud()
     },
-    onRecenter() { constraint.recenter() },
+    onRecenter() { if(runs.touring)runs.cancel(); constraint.recenter() },
     onToggleBoundaries() {
       debug.setEnabled(!debug.enabled)
       drawHud()
@@ -352,12 +353,14 @@ function start(boot: Startup) {
     const dt = Math.min(duration, 0.1)
     view?.adapt(duration,!paused && Math.abs(car.speed) > 1)
     const gamepad = controls.read(hud.allowGamepad && !document.hidden && document.hasFocus(), hud.gamepad)
-    car.setAnalog(paused ? undefined : gamepad)
+    const manual=car.manualInput || !!(gamepad&&(gamepad.pedal || gamepad.steering || gamepad.boost || gamepad.handbrake))
+    const touring=runs.touring
+    car.setAnalog(paused || document.hidden ? undefined : runs.cruiseInput(dt,manual)??gamepad)
     const wasPlaced = !!constraint.road
     const x=car.position.x,z=car.position.z
     const driving=wasPlaced && !paused && !document.hidden && !constraint.recovering
     car.update(paused ? 0 : dt, constraint,stream.grade)
-    if (driving && constraint.road && !constraint.recovering && Math.abs(car.speed)>.05) {
+    if (driving && !touring && constraint.road && !constraint.recovering && Math.abs(car.speed)>.05) {
       passport.travel(city.id,constraint.road.source,Math.hypot(car.position.x-x,car.position.z-z),dt)
     }
     car.position.z = frame.clampLocalZ(car.position.z)
@@ -386,14 +389,14 @@ function start(boot: Startup) {
     runs.update(document.hidden ? 0 : movingDt,current ? {
       x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
       vx:car.vx,vz:car.vz,handbrake:car.handbrake,
-      model,deck:car.deck,steering:car.steering,braking:car.braking,
+      model,driveSide:city.driveSide,deck:car.deck,steering:car.steering,braking:car.braking,
       speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
     } : undefined)
     const round=runs.drift.round
     if (round?.ended==='done' && round.grade!=='Finish')passport.mark(city.id,'trip',round.source)
-    if (runs.active?.result) passport.mark(city.id,'trip',runs.active.source)
+    if (runs.active?.result && !runs.active.touring) passport.mark(city.id,'trip',runs.active.source)
     ghost?.update(runs.guiding?runs.rival:undefined,photo?undefined:runs.guiding?.rival,car.position,stream.grade)
-    guidance?.update(movingDt,photo?undefined:runs.guiding,runs.active?.trip.mode==='delivery',stream.grade)
+    guidance?.update(movingDt,photo||runs.touring?undefined:runs.guiding,runs.active?.trip.mode==='delivery',stream.grade)
     stream.advanceStreetLife(movingDt, weather === 'rain')
     traffic.grade=stream.grade
     traffic.advance(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
@@ -427,7 +430,10 @@ function start(boot: Startup) {
     }
     if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
       !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt,quality==='high')
-    if (view?.groundLight.setField(scenery?.field)) view.refreshScenery()
+    if (view?.groundLight.setField(scenery?.field) || (scenery && scenery.revision!==sceneryRevision)) {
+      sceneryRevision=scenery?.revision??0
+      view?.refreshScenery()
+    }
     district?.update(car.position, city.id, quality === 'high' && googleState.status !== 'ready', atmospheres[preset].nightFactor)
     // Keep the lightweight startup screen until the centre has geometry.
     // Compiling an empty city can otherwise starve local map decoding.

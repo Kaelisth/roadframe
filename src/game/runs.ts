@@ -1,3 +1,5 @@
+import { aligned, Cruise } from './cruise'
+import { stageAt } from './roadTrips'
 import { Drifting } from './drift'
 import { paceCar, Recorder, TapeShelf, type Rival } from './shadowRun'
 import { sameNetwork } from '../map/types'
@@ -48,6 +50,19 @@ export class CityRuns {
     this.drift.begin(this.driver.source)
     return true
   }
+  private cruise?:Cruise
+  canCruise(trip:Trip) {
+    return trip.mode!=='delivery' && !!this.driver && !this.driver.recovering && aligned(trip.legs[0].route,this.driver)
+  }
+  get touring(){return !!this.cruise}
+  cruiseInput(dt:number,manual:boolean) {
+    if(!this.cruise || !this.driver || this.active?.stopped)return
+    const input=manual?undefined:this.cruise.drive(this.driver,dt)
+    // The next manual input goes straight to the player. A map update
+    // or an obstruction must not leave a stalled virtual throttle held.
+    if(!input)this.cancel()
+    return input
+  }
   private readonly jobs=new PlannerJob()
   private readonly records=new Records()
   private readonly tapes=new TapeShelf()
@@ -88,9 +103,10 @@ export class CityRuns {
   async offers(pin?:Point,offset=0):Promise<Board|undefined> {
     const driver=this.driver
     if (!driver || driver.recovering) return
-    const radius=pin?Math.max(840,Math.min(2060,gap(pin,driver)+245)):840
+    const stage=offset%3===0 && driver.source!=='mock'?stageAt(this.frame,driver):undefined
+    const radius=Math.max(stage?1800:840,pin?Math.min(2060,gap(pin,driver)+245):0)
     const rev=this.revision
-    const reply=await this.jobs.run({...this.collect(driver,radius,true),pin,offset})
+    const reply=await this.jobs.run({...this.collect(driver,radius,true),pin,offset,stage})
     if (rev===this.revision && this.driver && sameNetwork(this.driver.source,driver.source) && reply && 'board' in reply) return reply.board
   }
 
@@ -130,15 +146,17 @@ export class CityRuns {
     if(t===undefined || target===undefined)return
     return t-target
   }
-  start(trip:Trip) {
+  start(trip:Trip,tour=false) {
     const driver=this.driver
     if (!driver || driver.recovering || gap(driver,trip.legs[0].route.path[0])>17) return false
+    if(tour&&!this.canCruise(trip))return false
     this.cancel()
-    this.active=new Session(trip,driver.source,driver.heading)
+    this.active=new Session(trip,driver.source,driver.heading,tour)
     this.course=this.id(this.active)
-    if(trip.mode==='sprint') {
+    if(tour)this.cruise=new Cruise(trip.legs[0].route,driver.driveSide??-1)
+    else if(trip.mode==='sprint') {
       this.startLine={...driver}
-      this.recorder=new Recorder(driver)
+      this.recorder=new Recorder(driver,!!trip.legs[0].route.controls)
       const best=this.records.best(this.course)
       const choice=this.racing(this.tapes.matches(this.course,best))
       if (choice==='best')this.rival=this.tapes.rival(this.course,best)
@@ -175,6 +193,11 @@ export class CityRuns {
       session.guide.rival=racing?{...racing,gold:this.rival.type==='gold'}:undefined
     }
     if(this.startLine)this.recorder?.take(session.elapsed,driver,this.startLine)
+    if(session.touring){
+      if(session.stopped)this.cruise=undefined
+      else if(session.needsRoute)this.cancel()
+      return
+    }
     if (session.result) {
       this.records.save(session,this.course)
       if(this.recorder && session.result.improved)this.tapes.replace(this.course,this.recorder.finish(this.course,session.splits))
@@ -206,6 +229,7 @@ export class CityRuns {
     this.drift.reset()
     this.abort()
     this.active=undefined
+    this.cruise=undefined
     this.rival=undefined
     this.startLine=undefined
     this.recorder=undefined

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
-import { DistrictArchive, preferArchive } from './archive'
-import { Grade } from './grade'
+import { DistrictArchive, preferArchive, readPacked } from './archive'
+import { Grade, reliefAt, installRelief } from './grade'
+import { decodeRelief, type WildId } from './terrainDecode'
 import { offChart } from './woodland'
 import { Crossings } from './crossings'
 import { limitRim, rimBudget } from './tileMemory'
@@ -16,6 +17,7 @@ import { WorkerPool } from '../workers/client'
 import { ZOOM, type LocalFrame } from '../core/geo'
 import { groups, type RoadLine, type Source, type SourceMode, type TileData, type TileId } from './types'
 
+const surveys=import.meta.glob<string>('../data/relief/*.bin',{eager:true,query:'?url',import:'default'})
 const DEFAULT_TILEJSON = 'https://tiles.openfreemap.org/planet'
 const TILEJSON_URL = import.meta.env.VITE_TILEJSON_URL?.trim() || DEFAULT_TILEJSON
 const GRID = 2 ** ZOOM
@@ -221,26 +223,54 @@ export class TileStream {
   private disposed = false
 
   grade?:Grade
+  private survey?:AbortController
+  private preparing?:WildId
+  private setElevation() {
+    const zone=reliefAt(this.frame)
+    const grid=zone && this.mode==='mock'
+    const active=this.planOnly || grid?undefined:zone
+    this.grade=grid?undefined:Grade.at(this.frame)
+    if(this.materials)this.materials.rural.value=!!this.grade?.relief
+    if(active && this.preparing===active.id)return
+    this.survey?.abort()
+    this.survey=undefined
+    this.preparing=active?.id
+    if(!active)return
+    if(active.loaded) {this.pool.terrain(active.loaded);return}
+    const ctrl=this.survey=new AbortController()
+    const timer=setTimeout(()=>ctrl.abort(),5600)
+    void readPacked(surveys['../data/relief/'+active.id+'.bin'],ctrl.signal,3_000_000).then(buffer=>{
+      if(ctrl.signal.aborted || this.disposed || this.survey!==ctrl)return
+      const data=decodeRelief(active.id,buffer)
+      this.pool.terrain(data)
+      installRelief(data)
+      this.grade=Grade.at(this.frame)
+      if(this.materials)this.materials.rural.value=true
+    }).catch(()=>{/* Keep drivable flat roads if a terrain file is unavailable. */})
+      .finally(()=>{
+        clearTimeout(timer)
+        if(this.survey===ctrl)this.survey=undefined
+      })
+  }
   constructor(private scene: THREE.Scene, private frame: LocalFrame, maxAnisotropy = 1,
     private light?: GroundLight, private readonly planOnly = false,
     launch?:{id:string;countryCode:string;mode:SourceMode}) {
     this.crossings=new Crossings(frame)
-    this.grade=Grade.at(frame)
+    if(launch)this.mode=launch.mode
+    this.setElevation()
     if (!planOnly) {
       this.furniture = new StreetFurniture(this.sightline)
       this.materials = new TileMaterials(maxAnisotropy, light, this.sightline)
+      this.materials.rural.value=!!this.grade?.relief
       this.materials?.setRoadFrame(frame)
     }
-    if(launch) {
-      this.mode=launch.mode
-      this.setRegion(launch.countryCode,launch.id)
-    }
+    if(launch)this.setRegion(launch.countryCode,launch.id)
     this.current = frame.tileAt(0, 0)
     this.update(0, 0, 0, 0)
   }
 
   update(x: number, z: number, heading: number, speed: number): void {
-    if (this.disposed) return
+    if (this.disposed || this.survey) return
     this.current = this.frame.tileAt(x, z)
     const ahead = this.frame.tileAt(x + Math.sin(heading) * speed * 8, z - Math.cos(heading) * speed * 8)
     const key = `${tileKey(this.current)}:${tileKey(ahead)}`
@@ -303,7 +333,8 @@ export class TileStream {
   private requestMock(cell: Cell, priority: number, archive:boolean): void {
     const controller = new AbortController()
     cell.mock = controller
-    const job = { id: cell.id, planOnly: this.planOnly, size: this.frame.tileGroundSize(cell.id), source: 'mock' as const }
+    const job = { id: cell.id, planOnly: this.planOnly, size: this.frame.tileGroundSize(cell.id),
+      flatGrid:this.mode==='mock' && !!reliefAt(this.frame), source: 'mock' as const }
     const fallback=()=>this.pool.run(job,controller.signal,priority)
     const load=async()=>{
       cell.archiveRevision=this.revision
@@ -350,8 +381,12 @@ export class TileStream {
 
   setMode(mode: SourceMode): void {
     if (this.disposed) return
+    // Replacing an entire mountain chart by a demo city also changes the
+    // vertical reference. Never mix the old hills and flat demo geometry.
+    const swap=(mode==='mock')!==(this.mode==='mock') && reliefAt(this.frame)
     this.mode = mode
-    this.cancelRequests()
+    if(swap)this.reset()
+    else this.cancelRequests()
   }
 
   private cancelRequests(): void {
@@ -378,6 +413,7 @@ export class TileStream {
   reset(): void {
     if (this.disposed) return
     this.cancelRequests()
+    this.preparing=undefined
     this.pool.dispose()
     for (const cell of this.cells.values()) this.detach(cell)
     this.batches.dispose()
@@ -385,7 +421,7 @@ export class TileStream {
     this.pool = new WorkerPool()
     this.current = this.frame.tileAt(0, 0)
     this.windowKey = ''
-    this.grade=Grade.at(this.frame)
+    this.setElevation()
     this.materials?.setRoadFrame(this.frame)
   }
 
@@ -429,7 +465,7 @@ export class TileStream {
       const trees=data.source==='mock' ? data.furniture.trees : offChart(data.furniture.trees,this.frame,cell.id)
       const lamps=data.source==='mock' ? data.furniture.lamps : offChart(data.furniture.lamps,this.frame,cell.id,true)
       if(trees!==data.furniture.trees || lamps!==data.furniture.lamps)data.furniture={...data.furniture,trees,lamps}
-      furniture.attach(root,data.furniture,this.quality,Grade.tile(cell.id,this.frame.tileGroundSize(cell.id)))
+      furniture.attach(root,data.furniture,this.quality,this.grade && Grade.tile(cell.id,this.frame.tileGroundSize(cell.id)))
     }
     if (!this.buildingsVisible) this.showBuildingObjects(root, false)
     for (const object of root.children) {
@@ -555,7 +591,7 @@ export class TileStream {
   rebase(): void {
     this.crossings.invalidate()
     this.view.invalidate()
-    this.grade=Grade.at(this.frame)
+    this.setElevation()
     this.materials?.setRoadFrame(this.frame)
     for (const cell of this.cells.values()) this.position(cell)
   }
@@ -597,6 +633,7 @@ export class TileStream {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.survey?.abort()
     this.cancelRequests()
     for (const cell of this.cells.values()) this.detach(cell)
     this.batches.dispose()

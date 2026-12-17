@@ -6,6 +6,7 @@ import type { GroundLight } from './groundLight'
 import { makeShopfronts, type Streetscape } from './shopfronts'
 import type { Sightline } from './sightline'
 import { finishFacades } from './facades'
+import { mountainHaze } from './aerial'
 import { WaterFinish } from './water'
 import { asphaltMaps } from './asphalt'
 import type { Quality } from './quality'
@@ -85,6 +86,7 @@ export class TileMaterials {
   private readonly sourceGround = { value: new Color(GROUND_COLOR) }
   private fast = false
   private readonly maps: ReturnType<typeof asphaltMaps>
+  readonly rural = {value:false}
   private readonly roadChart = { value: new Vector3(0, 0, 1) }
   readonly water = new WaterFinish(this.surfaces,this.roadChart,this.night)
   private readonly reflection = { value: null as Texture | null }
@@ -123,6 +125,7 @@ export class TileMaterials {
       shader.uniforms.uCityMirror = this.reflection
       shader.uniforms.uCityProjection = this.projection
       shader.uniforms.uHasMirror = this.hasMirror
+      shader.uniforms.uRural = this.rural
       shader.uniforms.uRoadChart = this.roadChart
       shader.uniforms.uNightFactor = this.night
       shader.uniforms.uTailLeft = this.tailLeft
@@ -140,6 +143,7 @@ export class TileMaterials {
           #endif`)
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
+          uniform bool uRural;
           uniform float uWetness, uCityStyle;
           #ifdef USE_NORMALMAP
             uniform sampler2D uCityMirror;
@@ -289,6 +293,12 @@ export class TileMaterials {
             // Wet binder darkens under a continuous film, polished tracks and
             // pooled water retain less diffuse response than the exposed chips.
             diffuseColor.rgb *= mix(1.0, .73, uWetness) * mix(1.0,.51,water);
+          }`)
+        .replace('#include <fog_fragment>',`
+          if (uRural) {
+            ${mountainHaze}
+          } else {
+            #include <fog_fragment>
           }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           if (asphalt) {

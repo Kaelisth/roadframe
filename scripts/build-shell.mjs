@@ -8,7 +8,10 @@ const worker = await readFile(new URL('./shell-worker.js',import.meta.url),'utf8
 const built = await readdir(new URL('assets/',dir))
 const files = [
   'index.html', 'roadframe.svg', 'app-192.png', 'app-512.png', 'manifest.webmanifest',
-  ...built.filter(name=>/^(index|three|vehicles|assemble|exhibits|grade|broadway|boulevards|horizon|tileWorker)-.*\.(css|js)$|\.(woff2|bin|jpg)$/.test(name))
+  // Rollup can hoist common recipes (e.g. trees or pedestrians) from
+  // two optional precincts into a new shared chunk at any release.
+  ...built.filter(name=>/\.(css|js|woff2|bin|jpg)$/.test(name)
+    && !/^(googleTilesLayer|draco_(decoder|wasm_wrapper)|basis_transcoder)-/.test(name))
     .sort().map(name=>'assets/'+name),
 ]
 const hash = createHash('sha256').update(worker)

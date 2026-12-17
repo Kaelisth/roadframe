@@ -18,7 +18,7 @@ const app=await createServer({appType:'custom',server:{middlewareMode:true,hmr:f
   optimizeDeps:{noDiscovery:true,include:[]}})
 const {DEPARTURES}=await app.ssrLoadModule('/src/core/cities.ts')
 const {LocalFrame}=await app.ssrLoadModule('/src/core/geo.ts')
-const {firstRow}=await app.ssrLoadModule('/src/map/archive.ts')
+const {firstRow,atlasRadius}=await app.ssrLoadModule('/src/map/archive.ts')
 const {roadClasses}=await app.ssrLoadModule('/src/map/types.ts')
 const props={
   building:['render_height','height','render_min_height','min_height','hide_3d'],
@@ -74,7 +74,7 @@ function layer(data,writer) {
   writer.writeVarintField(5,extent)
 }
 
-function derive(bytes,frame,p,home,first) {
+function derive(bytes,frame,p,home,first,radiusTiles) {
   const tile=new VectorTile(new Pbf(bytes)), writer=new Pbf()
   const pose=frame.tilePosition(p)
   const span=frame.tileSize(14)
@@ -91,10 +91,10 @@ function derive(bytes,frame,p,home,first) {
       if (name==='building' && attributes.hide_3d) continue
       const [l,u,r,d]=f.bbox()
       const x0=pose.x+l*m, x1=pose.x+r*m, z0=pose.z+u*m, z1=pose.z+d*m
-      if (x0>corner.x+2*side+9 || z0>corner.z+2*side+9 || x1<corner.x-side-9 || z1<corner.z+first*side-9) continue
+      if (x0>corner.x+(1+radiusTiles)*side+9 || z0>corner.z+(1+radiusTiles)*side+9 || x1<corner.x-radiusTiles*side-9 || z1<corner.z+first*side-9) continue
       const radius=Math.hypot(Math.max(x0,0,-x1),Math.max(z0,0,-z1))
-      if (name==='poi' && radius>855) continue
-      if (name==='building' && radius>690 && Math.max(x1-x0,z1-z0)<(radius>1120?85:30)
+      if (name==='poi' && radius>855 && radiusTiles===1) continue
+      if (radiusTiles===1 && name==='building' && radius>690 && Math.max(x1-x0,z1-z0)<(radius>1120?85:30)
         && (attributes.render_height||0)<(radius>1120?65:27)) continue
       const shape=f.loadGeometry()
       if (!shape.length) continue
@@ -115,15 +115,16 @@ function derive(bytes,frame,p,home,first) {
 
 try {
   for (const city of DEPARTURES) {
+    if (process.argv.length>3 && !process.argv.slice(3).includes(city.id))continue
     const frame=new LocalFrame(city.lon,city.lat),home=frame.tileAt(0,0)
     const tiles=new Map(), parts=[]
-    const first=firstRow(city.id)
-    for (let dz=first;dz<=1;dz++) for (const dx of [-1,0,1]) {
+    const r=atlasRadius(city.id),first=Math.min(-r,firstRow(city.id))
+    for (let dz=first;dz<=r;dz++) for (let dx=-r;dx<=r;dx++) {
       const x=(home.x+dx)>>1,y=(home.y+dz)>>1
       tiles.set(x+','+y,{x,y,z:14})
     }
     for (const p of tiles.values()) {
-      const mvt=derive(await parent(cache,p),frame,p,home,first)
+      const mvt=derive(await parent(cache,p),frame,p,home,first,r)
       const head=Buffer.alloc(8)
       head.writeUInt16LE(p.x,0);head.writeUInt16LE(p.y,2);head.writeUInt32LE(mvt.length,4)
       parts.push(head,mvt)

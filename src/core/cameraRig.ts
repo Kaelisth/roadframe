@@ -7,6 +7,9 @@ export type CameraMode = 'chase' | 'cockpit' | 'tiltshift'
 const viewpoints:Record<string,{fov:number;eye:number;side:number;lead:number;rise:number;back:number}>={
   paris:{fov:64,eye:1.61,side:0,lead:0,rise:1.65,back:6.93},
   'nob-hill':{fov:52,eye:2.48,side:-2.24,lead:.86,rise:-.79,back:7.42},
+  'rocky-creek':{fov:53,eye:3.46,side:-3.59,lead:.65,rise:-1.48,back:6.94},
+  bixby:{fov:55,eye:3.28,side:-4.91,lead:.64,rise:-1.38,back:6.13},
+  iroha:{fov:57,eye:2.17,side:1.53,lead:.8,rise:-.58,back:6.97},
   gate:{fov:62,eye:1.77,side:-1.48,lead:.87,rise:.57,back:6.77},
   brooklyn:{fov:60,eye:1.76,side:-1.57,lead:.84,rise:.21,back:6.52},
   fuji:{fov:49,eye:2.36,side:2.46,lead:.52,rise:-.56,back:7.35},

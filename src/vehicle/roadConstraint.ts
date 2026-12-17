@@ -81,6 +81,35 @@ function connected(a: RoadHit, b: RoadHit, x: number, z: number, halfCar: number
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 && near(a.ax + t * dx, a.az + t * dz, x, z, reach)
 }
 
+/** Two flat segment caps leave a wedge on the outside of a bend, even
+ * when both strips have perfectly coincident endpoints. Complete just
+ * this joint with a disc bounded by the narrower centre corridor. Never
+ * round a free end, a mere overlap or the underside of a crossing bridge. */
+function outsideBend(edge:ReturnType<typeof strip>,nearby:RoadHit[],x:number,z:number,halfCar:number){
+  const a=edge.hit,end=edge.end>0,ax=end?a.bx:a.ax,az=end?a.bz:a.az
+  const sign=end?1:-1
+  for(const b of nearby){
+    if(sameSegment(a,b))continue
+    for(const start of [true,false]){
+      const bx=start?b.ax:b.bx,bz=start?b.az:b.bz
+      if(!near(ax,az,bx,bz,JOIN_EPSILON))continue
+      if(sign*(start?1:-1)*dot(a.tx,a.tz,b.tx,b.tz)<-.45)continue
+      if(a.line.layer!==b.line.layer && (!(end?a.endVertex:a.startVertex) || !(start?b.startVertex:b.endVertex) ||
+        !((end?a.endNode:a.startNode)||(start?b.startNode:b.endNode))))continue
+      const radius=Math.min(a.width,b.width)*.5-halfCar
+      if(radius<=0)continue
+      const cx=(ax+bx)*.5,cz=(az+bz)*.5
+      const distance=Math.hypot(x-cx,z-cz)
+      const gap=Math.max(0,distance-radius)
+      if(gap>=edge.error)continue
+      const t=radius/Math.max(distance,radius)
+      edge={hit:a,x:cx+(x-cx)*t,z:cz+(z-cz)*t,error:gap,side:gap>POSITION_EPSILON,end:0}
+      if(!gap)break
+    }
+  }
+  return edge
+}
+
 interface Recovery { t: number; heading: number; offset:number }
 
 export class RoadConstraint {
@@ -313,6 +342,8 @@ export class RoadConstraint {
         }
       }
     }
+    if(reachable.length>1 && best.error>POSITION_EPSILON && Math.abs(best.end)>POSITION_EPSILON)
+      best=outsideBend(best,reachable,x,z,this.halfCar)
     this.sliding = best.error > POSITION_EPSILON
     this.road = this.sliding ? this.index.resolve(best.hit.key, best.x, best.z)! : best.hit
     let surface = roadSurfaceY(best.hit.line.roadClass, best.hit.line.layer)

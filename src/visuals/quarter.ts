@@ -1,6 +1,7 @@
 import type { Group, Scene, Camera } from 'three'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
 import { precincts } from '../map/woodland'
+import { ROAD_TRIPS } from '../core/cities'
 import { midtown } from '../map/avenues'
 
 interface Stage {
@@ -12,6 +13,7 @@ interface Stage {
 }
 type Builder=()=>Stage
 const places=[
+  ...ROAD_TRIPS.map(site=>({...site,range:2630,load:()=>import('./backcountry').then(m=>()=>m.backcountry(site))})),
   ...precincts.map(({id,site,radius})=>({
     ...site,range:id==='san-francisco'?1820:radius+(id==='eiffel'?510:282),
     load:()=>import('./boulevards').then(m=>()=>m.boulevards(id)),
@@ -26,6 +28,7 @@ export class Quarter {
   private readonly anchors=places.map(site=>({...site,x:0,z:0,scale:1}))
   private stage?:Stage
   private current=-1
+  revision=0
   constructor(private scene:Scene,private frame:LocalFrame){ this.rebase() }
   rebase() {
     for (const a of this.anchors) {
@@ -59,6 +62,7 @@ export class Quarter {
       }
       this.current=next
       this.stage=make()
+      this.revision++
       this.position()
       this.scene.add(this.stage.root)
     }
@@ -68,6 +72,7 @@ export class Quarter {
   get field(){return this.stage?.field}
   prepareView(camera:Camera) { this.stage?.prepareView?.(camera) }
   dispose() {
+    if(this.stage)this.revision++
     this.stage?.dispose()
     this.stage=undefined
     this.current=-1

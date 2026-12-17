@@ -50,9 +50,16 @@ export const EXCURSIONS:readonly Destination[]=[
   { id:'tokyo-tower',city:'Tokyo',district:'Tokyo Tower',country:'Japan',countryCode:'JP',
     lat:35.6560136,lon:139.7458275,driveSide:1,heading:.05 },
 ]
-export const DEPARTURES=[...DESTINATIONS,...EXCURSIONS]
+export const ROAD_TRIPS:readonly Destination[]=[
+  { id:'bixby',city:'Big Sur',district:'Bixby Creek Bridge',country:'United States',countryCode:'US',
+    lat:36.37297168,lon:-121.90391101,driveSide:-1,heading:1.977,laneOffset:-1.74 },
+  { id:'iroha',city:'Nikkō',district:'Irohazaka',country:'Japan',countryCode:'JP',
+    lat:36.74489369,lon:139.50788674,driveSide:1,heading:1.071 },
+]
+export const DEPARTURES=[...DESTINATIONS,...EXCURSIONS,...ROAD_TRIPS]
 
 export const STREET_STARTS:readonly Destination[]=[
+  {...ROAD_TRIPS[0],stop:'rocky-creek',district:'Rocky Creek Bridge',lat:36.38063097,lon:-121.90121765,heading:3.659},
   {...DESTINATIONS[1],stop:'nob-hill',district:'Nob Hill',lat:37.79212018,lon:-122.40861746,heading:1.4117,laneOffset:-4.96},
 ]
 

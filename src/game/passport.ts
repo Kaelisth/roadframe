@@ -3,6 +3,7 @@ import type { Source } from '../map/types'
 
 export const goals:Readonly<Record<string,number>>={
   tokyo:250,'san-francisco':460,'new-york':500,paris:380,
+  bixby:960,iroha:1260,
   gate:1800,brooklyn:640,eiffel:160,fuji:360,'tokyo-tower':320,
 }
 export const rewards = { iris:3, jade:9, aurum:18 } as const

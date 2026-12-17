@@ -1,9 +1,25 @@
-import { DEPARTURES } from '../core/cities'
+import { DEPARTURES, STREET_STARTS } from '../core/cities'
 
 export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  Cruise:'观光巡航','Scenic cruise':'观光巡航','Cruise complete':'巡航已到达',
+  'Steer or brake to take over':'转向或踩踏板接管',
+  'Scenic cruise · steer or brake to take over':'观光巡航 · 转向、加速或刹车即可接管',
+  'Steer, brake or accelerate to take over. No scores on a cruise.':'转向、刹车或加速即可接管。巡航不计成绩和里程。',
+  'Golden Gate crossing':'飞越金门','East River crossing':'横跨东河','Lake crossing':'河口湖逐景',
+  'Follow the northbound deck past the south tower.':'沿北向桥面直行，驶过金门大桥南塔。',
+  'Pass both stone towers towards Manhattan.':'驶过两座石塔，向曼哈顿出发。',
+  'Follow the southbound causeway towards Mount Fuji.':'沿跨湖大桥向南，迎着富士山前行。',
+  'South tower':'南塔','The strait':'海峡','Midspan':'桥中央','Brooklyn tower':'布鲁克林桥塔','Manhattan tower':'曼哈顿桥塔',
+  'Open water':'湖心','South shore':'南岸','Lakeside':'湖畔',
+  'Iroha descent':'伊吕波下坡赛','Two bridges':'双桥穿越','Cabrillo sprint':'卡布里洛海岸冲刺',
+  'Coast road':'滨海公路','Clifftop':'崖顶','Mile 59':'59 英里路标','Highway 1':'加州 1 号公路',
+  'Rocky Creek Bridge':'洛基溪桥','Finish line':'终点',
+  'Run all 28 bends in order. Brake before the hairpins.':'按顺序挑战 28 道弯，进入急弯前记得减速。',
+  'Cross Rocky Creek and Bixby Creek before the southern climb.':'向南穿越洛基溪桥和比克斯比溪桥，驶向沿海坡道。',
+  'Cross the arch and climb the southbound coast road.':'穿过拱桥，沿南向海岸公路爬坡。',
   'Travel book':'旅行护照','Travel book (L)':'旅行护照 (L)','Close travel book':'关闭旅行护照',
   'Finish a drive':'完成城市任务','Mileage':'累计里程','Special paint':'限定车漆',
   'stamps':'枚印章', 'Match lighting':'匹配画面时段','Here':'当前',
@@ -17,7 +33,7 @@ const zh: Record<string, string> = {
   'Captured photograph':'拍摄的照片','Save PNG':'保存 PNG',Retake:'重拍',Decrease:'减小',Increase:'增加',
   Lens:'镜头',Distance:'距离',Aim:'仰角',Pan:'平移',Roll:'倾斜',Exposure:'曝光',Blur:'虚化','Lens controls':'镜头控制',
   Garage:'车库','Grand tourer':'长途轿跑','Open roadster':'双座敞篷','Track special':'赛道版',
-  Banked:'已入账','Best chain':'最佳连段','Best drift':'刷新连段纪录','Chain lost':'连段中断',
+  'Round score':'本轮得分',Banked:'已入账','Best chain':'最佳连段','Best drift':'刷新连段纪录','Chain lost':'连段中断',
   'Free route':'自由路线','Longest slide':'最长漂移',Chains:'连段次数',
   'Steer and tap the handbrake. Link slides within 1.8 s. A wall breaks the chain.':'转弯时轻点手刹。1.8 秒内继续漂移可叠加连段。碰到路边会中断连段。',
   'Personal best':'个人最佳','Gold pace':'金牌配速',Ghost:'影子车',Retry:'重新挑战',Split:'分段差距',
@@ -35,6 +51,7 @@ const zh: Record<string, string> = {
   'In progress':'任务进行中','Route expired':'路线已失效','The street network changed. Choose a fresh route.':'当前路网已更换，请重新选择路线。',
   'The pin is outside the reachable streets.':'标记点不在当前可达范围内。','Unable to reconnect to the route.':'无法返回原路线。',
   Close:'关闭',Best:'最佳',Refresh:'刷新',Gold:'金牌',Silver:'银牌',Bronze:'铜牌',Finish:'已抵达',
+  'Big Sur':'大苏尔','Bixby Creek Bridge':'比克斯比溪桥','Nikkō':'日光市',Irohazaka:'伊吕波山道',
   'Street scenes':'特色街道','Nob Hill':'诺布山',
   'Scenic drives':'风景线路','Golden Gate Bridge':'金门大桥','Eiffel Tower':'埃菲尔铁塔','Brooklyn Bridge':'布鲁克林大桥',
   'Tokyo Tower':'东京塔','Lake Kawaguchi':'河口湖 · 远眺富士山',Fujikawaguchiko:'富士河口湖町',
@@ -95,7 +112,7 @@ const zh: Record<string, string> = {
   'Shibuya 109':'涩谷 109', 'Empire State Building':'帝国大厦', 'Transamerica Pyramid':'泛美金字塔',
   'Three-dimensional city driving view': '三维城市驾驶画面',
 }
-for (const { city, district } of DEPARTURES) zh[`${city} · ${district}`] = `${zh[city]} · ${zh[district]}`
+for (const { city, district } of [...DEPARTURES,...STREET_STARTS]) zh[`${city} · ${district}`] = `${zh[city]} · ${zh[district]}`
 for (const time of ['night', 'dusk', 'day']) {
   zh[`${time} lighting`] = zh[time]
   zh[`${time} lighting (T)`] = `${zh[time]} (T)`

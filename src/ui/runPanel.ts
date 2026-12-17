@@ -52,6 +52,7 @@ export const runsMarkup=`
     <footer>
       <button type="button" data-action="other-trip">${icon('sync',16)}<span>Change route</span></button>
       <button type="button" data-action="retry-trip" hidden>${icon('uturn',15)}<span>Retry</span></button>
+      <button type="button" data-action="cruise" hidden title="Scenic cruise · steer or brake to take over">${icon('steer',16)}<span>Cruise</span></button>
       <button type="button" data-action="start-trip" class="rf-go"><span>Start drive</span>${icon('forward',17)}</button>
     </footer>
   </dialog>`
@@ -125,7 +126,11 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     }
     mark(start,'#f97130',6)
     const points=selected.mode==='sprint'?gates(selected.legs[0].route):selected.legs.map(l=>arrival(l.route))
-    points.forEach((p,i)=>mark(p,i+1===points.length?'#ffad70':'#71f0cf',9.5,String(i+1)))
+    points.forEach((p,i)=>{
+      const last=i+1===points.length
+      const small=points.length>8&&!last
+      mark(p,last?'#ffad70':'#71f0cf',small?2.55:9.5,small?undefined:last&&points.length>8?'⚑':String(i+1))
+    })
     g.restore()
   }
   const observer=new ResizeObserver(paintCourse)
@@ -179,6 +184,8 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     if (!modal.open) return
     const live=runs.active
     const active=live && !live.stopped
+    const cruise=button('cruise')
+    cruise.hidden=true
     retry.hidden=!runs.retriable
     if (live) stage=live.trip.mode
     if (runs.drift.round)stage='drift'
@@ -205,6 +212,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       return
     }
     const trip=selected
+    cruise.hidden=!!live||!runs.canCruise(trip)
     total.textContent=distanceLabel(trip.length)+'  ·  '+t(names[trip.mode])
     const preview=runs.preview(trip)
     const best=preview?.best
@@ -212,6 +220,14 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       t('Gold')+'  '+clockFace(preview?.target || 0)+'   ·   '+gates(trip.legs[0].route).length+' '+t('gates') :
       trip.mode==='delivery'?t('Keep cargo intact'):label(trip.legs[0])
     info.textContent=summary+(best?'    /    '+t('Best')+'  '+score(trip,best):'')
+    if (live?.touring){
+      content(hint,t(live.result?'Cruise complete':'Steer, brake or accelerate to take over. No scores on a cruise.'))
+      const a=trip.legs[0]
+      row('◆',label(a),distanceLabel(a.route.length))
+      content(info,t('Scenic cruise'))
+      paintCourse()
+      return
+    }
     if (live) {
       const result=live.result
       content(hint,t(result?'Drive complete':live.ended?'Route expired':'In progress'))
@@ -223,7 +239,9 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       if (trip.mode==='delivery') row('%',t('Cargo condition'),Math.round(live.condition)+'%')
       if (trip.mode==='sprint' && runs.rival)row('◆',t('Ghost'),t(racers[runs.rival.type]))
       live.checks.forEach((gate,i)=>{
-        const name=trip.mode==='sprint'?t('Checkpoint')+' '+(i+1):label(trip.legs[i])
+        const controls=trip.legs[0].route.controls
+        const name=controls ? t(controls[i]?.label??'Finish line') :
+          trip.mode==='sprint'?t('Checkpoint')+' '+(i+1):label(trip.legs[i])
         const diff=runs.split(i)
         row(String(i+1),name,live.splits[i] ? clockFace(live.splits[i])+(diff!==undefined?'  '+delta(diff):''):distanceLabel(gate.s))
       })
@@ -235,7 +253,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
         target?.focus({preventScroll:true})
       },i===index))
     } else {
-      content(hint,t(activityHint[trip.mode]))
+      content(hint,t(trip.note??activityHint[trip.mode]))
       const a=trip.legs[0]
       if (trip.mode==='sprint') {
         const ghost=!!preview?.ghost
@@ -272,6 +290,9 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     if (runs.active || stage==='drift') {runs.cancel();modal.close();return}
     offset++;void load()
   },{signal})
+  button('cruise').addEventListener('click',()=>{
+    if(selected&&!runs.active && runs.start(selected,true))modal.close()
+  },{signal})
   retry.addEventListener('click',()=>{
     if(stage==='drift'?runs.startDrift():runs.retry()){modal.close();return}
     retry.hidden=true
@@ -307,7 +328,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     if (r) {
       content(title,r.ended==='changed'?t('Route expired'):r.ended?t(r.improved?'New personal best':'Drive complete'):
         !r.elapsed?t('Accelerate to start'):d.lit?phrase+'   '+value:t('Drift')+'   '+t('Free route'))
-      content(subtitle,r.ended?t(r.grade??'More drives'):t('Banked')+'   '+r.bank+(linked?'   ·   '+Math.round(Math.abs(d.angle))+'°':''))
+      content(subtitle,r.ended?t(r.grade==='Finish'?'Round score':r.grade??'More drives'):t('Banked')+'   '+r.bank+(linked?'   ·   '+Math.round(Math.abs(d.angle))+'°':''))
       content(timer,r.ended?String(r.bank):clockFace(heatSeconds-r.elapsed).slice(0,4))
     } else {
       content(title,phrase)
@@ -318,13 +339,23 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     iconFor('drift',!!r?.ended)
   }
   function updateRun(s:Session,g:Guide) {
+    if(s.touring){
+      content(title,t('Scenic cruise'))
+      content(timer,distanceLabel(Math.max(0,g.route.length-g.cursor)))
+      content(subtitle,t('Steer or brake to take over'))
+      subtitle.dataset.delta=''
+      bar.style.transform=`scaleX(${Math.min(1,g.cursor/g.route.length).toFixed(3)})`
+      iconFor('drift')
+      return
+    }
     const delivery=s.trip.mode==='delivery'
     const progress=(s.stage+1)+'/'+s.checks.length
-    const detail=s.trip.mode==='sprint'?t('Gate')+' '+progress:
+    const controls=s.leg.route.controls
+    const detail=controls?t(controls[s.stage]?.label??'Finish line')+' · '+progress:s.trip.mode==='sprint'?t('Gate')+' '+progress:
       (delivery ? t(s.stage===0?'Collect':'Deliver')+' · ' : '')+label(s.leg)
     content(title,!s.started?t('Accelerate to start'):s.hold>0?t('Stay stopped'):g.lost?t('Recalculating…'):
       t(instruction[g.direction])+' · '+distanceLabel(g.distance))
-    const road=g.street.name&&['left','right'].includes(g.direction)?' · '+label(g.street):''
+    const road=!controls&&g.street.name&&['left','right'].includes(g.direction)?' · '+label(g.street):''
     const diff=runs.split(s.stage-1)
     const split=diff!==undefined && s.elapsed-s.splits[s.stage-1]<4.7
     subtitle.dataset.delta=!split?'':diff>0?'late':'early'
@@ -341,6 +372,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       if (modal.open) { modal.close();return }
       show(paused)
       if (runs.active || runs.drift.round) { loading=false;render();return }
+      offset=0
       if (pin()) stage='explore'
       void load()
     },
@@ -351,6 +383,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       const s=runs.active
       const sliding=!s && !!(runs.drift.round || runs.drift.lit)
       open.classList.toggle('is-guiding',!!s || sliding)
+      open.classList.toggle('is-cruising',!!s?.touring)
       key.hidden=!!s; timer.hidden=!s;bar.hidden=!s||s.stopped
       subtitle.hidden=!s&&!street
       if (!s||s.stopped)subtitle.dataset.delta=''
@@ -358,9 +391,9 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       else if (!s) {
         content(title,t('City drives'));content(subtitle,street);iconFor(undefined)
       } else if (s.result || s.ended) {
-        content(title,t(s.result?s.result.improved?'New personal best':'Drive complete':'Route expired'))
+        content(title,t(s.touring&&s.result?'Cruise complete':s.result?s.result.improved?'New personal best':'Drive complete':'Route expired'))
         content(subtitle,t(s.result?.grade || 'More drives'))
-        content(timer,s.result?score(s.trip,s.result.value):'')
+        content(timer,s.touring?'':s.result?score(s.trip,s.result.value):'')
         iconFor(undefined,true)
       } else updateRun(s,s.guide)
       attr(open,'aria-label',[t('City drives (J)'),title.textContent,subtitle.textContent].filter(Boolean).join(' · '))

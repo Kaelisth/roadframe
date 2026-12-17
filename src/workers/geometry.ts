@@ -78,6 +78,7 @@ class Batch {
     if (road) this.roadInfo = []
   }
 
+  finish(i:number){return this.roadInfo?.[3*i+2]}
   setFinish(width: number, lanes: number, kind: number) {
     this.roadWidth = width
     this.laneCount = lanes
@@ -204,13 +205,14 @@ export class TileBuilder {
   private cable?:ReturnType<typeof inCableDistrict>
   private onLine=false
   private grade?:Grade
+  private rural?:import('../map/terrainDecode').WildId
   private crossing?:ReturnType<typeof spanInTile>
   private waySequence = 0
 
   private readonly landmarks: ReturnType<typeof landmarkFootprints>
 
   constructor(readonly span: number, id?: TileId, private readonly planOnly = false, private readonly compact = false) {
-    if(id)this.cable=inCableDistrict(id,span)
+    if(id){this.cable=inCableDistrict(id,span);this.rural=Grade.district(id,span)}
     if (id && !planOnly)this.grade=Grade.tile(id,span)
     this.landmarks = id ? landmarkFootprints(id,span) : []
     this.furniture = new FurnitureSampler(span)
@@ -367,6 +369,7 @@ export class TileBuilder {
     if (!rings.length) return
     this.trace(rings, kind === 'water' ? -1 : -2)
     if (this.planOnly) return
+    if (this.grade?.relief && (kind==='park'||this.rural==='bixby')) return
     if (kind === 'water') {
       if (openWater) this.basin?.add(rings,this.batches.surfaces)
       this.furniture.footprint(rings)
@@ -412,6 +415,13 @@ export class TileBuilder {
       options={...options,width:13.8,lanes:4,cable:true}
       this.onLine=true
     }
+    // Mountain roads have a paved edge and embankment, with no urban
+    // footpath. The downhill section of Route 120 has only one-way traffic.
+    const coast=this.rural==='bixby' && options.class==='primary'
+    const pass=this.rural==='iroha' && options.class==='trunk'
+    if(coast)options={...options,width:options.bridge?9.28:9.15,lanes:2,name:options.name||'Cabrillo Highway'}
+    if(pass)options={...options,width:options.oneWay?5.96:8.76,lanes:options.oneWay?1:2,
+      name:options.name||'国道120号',nameEn:options.nameEn||'Route 120'}
     const half = options.width * 0.5
     const rank = roadRank[options.class]
     if (!(half > 0) || !overlapsTile(input, this.span, Math.max((half + 2.6) * 2.5, half + (rank >= 2 ? 20 : 4)))) return
@@ -448,15 +458,17 @@ export class TileBuilder {
       this.edges.add({
         a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
         width: options.width, lanes, cable:options.cable, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
-        distance: length, length: seg.len, span:crossing, curb: !crossing && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
-        sidewalk: !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !crossing && (!!options.bridge || options.class === 'motorway'),
+        country:coast?'coast':pass?'pass':this.rural?'road':undefined,
+        winding: !!pass && !!options.oneWay && Math.max(Math.hypot(miters[i].x,miters[i].z), Math.hypot(miters[i+1].x,miters[i+1].z))>1.013,
+        distance: length, length: seg.len, span:crossing, curb: !this.rural && !crossing && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
+        sidewalk: !this.rural && !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !crossing && !options.tunnel && !(coast&&options.bridge) && (pass || coast || !!options.bridge || options.class === 'motorway'),
       })
       batch.setFinish(options.width, lanes, options.cobbles ? -2 : options.plaza ? -1 : 0)
       batch.roadTriangle(a[0], a[1], b[0], options.width, 0, length, length + seg.len, y, tint, this.span)
       batch.roadTriangle(b[1], b[0], a[1], 0, options.width, length + seg.len, length, y, tint, this.span)
       if (!options.tunnel) {
         this.furniture.roadway(points[i], points[i + 1], half)
-        if (!crossing && rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
+        if (!crossing && !this.rural && rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
           y, seed, !options.bridge && !(options.layer ?? 0),
           !options.bridge && !(options.layer ?? 0) && options.class !== 'motorway' && options.class !== 'trunk', !!options.plaza)
       }

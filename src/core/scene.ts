@@ -12,6 +12,7 @@ import type { TileStream } from '../map/stream'
 import { StreetMirror } from '../visuals/streetMirror'
 import { GroundLight } from '../visuals/groundLight'
 import { CitySky, groundFinish } from '../visuals/sky'
+import { Landscape } from '../visuals/landscape'
 import { TireSpray } from '../visuals/spray'
 import { RainField } from '../visuals/weather'
 import { CinematicPost, protectHighlights } from '../visuals/cinematicPass'
@@ -40,6 +41,7 @@ export class DrivingScene {
   private readonly reflections = new Map<LightingPreset, WebGLRenderTarget>()
   private readonly rain = new RainField(this.scene)
   private spray?: TireSpray
+  private land?:Landscape
   private lens?:PhotoLens
   private exposure=1
   private preset: LightingPreset = 'night'
@@ -284,12 +286,23 @@ export class DrivingScene {
   setGrade(grade?:Grade) {
     if(this.rig.grade===grade)return
     this.rig.grade=grade
+    if(grade?.relief && this.land?.survey===grade.relief){
+      this.land!.rebase(grade)
+      this.refreshScenery()
+      return
+    }
     this.ground.geometry.dispose()
-    this.ground.geometry=hillside(grade)
+    this.land?.dispose()
+    this.land=grade?.relief?new Landscape(this.scene,grade):undefined
+    this.ground.visible=!this.land
+    this.ground.geometry=hillside(this.land?undefined:grade)
     if (grade) {
       this.ground.position.x=(grade.lowX+grade.highX)*.5
       this.ground.position.z=(grade.lowZ+grade.highZ)*.5
-    }else this.contactNormal.set(0,1,0)
+    }else {
+      this.contactNormal.set(0,1,0)
+      this.ground.position.x=this.ground.position.z=0
+    }
     this.refreshScenery()
   }
 
@@ -313,6 +326,7 @@ export class DrivingScene {
     }
     this.deck = car.y
     this.undercarriage.copy(car)
+    this.land?.update(car.x,car.z,this.quality==='high')
     const g=this.rig.grade
     if(g) {
       this.contactNormal.set(-g.rise(car.x,car.z,1,0,3.8),1,-g.rise(car.x,car.z,0,1,3.8)).normalize()
@@ -362,7 +376,7 @@ export class DrivingScene {
     const p = this.undercarriage
     const waterDepth=stream.basinFrame(this.plaza.basin)
     const visibility=this.weather==='fog'?0:this.weather==='rain'?.65:1
-    this.fog.density=this.baseDensity*(1-.22*visibility*this.panorama)
+    this.fog.density=this.baseDensity*(1-visibility*(this.land?.46:.22*this.panorama))
     stream.sightline.update(this.camera, p.x, this.deck, p.z)
     // Static local casters. Snap the light volume to a grid instead of paying
     // for a city-wide shadow pass on every frame or following suspension bob.
@@ -409,6 +423,7 @@ export class DrivingScene {
     this.composer.dispose()
     this.ground.geometry.dispose()
     this.ground.material.dispose()
+    this.land?.dispose()
     this.scene.clear()
     this.renderer.dispose()
     if (releaseContext) this.renderer.forceContextLoss()

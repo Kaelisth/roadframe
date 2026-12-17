@@ -3,6 +3,8 @@ import {
   MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking,
 } from 'three'
 
+import { mountainHaze } from './aerial'
+
 export type Point3=[number,number,number]
 export const signs=[-1,1]
 export function lerp(a:Point3,b:Point3,t:number):Point3 {
@@ -65,11 +67,12 @@ export class Structure {
       this.ox+a[0]+dx*.5,a[1]+dy*.5,this.oz+a[2]+dz*.5,1)
     set.add(color,glow,0)
   }
-  join(group:Group) {
+  join(group:Group,canyon=false) {
     const night={value:1}
     const material=new MeshStandardMaterial({roughness:.52,metalness:.19})
     const depth=new MeshDepthMaterial({depthPacking:RGBADepthPacking})
     material.name='Painted structural steel and cut stone'
+    material.customProgramCacheKey=()=>canyon?'concrete-arches':'structural-frame'
     material.onBeforeCompile=shader=>{
       shader.uniforms.uFloodlights=night
       const varying='varying vec3 vFramePos; flat varying vec2 vFinish; flat varying float vPlane;'
@@ -99,7 +102,7 @@ export class Structure {
           }`)
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
           totalEmissiveRadiance+=vFinish.x*diffuseColor.rgb*uFloodlights;`)
-        .replace('#include <fog_fragment>',`
+        .replace('#include <fog_fragment>',canyon?mountainHaze:`
           #ifdef USE_FOG
             float haze=1.-exp(-.19*pow(fogDensity*vFogDepth,2.));
             gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,haze);

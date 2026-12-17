@@ -1,12 +1,15 @@
+import { installRelief } from '../map/grade'
+import type { Relief } from '../map/terrainDecode'
 import type { TileJob, TileReply } from '../map/types'
 import { tileBuffers } from '../map/tileMemory'
 import { assemble } from './assemble'
 
 const port = self as unknown as {
-  onmessage: ((event: MessageEvent<TileJob>) => void) | null
+  onmessage: ((event: MessageEvent<TileJob|{terrain:Relief}>) => void) | null
   postMessage(reply: TileReply, transfer?: Transferable[]): void
 }
 port.onmessage = ({ data: job }) => {
+  if('terrain' in job){installRelief(job.terrain);return}
   try {
     const data = assemble(job)
     const buffers = tileBuffers(data)

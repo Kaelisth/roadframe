@@ -1,17 +1,36 @@
 import hills from '../data/nob-hill.bin?url&inline'
 import { mercatorOf, tileCorner, WORLD_SIZE, type LocalFrame } from '../core/geo'
 import type { TileId } from './types'
+import type { Relief, WildId } from './terrainDecode'
+import { ROAD_TRIPS } from '../core/cities'
 
 export const GRADE_N=128
-const SIDE=GRADE_N+1
-const districts=[
-  {lat:37.7913,lon:-122.4014,url:hills,spacing:32},
-].map(site=>({...site,...mercatorOf(site.lon,site.lat),unit:Math.cos(site.lat*Math.PI/180),heights:null as null|Float32Array}))
+type Survey={lat:number;lon:number;spacing:number;n:number;url?:string;id?:WildId}
+const sites:Survey[]=[
+  {lat:37.7913,lon:-122.4014,url:hills,spacing:32,n:GRADE_N},
+  ...ROAD_TRIPS.map(city=>({lat:city.lat,lon:city.lon,spacing:8,n:512,id:city.id as WildId})),
+]
+const districts=sites.map(site=>({...site,...mercatorOf(site.lon,site.lat),unit:Math.cos(site.lat*Math.PI/180),
+  heights:null as null|Float32Array,relief:undefined as Relief|undefined}))
+
+export function reliefAt(frame:LocalFrame){
+  for(const site of districts) {
+    if(!site.id)continue
+    const {x,z}=frame.toLocal(site.lon,site.lat)
+    const r=site.n*.5*site.spacing*frame.tileSize(0)/(WORLD_SIZE*site.unit)
+    if(Math.max(Math.abs(x),Math.abs(z))<r+3600)return {id:site.id,loaded:site.relief}
+  }
+}
+export function installRelief(data:Relief) {
+  const site=districts.find(s=>s.id===data.id)!
+  site.heights=data.road
+  site.relief=data
+}
 
 function grid(region:typeof districts[number]) {
   if(!region.heights){
-    const row=atob(region.url.slice(region.url.indexOf(',')+1))
-    const h=new Float32Array(SIDE**2)
+    const row=atob(region.url!.slice(region.url!.indexOf(',')+1))
+    const h=new Float32Array((region.n+1)**2)
     for(let i=0;i<h.length;i++)h[i]=(row.charCodeAt(i*2)+256*row.charCodeAt(i*2+1))/32
     region.heights=h
   }
@@ -22,6 +41,9 @@ function grid(region:typeof districts[number]) {
  * boundaries are geographic and independent of z15 tile boundaries. */
 export class Grade {
   readonly step:number
+  readonly n:number
+  readonly relief?:Relief
+  readonly precision:number
   readonly lowX:number
   readonly lowZ:number
   readonly highX:number
@@ -29,36 +51,81 @@ export class Grade {
   readonly heights:Float32Array
   private constructor(region:typeof districts[number],x:number,z:number,unit:number) {
     this.heights=grid(region)
+    this.n=region.n
     this.step=region.spacing*unit
-    this.lowX=x-this.step*GRADE_N*.5
-    this.lowZ=z-this.step*GRADE_N*.5
-    this.highX=x+this.step*GRADE_N*.5
-    this.highZ=z+this.step*GRADE_N*.5
+    this.relief=region.relief
+    this.precision=region.relief?.inset?8:1
+    this.lowX=x-this.step*this.n*.5
+    this.lowZ=z-this.step*this.n*.5
+    this.highX=x+this.step*this.n*.5
+    this.highZ=z+this.step*this.n*.5
   }
   static at(frame:LocalFrame) {
     for(const site of districts) {
+      if(!site.url&&!site.relief)continue
       const {x,z}=frame.toLocal(site.lon,site.lat)
       const scale=frame.tileSize(0)/(WORLD_SIZE*site.unit)
-      if(Math.max(Math.abs(x),Math.abs(z))<GRADE_N*.5*site.spacing*scale+3600)
+      if(Math.max(Math.abs(x),Math.abs(z))<site.n*.5*site.spacing*scale+3600)
         return new Grade(site,x,z,scale)
+    }
+  }
+  static district(id:TileId,span:number) {
+    const corner=tileCorner(id)
+    const c=span*2**id.z/WORLD_SIZE
+    for(const site of districts) {
+      if(!site.id)continue
+      const x=(site.x-corner.x)*c,z=(site.z-corner.z)*c
+      const r=site.n*.5*site.spacing*c/site.unit
+      if(x>=-r&&x<=span+r&&z>=-r&&z<=span+r)return site.id
     }
   }
   static tile(id:TileId,span:number) {
     const corner=tileCorner(id)
     const conversion=span*2**id.z/WORLD_SIZE
     for(const site of districts){
+      if(!site.url&&!site.relief)continue
       const x=(site.x-corner.x)*conversion,z=(site.z-corner.z)*conversion
-      const unit=conversion/site.unit,r=site.spacing*unit*GRADE_N*.5
+      const unit=conversion/site.unit,r=site.spacing*unit*site.n*.5
       if(x< -r||x>span+r||z< -r||z>span+r)continue
       return new Grade(site,x,z,unit)
     }
   }
+  private sample(h:Float32Array|Uint8Array,u:number,v:number,edge=0) {
+    if(u<=0 || v<=0 || u>=this.n || v>=this.n)return edge
+    const i=u|0,j=v|0,side=this.n+1,k=j*side+i,a=u-i,b=v-j
+    return a+b<=1 ? h[k]*(1-a-b)+h[k+1]*a+h[k+side]*b
+      : h[k+side+1]*(a+b-1)+h[k+1]*(1-b)+h[k+side]*(1-a)
+  }
+  private surface(u:number,v:number,heights:Float32Array) {
+    const box=this.relief?.inset
+    if(!box)return this.sample(heights,u,v)
+    const x=(u-this.n*.5)*8-box.x,z=(v-this.n*.5)*8-box.z
+    if(x<0||z<0||x>=box.width-1||z>=box.height-1)return this.sample(heights,u,v)
+    const i=x|0,j=z|0,d=x-i,e=z-j,k=j*box.width+i
+    const read=(du:number,dv:number)=>{
+      const h=box.levels[k+du+dv*box.width]
+      if(h!==-32768)return h/32
+      return this.sample(heights,u+(du-d)/8,v+(dv-e)/8)
+    }
+    return d+e<=1?read(0,0)*(1-d-e)+read(1,0)*d+read(0,1)*e:
+      read(1,1)*(d+e-1)+read(1,0)*(1-e)+read(0,1)*(1-d)
+  }
   elevation(x:number,z:number) {
-    const u=(x-this.lowX)/this.step,v=(z-this.lowZ)/this.step
-    if(u<=0 || v<=0 || u>=GRADE_N || v>=GRADE_N)return 0
-    const i=u|0,j=v|0,k=j*SIDE+i,a=u-i,b=v-j,h=this.heights
-    return a+b<=1 ? h[k]*(1-a-b)+h[k+1]*a+h[k+SIDE]*b
-      : h[k+SIDE+1]*(a+b-1)+h[k+1]*(1-b)+h[k+SIDE]*(1-a)
+    return this.surface((x-this.lowX)/this.step,(z-this.lowZ)/this.step,this.heights)
+  }
+  ground(x:number,z:number) {
+    return this.surface((x-this.lowX)/this.step,(z-this.lowZ)/this.step,this.relief?.floor??this.heights)
+  }
+  clearance(x:number,z:number){
+    if(!this.relief)return 255
+    return this.sample(this.relief.clearance,(x-this.lowX)/this.step,(z-this.lowZ)/this.step,255)
+  }
+  /** Test AABB in coarse grid coordinates. */
+  inSwitchbacks(u:number,v:number,r:number,b:number) {
+    const box=this.relief?.inset
+    if(!box)return false
+    const x=box.x/8+this.n*.5,z=box.z/8+this.n*.5
+    return u<=x+box.width/8 && r>=x && v<=z+box.height/8 && b>=z
   }
   /** Fractions at crossings of the three families of cell boundaries. */
   breaks(x:number,z:number,dx:number,dz:number,into:Set<number>) {
@@ -71,9 +138,11 @@ export class Grade {
         if(t>1e-6&&t<.999999)into.add(t)
       }
     }
-    cut(u,dx/this.step)
-    cut(v,dz/this.step)
-    cut(u+v,(dx+dz)/this.step)
+    const r=u+dx/this.step,b=v+dz/this.step
+    const scale=this.inSwitchbacks(Math.min(u,r),Math.min(v,b),Math.max(u,r),Math.max(v,b))?8:1
+    cut(u*scale,dx*scale/this.step)
+    cut(v*scale,dz*scale/this.step)
+    cut((u+v)*scale,(dx+dz)*scale/this.step)
   }
   /** A shader-driven pedestrian walks along one straight line. Choose the
    * longest unbroken part of the pavement, so the shoe height is an exact

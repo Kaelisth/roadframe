@@ -1,6 +1,6 @@
-import { GRADE_N, type Grade } from '../map/grade'
+import type { Grade } from '../map/grade'
 
-type Mesh={positions:number[];normals:number[];indices:number[];cut:(a:number,b:number,t:number)=>number}
+type Mesh={finish?:(i:number)=>number|undefined;positions:number[];normals:number[];indices:number[];cut:(a:number,b:number,t:number)=>number}
 
 /**
  * Intersect every triangle with the same three line families that form the
@@ -18,8 +18,9 @@ export function drape(batch:Mesh,grade:Grade) {
     uz[i]=(p[i*3+2]-grade.lowZ)/grade.step
   }
   for(let i=0;i*3<p.length;i++)pos(i)
+  let scale=1
   function component(i:number,k:number) {
-    return k===0?ux[i]:k===1?uz[i]:ux[i]+uz[i]
+    return scale*(k===0?ux[i]:k===1?uz[i]:ux[i]+uz[i])
   }
   function piece(tri:number[],k:number) {
     if(tri.length<3)return
@@ -30,7 +31,7 @@ export function drape(batch:Mesh,grade:Grade) {
         if(f<low)low=f
         if(f>high)high=f
       }
-      if(k!==2 && (high<=eps || low>=GRADE_N-eps))break
+      if(k!==2 && (high<=eps || low>=grade.n*scale-eps))break
       const first=Math.floor(low+eps)+1,last=Math.ceil(high-eps)-1
       if(first>last)continue
       const cut=(first+last)>>1
@@ -53,7 +54,18 @@ export function drape(batch:Mesh,grade:Grade) {
     }
     for(let i=2;i<tri.length;i++)result.push(tri[0],tri[i-1],tri[i])
   }
-  for(let j=0;j<indices.length;j+=3)piece([indices[j],indices[j+1],indices[j+2]],0)
+  for(let j=0;j<indices.length;j+=3){
+    const a=indices[j],b=indices[j+1],c=indices[j+2]
+    // Metal beams have their own longitudinal tessellation. Splitting
+    // every 9 cm flange at all three terrain line families would dwarf
+    // the entire asphalt mesh on a mountain pass.
+    const kind=batch.finish?.(a)
+    if(grade.relief && (kind===3 || kind===2)){result.push(a,b,c);continue}
+    if(grade.precision>1)scale=grade.inSwitchbacks(
+      Math.min(ux[a],ux[b],ux[c]),Math.min(uz[a],uz[b],uz[c]),
+      Math.max(ux[a],ux[b],ux[c]),Math.max(uz[a],uz[b],uz[c]))?(kind===2?2:grade.precision):1
+    piece([a,b,c],0)
+  }
   indices.length=result.length
   for(let j=0;j<result.length;j++)indices[j]=result[j]
   for(let i=0;i<p.length;i+=3) {

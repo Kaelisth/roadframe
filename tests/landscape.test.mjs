@@ -8,7 +8,7 @@ import { Matrix4, Scene, Vector3, PerspectiveCamera } from 'three'
 const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false},appType:'custom'})
 after(()=>server.close())
 const load=name=>server.ssrLoadModule('/src/'+name+'.ts')
-const {DEPARTURES,EXCURSIONS}=await load('core/cities')
+const {DEPARTURES,EXCURSIONS,ROAD_TRIPS}=await load('core/cities')
 const {LocalFrame}=await load('core/geo')
 const {firstRow,unpackDistrict,readAtlas,hasDistrict,preferArchive}=await load('map/archive')
 const {sights}=await load('map/sights')
@@ -45,12 +45,12 @@ function streets(city,all=false) {
   return {frame,roads:new RoadIndex(stream,frame)}
 }
 
-test('each of nine compressed districts supplies local tiles and a drivable departure',()=>{
-  assert.equal(DEPARTURES.length,9)
-  assert.equal(new Set(DEPARTURES.map(d=>d.id)).size,9)
+test('each of eleven compressed districts supplies local tiles and a drivable departure',()=>{
+  assert.equal(DEPARTURES.length,11)
+  assert.equal(new Set(DEPARTURES.map(d=>d.id)).size,11)
   for(const city of DEPARTURES) {
     assert.ok(hasDistrict(city.id))
-    assert.equal(district(city.id).size,city.id==='gate'?6:4)
+    assert.equal(district(city.id).size,ROAD_TRIPS.includes(city)?9:city.id==='gate'?6:4)
     assert.ok(preferArchive(city.id,'atlas'))
     assert.ok(!preferArchive(city.id,'mock'))
     const {roads}=streets(city)
@@ -64,7 +64,7 @@ test('each of nine compressed districts supplies local tiles and a drivable depa
     if (city.heading!==undefined) {
       assert.ok(hit.distance<3,city.id+' '+hit.distance)
       assert.ok(Math.abs(hit.tx*Math.sin(city.heading)-hit.tz*Math.cos(city.heading))>.99,city.id)
-      if (city.id!=='tokyo-tower') assert.equal(hit.line.brunnel,'bridge')
+      if (EXCURSIONS.includes(city) && city.id!=='tokyo-tower') assert.equal(hit.line.brunnel,'bridge')
       if (city.id==='gate') assert.ok(Math.abs(hit.width-8.88)<.01)
     }
     roads.dispose()
@@ -213,7 +213,7 @@ test('lower Manhattan preserves its 541 m summit and the skyline shifts with the
 })
 
 test('scenic framing is shift-safe and relinquishes the lens at speed',()=>{
-  for (const city of EXCURSIONS) {
+  for (const city of [...EXCURSIONS,...ROAD_TRIPS]) {
     const camera=new PerspectiveCamera(56,1.6,.3,2600),rig=new CameraRig(camera)
     const car=new Vector3(0,.42,0)
     rig.arrive(city.id)

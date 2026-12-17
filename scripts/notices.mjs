@@ -17,6 +17,9 @@ export async function notices() {
     'Offline street extracts · © OpenStreetMap contributors · ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +
     'Derived from OpenFreeMap vector tiles by selecting public attributes and geographic subsets, then repacking.\n' +
     'Database files and recipe · https://github.com/Kaelisth/roadframe/tree/main/src/data/atlas',
+    'Highway 1 and Route 120 · OSM road alignment, relief, land use and curve labels · ODbL 1.0\n' +
+    'https://github.com/Kaelisth/roadframe/tree/main/scripts/geodata\n' +
+    'https://github.com/Kaelisth/roadframe/tree/main/src/data/relief',
     'Terrain · Mapzen / Tilezen, derived from open Terrarium elevation tiles on AWS.\n' +
     'United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.\n' +
     'Global ETOPO1 terrain data, U.S. National Oceanic and Atmospheric Administration.\n' +

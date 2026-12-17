@@ -15,7 +15,7 @@ export interface RoutePoint extends Point {
   nameEn?:string
   key:string
 }
-export interface Route { path:RoutePoint[]; length:number }
+export interface Route { path:RoutePoint[]; length:number; controls?:{s:number;label:string}[] }
 export const gap = (a:Point,b:Point) => Math.hypot(a.x-b.x,a.z-b.z)
 const limit = (t:number, end:number) => Math.max(0,Math.min(end,t))
 const join = .6 // Same tolerance as the corridor physics.

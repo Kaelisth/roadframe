@@ -1,5 +1,7 @@
 import {
   BufferGeometry, Float32BufferAttribute, Vector3, ShaderChunk,
+  DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh,
+  type MeshDepthMaterial, type MeshLambertMaterial, type Group,
   type WebGLProgramParametersWithUniforms,
 } from 'three'
 
@@ -126,6 +128,10 @@ export function trainCrown(shader:WebGLProgramParametersWithUniforms,wind:{value
       if(genus==1.) h+=.36*(.81-h)*smoothstep(.28,.8,h);
       if(genus==3.) radial*=clamp(1.94-1.84*h,.095,1.);
       if(genus==5.) radial*=1.12-.34*h;
+      if(genus==7.) {
+        h=h+.36*(.713-h)*smoothstep(.22,.74,h);
+        radial*=.75+.35*h;
+      }
       if(genus==6.) {
         h=mix(h,.718+.246*h,smoothstep(.002,.30,h));
         radial*=smoothstep(.25,.48,position.y);
@@ -158,4 +164,22 @@ export function trainCrown(shader:WebGLProgramParametersWithUniforms,wind:{value
       if(vMapUv.x>0.)outgoingLight+=diffuseColor.rgb*vec3(.099,.154,.062);
       #include <opaque_fragment>
     `)
+}
+
+export function swath(parent:Group,material:MeshLambertMaterial,depth:MeshDepthMaterial,level:0|1|2,size:number) {
+  const g=branching(level)
+  const growth=new InstancedBufferAttribute(new Float32Array(size*4),4).setUsage(DynamicDrawUsage)
+  g.setAttribute('growth',growth)
+  const mesh=new InstancedMesh(g,material,size)
+  mesh.name=['Avenue trees · scaffold limbs','Avenue trees · street','Avenue trees · park'][level]
+  mesh.instanceMatrix.setUsage(DynamicDrawUsage)
+  mesh.instanceColor=new InstancedBufferAttribute(new Float32Array(size*3),3).setUsage(DynamicDrawUsage)
+  mesh.frustumCulled=false
+  mesh.customDepthMaterial=depth
+  mesh.castShadow=level===0
+  mesh.receiveShadow=level!==2
+  if(level!==2)mesh.layers.enable(1)
+  mesh.count=0
+  parent.add(mesh)
+  return {mesh,growth}
 }

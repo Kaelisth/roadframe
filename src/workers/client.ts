@@ -1,3 +1,4 @@
+import type { Relief } from '../map/terrainDecode'
 import { createTileWorker } from './createTileWorker'
 import type { TileData, TileJob, TileReply } from '../map/types'
 
@@ -30,6 +31,17 @@ export class WorkerPool {
     for (let i = 0; i < count; i++) {
       try { this.slots.push(this.createSlot()) }
       catch { break } // Some embedded browsers forbid worker creation.
+    }
+  }
+
+  /** One copy per persistent worker, always posted before any tile jobs.
+   * The original arrays stay available to the scene and workerless mode. */
+  terrain(data:Relief){
+    for(const slot of this.slots){
+      const road=data.road.slice()
+      const inset=data.inset?{...data.inset,levels:data.inset.levels.slice()}:undefined
+      const payload={...data,road,inset,floor:road,clearance:new Uint8Array(0),range:new Float32Array(0)}
+      slot.worker.postMessage({terrain:payload},inset?[road.buffer,inset.levels.buffer]:[road.buffer])
     }
   }
 

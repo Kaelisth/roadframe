@@ -151,7 +151,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
 }
 
 export function buildMock(job: TileJob, compact = false): TileData {
-  const builder = new TileBuilder(job.size, job.id, job.planOnly, compact)
+  const builder = new TileBuilder(job.size, job.flatGrid ? undefined : job.id, job.planOnly, compact)
   generateMock(builder, job.id.x, job.id.y, job.id.z, job.size)
   return builder.finish(job.id, 'mock')
 }

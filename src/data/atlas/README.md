@@ -6,9 +6,9 @@
 
 ## Offline districts
 
-Each `<departure>.bin` is a GZip stream containing four native z14 records (six for Golden Gate) in little-endian order. Each record contains a 16-bit unsigned tile column, a 16-bit unsigned row, a 32-bit unsigned byte count and that many bytes of [Mapbox Vector Tile](https://github.com/mapbox/vector-tile-spec) data. The origin is the northwest corner. The original tile coordinates and path winding are retained. The worker clips these parents into z15 display tiles.
+Each `<departure>.bin` is a GZip stream containing four native z14 records (six for Golden Gate and nine for each backcountry drive) in little-endian order. Each record contains a 16-bit unsigned tile column, a 16-bit unsigned row, a 32-bit unsigned byte count and that many bytes of [Mapbox Vector Tile](https://github.com/mapbox/vector-tile-spec) data. The origin is the northwest corner. The original tile coordinates and path winding are retained. The worker clips these parents into z15 display tiles.
 
-`districts.mjs` removes unrelated layers, unused tags, non-motorized transport classes, some remote building footprints and remote POIs, then re-encodes the features. The initial 3 × 3 tiles surround each of the nine departures. Golden Gate includes two extra rows to reach the north anchorage. Each extract is independent of the MLIT and elevation data in the parent directory.
+`districts.mjs` removes unrelated layers, unused tags, non-motorized transport classes, some remote building footprints and remote POIs, then re-encodes the features. The initial 3 × 3 tiles surround each of the eleven departures. Golden Gate includes two extra rows to reach the north anchorage. Each extract is independent of the MLIT and elevation data in the parent directory.
 
 ## Distant skylines
 
@@ -43,3 +43,13 @@ The Paris layers are derived from © [Ville de Paris](https://opendata.paris.fr/
 - `lanterns/*.bin` contains six signed little-endian 16-bit integers per pole. The first three fields are east, south and height in decimetres. Divide the bearing by 10,000 to get radians, multiply the colour temperature by ten to get kelvins. The last field selects a historic, single, double or four-arm luminaire. There are 470 and 629 supports respectively.
 
 Both use the departure coordinates in `core/cities.ts`. The Eiffel departure is at the bridge, away from the centre of the survey. Dimensions and placements are simplified for use in a game.
+
+## Mountain and coastal routes
+
+`bixby.bin` and `iroha.bin` each cover a 5 × 5 neighbourhood at z15. Their `habitat/` files contain a 1024 × 1024, four-metre land use raster, followed by line strings. All entries use signed little-endian 16-bit integers.
+
+- Raster runs start at the northwest corner. The upper bits give the run length and the lower three bits denote open, forest, rock, inland water, ocean or a building in that order.
+- Each line begins with point count, flags (main road, bridge and tunnel), width in centimetres and signed one-way direction. Coordinate pairs follow in decimetres east and south of the departure. `bends.json` has the kana and metre coordinates of 28 Irohazaka signs in the OSM data. The game places the sign poles on the nearest unoccupied shoulder.
+- The road grades in `../relief/` combine the centreline data and a separate Terrarium elevation field. These derived databases are also licensed under ODbL 1.0. The synthetic shoulder, curve graphics, bridge designs, vegetation and traffic are game elements.
+
+See [survey reconstruction](../../../scripts/geodata/README.md) for the commands and elevation format.

@@ -115,6 +115,8 @@ export class TestCar {
     else this.touch.delete(action)
   }
 
+  get manualInput(){return this.keys.size>0 || this.touch.size>0}
+
   setAnalog(input?: AnalogDrive) { this.analog = input }
 
   readonly clearInput = () => {

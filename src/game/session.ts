@@ -5,7 +5,7 @@ import { gap, type Anchor, type Point, type Route, type RoutePoint } from './roa
 export type Driver = Start & {
   speed:number; sliding:boolean; recovering:boolean
   handbrake?:boolean; vx?:number; vz?:number
-  model?:import('../vehicle/garage').VehicleModel; deck?:number; braking?:boolean; steering?:number
+  driveSide?:1|-1; model?:import('../vehicle/garage').VehicleModel; deck?:number; braking?:boolean; steering?:number
 }
 export interface Guide {
   route:Route
@@ -99,7 +99,7 @@ export class Session {
   missed=0
   private prev?:{ x:number; z:number; speed:number; heading:number }
 
-  constructor(readonly trip:Trip,readonly source:Start['source'],heading:number) {
+  constructor(readonly trip:Trip,readonly source:Start['source'],heading:number,readonly touring=false) {
     this.target=timings(trip)
     this.checks=trip.mode==='sprint'?gates(trip.legs[0].route):trip.legs.map(l=>({...arrival(l.route)}))
     this.guide=guideAt(this.leg.route,0,this.goal,heading,trip.mode==='delivery',false)
@@ -134,9 +134,14 @@ export class Session {
     }
     this.prev={x:driver.x,z:driver.z,speed:driver.speed,heading:driver.heading}
     const goal=this.goal
-    const match=driver.layer===goal.layer && gap(driver,goal)<Math.max(7.25,goal.width*.54+2)
+    const controlled=!!this.leg.route.controls && !this.redirect
+    // Successive hairpins can pass within eight metres on the same layer.
+    // An adjacent arm must not collect the marker on the return leg.
+    const match=driver.layer===goal.layer && gap(driver,goal)<(controlled?Math.max(4.1,goal.width*.59):Math.max(7.25,goal.width*.54+2))
+      && (!controlled||Math.abs(this.guide.cursor-goal.s)<11)
     if (this.trip.mode==='delivery') this.hold=match && speed<.65 ? this.hold+dt : 0
-    if (this.started && match && (this.trip.mode!=='delivery' || this.hold>=1)) {
+    const atStop=!this.touring || this.stage<this.checks.length-1 || speed<.18
+    if (this.started && atStop && match && (this.trip.mode!=='delivery' || this.hold>=1)) {
       this.splits.push(this.elapsed)
       if (this.stage+1===this.checks.length) {
         this.finish()
@@ -165,7 +170,7 @@ export class Session {
     const delivery=this.trip.mode==='delivery'
     const score=delivery?Math.max(1,Math.round(this.condition*8+200*Math.min(1,1/ratio))):this.elapsed
     const mark=delivery ? (score>=950?1:score>=850?1.22:1.49) : ratio
-    const grade=this.trip.mode==='explore'?'Finish':mark<=1?'Gold':mark<=1.25?'Silver':'Bronze'
+    const grade=this.touring || this.trip.mode==='explore'?'Finish':mark<=1?'Gold':mark<=1.25?'Silver':'Bronze'
     this.result={seconds:this.elapsed,value:score,grade}
   }
 

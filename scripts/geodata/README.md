@@ -18,7 +18,7 @@ python scripts/geodata/crossing.py ../plateau-cache
 
 公开数据不保证永久地址稳定。已提交的二进制数据可独立用于构建。`scripts/notices.mjs` 把来源和许可证写入静态站点与单文件版。
 
-## 九个城区与远景
+## 十一个出发区与远景
 
 [离线路网和天际线数据](../../src/data/atlas/README.md) 取自 OpenFreeMap 的 OpenMapTiles 图层。© OpenStreetMap contributors，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 分发。`source.mjs` 记录源版本。`districts.mjs` 按游戏所需字段精简道路、街名、建筑、绿地、水面和地点。`horizons.mjs` 用轮廓长边估算包围矩形，保留标记高度，用于远景剪影。两份提取物各自可用，格式及复现命令见数据目录。
 
@@ -61,3 +61,17 @@ python scripts/geodata/public_works.py ../urban-cache lights
 `nob-hill.bin` 以金融区为中心。`python scripts/geodata/grade.py ../elevation-cache` 从同一 Terrarium 数据源读取 z14 网格，按 8 米间距采样，对异常陡坡做限幅和高斯平滑，再重采样到 32 米地面单元。文件包含 129 × 129 个小端整数，每单位 1/32 米，从西北角起按行向东。边缘平缓过渡到通用平面。数值分辨率不代表原始地形的测量精度。
 
 参考椭球面、海平面和道路实测高程可能不同。游戏里以坡面确定三维位置和车身倾角，路权、限界、速度和路线长度仍在水平投影上计算。桥梁分层沿用道路等级和 `layer`，不从地表高程推断通行连接。
+
+## 大苏尔海岸和日光伊吕波山道
+
+`bixby` 和 `iroha` 将开放的 [Terrarium](https://registry.opendata.aws/terrain-tiles/) 地形数值与 © OpenStreetMap contributors 的路网和土地利用图层结合。离线路网、林地格网与地形派生数据库依据 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供，格式见 [atlas](../../src/data/atlas/README.md)。桥拱与机件按桥面实长、山谷剖面和典型结构比例重建。路标、林分与路面坡度均经过适合驾驶的调整。
+
+`src/data/relief/` 的 gzip 内依次存储 513 × 513 个行内差分道路高度、同尺寸的地面与道路高差、单字节净空格网，以及 177 × 177 个远景行内差分高度。每行第一项为该行起始高程。高度为小端有符号 16 位数，近景每格 8 米、每单位 1/16 米，远景每格 96 米、每单位 0.5 米。大苏尔以海平面作零点，桥面和谷底分别采样。日光以海拔 1,100 米作零点，另有左上角、宽高四个 16 位字段和 1,184 × 576 个按 1 米步长拟合的路床样点，每单位 1/32 米，−32768 表示使用主格网。细格网用于连续过弯，原始高程数据的分辨率低于这些间距。
+
+```sh
+python -m pip install numpy scipy pypng
+node scripts/geodata/districts.mjs ../osm-cache bixby iroha
+node scripts/geodata/plan.mjs ../urban-cache bixby iroha
+node scripts/geodata/habitat.mjs ../urban-cache
+python scripts/geodata/wilderness.py ../elevation-cache ../urban-cache
+```

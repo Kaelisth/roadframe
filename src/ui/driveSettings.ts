@@ -1,4 +1,4 @@
-import { customDestination, departureByName,STREET_STARTS, EXCURSIONS, DESTINATIONS, type Destination } from '../core/cities'
+import { customDestination, departureByName,STREET_STARTS, ROAD_TRIPS, EXCURSIONS, DESTINATIONS, type Destination } from '../core/cities'
 import type { CameraMode } from '../core/scene'
 import type { WeatherKind } from '../visuals/atmosphere'
 import type { RadioState } from '../audio/localRadio'
@@ -61,7 +61,7 @@ export function driveSettingsMarkup() {
       <div class="rf-destination-controls"><select name="destination" id="rf-destination">
         ${DESTINATIONS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
         <optgroup label="Scenic drives">
-          ${EXCURSIONS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
+          ${[...EXCURSIONS,...ROAD_TRIPS].map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
         </optgroup>
         <optgroup label="Street scenes">
           ${STREET_STARTS.map(place => `<option value="${place.stop}">${place.city} · ${place.district}</option>`).join('')}

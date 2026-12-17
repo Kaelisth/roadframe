@@ -166,3 +166,19 @@
 @media (min-width:790px) {
   .rf-run-select nav button svg { width:13px }
 }
+
+.rf-runs [data-action=cruise] { color:#95f4dc; margin-left:auto; border:1px solid #6cf1cc42; background:#55e0c412 }
+.rf-runs [data-action=cruise][hidden] { display:none }
+@media (max-width:550px) {
+  .rf-runs footer:has([data-action=cruise]:not([hidden])) button { padding-inline:7px; min-width:0; flex:auto; white-space:nowrap }
+  .rf-runs footer:has([data-action=cruise]:not([hidden])) svg { display:none }
+}
+
+/* A cruise has a fixed instruction, not a street name. Keep the whole
+   instruction legible even in the narrow gap between the two dials. */
+.rf-run-key.is-cruising .rf-run-copy > * { white-space:normal; text-wrap:balance }
+@media (any-pointer:coarse) and (max-width:425px) {
+  .rf-run-key.is-cruising.is-guiding { grid-template-columns:minmax(0,1fr); text-align:center; gap:3px }
+  .rf-run-key.is-cruising.is-guiding .rf-run-turn { display:none }
+  .rf-run-key.is-cruising.is-guiding .rf-run-copy { justify-items:center }
+}
