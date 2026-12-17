@@ -1,8 +1,9 @@
 export type WildId='bixby'|'iroha'
+export type HeadlandMesh={vertices:Float32Array;indices:Uint16Array}
 type Inset={x:number;z:number;width:number;height:number;levels:Int16Array}
 export type Relief={
   id:WildId; road:Float32Array; floor:Float32Array
-  clearance:Uint8Array; range:Float32Array; ecology:Uint8Array; inset?:Inset
+  clearance:Uint8Array; range:Float32Array; ecology:Uint8Array; inset?:Inset; coast?:HeadlandMesh
 }
 const cells=513*513,far=177*177
 export const FIELD_SIZE=768
@@ -19,9 +20,13 @@ export function vegetationAt(data:Relief,x:number,z:number) {
 /** Georeferenced arrays, decoded once when entering the district. Decimetre
  * street archives and colour textures are not involved in height sampling. */
 export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
-  const length=minimum+(id==='bixby'?0:8+2*1184*576)
-  if(buffer.byteLength!==length)throw Error('Invalid terrain length')
+  if(buffer.byteLength<minimum+8)throw Error('Invalid terrain length')
   const view=new DataView(buffer)
+  const shore=id==='bixby'
+  const n=shore?view.getUint32(minimum,true):0
+  const faces=shore?view.getUint32(minimum+4,true):0
+  const length=minimum+8+(shore?6*(n+faces):2*1184*576)
+  if(buffer.byteLength!==length || n>65535 || faces>131072 || (shore && (n<256||faces<256)))throw Error('Invalid terrain length')
   let k=0
   function rows(n:number,unit:number){
     const values=new Float32Array(n*n)
@@ -58,8 +63,29 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
     ecology[4*i+3]=(b>>>6)*85
   }
   k+=2*pixels
-  let inset:Inset|undefined
-  if (id==='iroha'){
+  let inset:Inset|undefined,coast:HeadlandMesh|undefined
+  if(shore){
+    k+=8
+    const vertices=new Float32Array(n*3),indices=new Uint16Array(faces*3)
+    for(const axis of [0,2,1]){
+      let value=0
+      for(let i=0;i<n;i++,k+=2){
+        value+=view.getInt16(k,true)
+        if(Math.abs(value)>(axis===1?32767:2048))throw Error('Invalid cliff vertex')
+        vertices[i*3+axis]=axis===1?value/32:value
+      }
+    }
+    let a=0
+    for(let i=0;i<faces;i++,k+=2){
+      a+=view.getUint16(k,true)
+      const b=a+view.getUint16(k+2*faces,true),c=a+view.getUint16(k+4*faces,true)
+      if(b>=n||c>=n||a===b||a===c||b===c)throw Error('Invalid cliff triangle')
+      indices[3*i]=a
+      indices[3*i+1]=b
+      indices[3*i+2]=c
+    }
+    coast={vertices,indices}
+  }else{
     const x=view.getInt16(k,true),z=view.getInt16(k+2,true)
     const width=view.getUint16(k+4,true),height=view.getUint16(k+6,true)
     if(x!==-176 || z!==-320 || width!==1184 || height!==576)throw Error('Invalid switchback inset')
@@ -68,5 +94,5 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
     for(let j=0;j<levels.length;j++,k+=2)levels[j]=view.getInt16(k,true)
     inset={x,z,width,height,levels}
   }
-  return {id,road,floor,clearance,range,ecology,inset}
+  return {id,road,floor,clearance,range,ecology,inset,coast}
 }

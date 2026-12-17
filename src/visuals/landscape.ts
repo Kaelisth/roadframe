@@ -3,14 +3,14 @@ import {
 } from 'three'
 import { deposits, earthColor, earthRelief, mineral } from './strata'
 import type { LightingPreset } from './atmosphere'
-import { FIELD_SIZE } from '../map/terrainDecode'
+import { FIELD_SIZE, type HeadlandMesh } from '../map/terrainDecode'
 import type { Grade } from '../map/grade'
 import { mountainHaze } from './aerial'
 
 /** Concentric dyadic grids share vertices at every resolution change. The
  * inner ring resolves a metre-wide switchback cell. Farther rings step out
  * to sixteen kilometres without subdividing the entire DEM at that density. */
-export function terrainRings(first=1,half=36) {
+export function terrainRings(first=1,half=36,hollow=false) {
   const vertices:number[]=[],indices:number[]=[],used=new Map<number,number>()
   function index(x:number,z:number){
     const key=x+z*65536
@@ -22,7 +22,7 @@ export function terrainRings(first=1,half=36) {
     return i
   }
   for(let step=first;step<=256;step*=2) {
-    const cut=step>first?half*.5:0
+    const cut=step>first||hollow?half*.5:0
     for(let j=-half;j<half;j++)for(let i=-half;i<half;i++){
       if(i>=-cut && i<cut && j>=-cut && j<cut)continue
       const x=i*step,z=j*step
@@ -49,6 +49,55 @@ export function terrainRings(first=1,half=36) {
     }
   }
   return {vertices:Float32Array.from(vertices),indices}
+}
+
+/** Join the laser-derived irregular mesh and two outer DEM rings by
+ * index. The 64 m boundary step is part of the survey format. Sharing
+ * vertices avoids skirts and opposing roundoff on the waterline. */
+export function headlands(survey:HeadlandMesh){
+  const ring=terrainRings(128,32,true)
+  const lookup=new Map<number,number>()
+  const hash=(x:number,z:number)=>x+z*16384
+  const positions=new Float32Array(survey.vertices.length+3*ring.vertices.length/2)
+  positions.set(survey.vertices)
+  let n=survey.vertices.length/3
+  for(let i=0;i<n;i++){
+    const x=positions[i*3],z=positions[i*3+2]
+    if(Math.max(Math.abs(x),Math.abs(z))===2048)lookup.set(hash(x,z),i)
+  }
+  const remap=new Uint32Array(ring.vertices.length/2)
+  for(let i=0;i<remap.length;i++){
+    const x=ring.vertices[i*2],z=ring.vertices[i*2+1]
+    if(Math.max(Math.abs(x),Math.abs(z))===2048){
+      const j=lookup.get(hash(x,z))
+      if(j===undefined)throw Error('Missing headland survey seam')
+      remap[i]=j
+    }else{
+      positions[n*3]=x
+      positions[n*3+2]=z
+      remap[i]=n++
+    }
+  }
+  const indices=new (n>65534?Uint32Array:Uint16Array)(survey.indices.length+ring.indices.length)
+  indices.set(survey.indices)
+  for(let i=0;i<ring.indices.length;i++)indices[survey.indices.length+i]=remap[ring.indices[i]]
+  const g=new BufferGeometry()
+  g.setAttribute('position',new BufferAttribute(positions.subarray(0,n*3),3))
+  g.setIndex(new BufferAttribute(indices,1))
+  g.computeVertexNormals()
+  return g
+}
+
+function clipmap(step:number,half:number){
+  const {vertices,indices}=terrainRings(step,half)
+  const g=new BufferGeometry(),p=new Float32Array(3*vertices.length/2)
+  for(let i=0,k=0;i<vertices.length;i+=2,k+=3){
+    p[k]=vertices[i]
+    p[k+2]=vertices[i+1]
+  }
+  g.setAttribute('position',new BufferAttribute(p,3))
+  g.setIndex(indices)
+  return g
 }
 
 const saturate=(v:number)=>Math.max(0,Math.min(1,v))
@@ -104,7 +153,7 @@ function surveyMaps(grade:Grade){
   const grain=mineral()
   const focus=new Vector2()
   return {
-    uniforms:{uSurvey:{value:local},uRange:{value:horizon},uInset:{value:pass},uFocus:{value:focus},
+    uniforms:{uSurvey:{value:local},uRange:{value:horizon},uInset:{value:pass},uFocus:{value:focus},uLaser:{value:false},
       uHabitat:{value:habitat},uMineral:{value:grain},uLightCycle:{value:0},uLandHigh:{value:true}},
     focus,
     dispose(){local.dispose();horizon.dispose();pass?.dispose();habitat.dispose();grain.dispose()},
@@ -114,6 +163,7 @@ function surveyMaps(grade:Grade){
 const displace=/*glsl*/`
   uniform highp sampler2D uSurvey, uRange, uInset;
   uniform vec2 uFocus;
+  uniform bool uLaser;
   varying vec4 vHabitat;
   varying float vGrade;
   vec4 interpolateField(highp sampler2D grid, vec2 at) {
@@ -143,7 +193,7 @@ const displace=/*glsl*/`
       // Where the highway meets level ground keep the space below the
       // actual car clear. Preserve the mountain chain farther away.
       float edge=max(abs(uFocus.x),abs(uFocus.y));
-      float w=smoothstep(1590.,2180.,reach)*(1.-smoothstep(1100.,1600.,edge)*(1.-smoothstep(370.,1280.,length(position.xz))));
+      float w=smoothstep(1590.,2180.,reach)*(1.-smoothstep(1100.,1600.,edge)*(1.-smoothstep(370.,1280.,length(position.xz-(uLaser?uFocus:vec2(0.))))));
       result=mix(result,farField,w);
     }
     #ifndef SWITCHBACKS
@@ -161,14 +211,21 @@ function earthMaterial(coast:boolean,maps:ReturnType<typeof surveyMaps>) {
     Object.assign(s.uniforms,maps.uniforms)
     s.vertexShader=(coast?'':'#define SWITCHBACKS\n')+displace+s.vertexShader
       .replace('#include <beginnormal_vertex>',`
-        vec2 landPoint=position.xz+uFocus;
+        vec2 landPoint=position.xz+(uLaser?vec2(0.):uFocus);
         vec4 site=sampleSurvey(landPoint);
         vec3 objectNormal=normalize(vec3(site.z,1.,site.w));
+        if(uLaser){
+          float scan=1.-smoothstep(1450.,1696.,max(abs(landPoint.x),abs(landPoint.y)));
+          site.x=mix(site.x,position.y,scan);
+          objectNormal=normalize(mix(objectNormal,normal,.91*scan));
+        }
         vGrade=objectNormal.y;
         vHabitat=vec4(landPoint,site.xy);`)
       .replace('#include <begin_vertex>',`
-        float extent=max(abs(position.x),abs(position.z));
+        vec2 localPoint=landPoint-uFocus;
+        float extent=max(abs(localPoint.x),abs(localPoint.y));
         float drop=(1.-smoothstep(12.,24.,site.y))*clamp((extent-34.)*.009,0.,4.);
+        if(uLaser && max(abs(landPoint.x),abs(landPoint.y))<1480.)drop*=.08;
         vec3 transformed=vec3(position.x,site.x-.054-drop,position.z);`)
       .replace('#include <project_vertex>',`#include <project_vertex>
         gl_Position.z=min(gl_Position.z,gl_Position.w*.999993);`)
@@ -196,14 +253,9 @@ export class Landscape {
   rebase(grade:Grade){this.grade=grade}
   private build(high:boolean) {
     this.high=high
-    const {vertices,indices}=terrainRings(this.survey.inset?1:4,high?40:28)
-    const ground=new BufferGeometry(),p=new Float32Array(3*vertices.length/2)
-    for(let i=0,k=0;i<vertices.length;i+=2,k+=3){
-      p[k]=vertices[i]
-      p[k+2]=vertices[i+1]
-    }
-    ground.setAttribute('position',new BufferAttribute(p,3))
-    ground.setIndex(indices)
+    const scan=high?this.survey.coast:undefined
+    this.maps.uniforms.uLaser.value=!!scan
+    const ground=scan?headlands(scan):clipmap(this.survey.inset?1:4,high?40:28)
     if(this.mesh) {
       this.mesh.geometry.dispose()
       this.mesh.geometry=ground
@@ -224,7 +276,8 @@ export class Landscape {
     const ax=grade.lowX+2048*k,az=grade.lowZ+2048*k
     const u=(x-ax)/k,v=(z-az)/k,p=this.maps.focus
     if(Math.abs(u-p.x)>18 || Math.abs(v-p.y)>18)p.set(Math.round(u/16)*16,Math.round(v/16)*16)
-    this.mesh!.position.set(ax+p.x*k,0,az+p.y*k)
+    if(this.maps.uniforms.uLaser.value)this.mesh!.position.set(ax,0,az)
+    else this.mesh!.position.set(ax+p.x*k,0,az+p.y*k)
     this.mesh!.scale.set(k,1,k)
   }
   dispose() {

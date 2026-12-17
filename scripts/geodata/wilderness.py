@@ -13,6 +13,7 @@ from scipy.spatial import cKDTree
 
 from terrain import field
 from ecology import align_ground, index_fields
+from headlands import triangulate
 
 N = 512
 STEP = 8
@@ -224,7 +225,7 @@ def derive(cache, world, region, environment):
         np.clip(np.rint(clearance),0,255).astype('u1').tobytes(),
         delta(far,2),
         index_fields(environment, region, ground),
-        b'' if coast else fine,
+        triangulate(environment, heights, ground, clearance) if coast else fine,
     ])
     payload = gzip.compress(raw, compresslevel=9, mtime=0)
     dest = Path('src/data/relief')

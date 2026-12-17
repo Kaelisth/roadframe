@@ -268,3 +268,81 @@ test('bolt heads and reciprocal reflectors stay outside the collision width in t
     assert.equal(front,back)
   }
 })
+
+function southFaces(mesh){
+  const {vertices:p,indices}=mesh,bins=new Map()
+  for(let i=0;i<indices.length;i+=3){
+    const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3
+    const x0=Math.min(p[a],p[b],p[c]),x1=Math.max(p[a],p[b],p[c])
+    const z0=Math.min(p[a+2],p[b+2],p[c+2]),z1=Math.max(p[a+2],p[b+2],p[c+2])
+    for(let j=z0>>5;j<=z1>>5;j++)for(let k=x0>>5;k<=x1>>5;k++){
+      const id=256*j+k
+      if(!bins.has(id))bins.set(id,[])
+      bins.get(id).push(i)
+    }
+  }
+  return (x,z)=>{
+    for (const i of bins.get((x>>5)+(z>>5)*256)||[]){
+      const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3
+      const ax=p[a],az=p[a+2],bx=p[b]-ax,bz=p[b+2]-az,cx=p[c]-ax,cz=p[c+2]-az
+      const det=bx*cz-bz*cx
+      const u=((x-ax)*cz-(z-az)*cx)/det,v=((z-az)*bx-(x-ax)*bz)/det
+      if(u>=-1e-7 && v>=-1e-7 && u+v<=1.0000001)return p[a+1]*(1-u-v)+p[b+1]*u+p[c+1]*v
+    }
+    return Infinity
+  }
+}
+
+test('the laser-derived coast joins its horizon without an open seam or a triangle above the carriageway',async()=>{
+  const {headlands}=await load('visuals/landscape')
+  const {grade,sheet,relief,buffer}=coast,mesh=relief.coast
+  const g=headlands(mesh),pos=g.attributes.position,idx=g.index.array
+  const edges=new Map()
+  const add=(i,j)=>{
+    const key=Math.min(i,j)*pos.count+Math.max(i,j)
+    edges.set(key,(edges.get(key)||0)+1)
+  }
+  let area=0
+  for(let i=0;i<idx.length;i+=3){
+    const a=idx[i],b=idx[i+1],c=idx[i+2]
+    add(a,b);add(b,c);add(c,a)
+    const det=(pos.getZ(b)-pos.getZ(a))*(pos.getX(c)-pos.getX(a))-(pos.getX(b)-pos.getX(a))*(pos.getZ(c)-pos.getZ(a))
+    assert.ok(det>0)
+    area+=det*.5
+  }
+  assert.equal(area,16384**2)
+  for(const [key,n] of edges){
+    if(n===2)continue
+    assert.equal(n,1)
+    const i=Math.floor(key/pos.count),j=key%pos.count
+    assert.ok(Math.abs(pos.getX(i)+pos.getX(j))===16384||Math.abs(pos.getZ(i)+pos.getZ(j))===16384)
+  }
+  g.dispose()
+  const sample=southFaces(mesh)
+  let count=0,deep=0
+  for(const line of sheet.roads.filter(l=>!l.tunnel)){
+    for(let m=0;m<line.length;m+=1.75)for(const k of [-.996,0,.996]){
+      const {x,z}=atMile(line,m,k*line.half)
+      if(Math.max(Math.abs(x),Math.abs(z))>1560)continue
+      const dy=sample(x,z)-grade.elevation(x,z)
+      assert.ok(dy<.04)
+      if(dy< -65)deep++
+      count++
+    }
+  }
+  assert.ok(count>21000&&deep>0)
+  const corrupt=buffer.slice(0)
+  new DataView(corrupt).setUint16(buffer.byteLength-2,65535,true)
+  assert.throws(()=>decodeRelief('bixby',corrupt),/cliff triangle/)
+  const scene=new Scene(),ground=new Landscape(scene,grade)
+  ground.update(-10,46,true)
+  const near=scene.children[0],a=near.position.clone()
+  ground.update(410,115,true)
+  assert.ok(a.equals(near.position))
+  assert.equal(near.geometry.index.count,idx.length)
+  ground.update(410,115,false)
+  assert.ok(near.geometry.index.count<idx.length)
+  assert.ok(a.distanceTo(near.position)>300)
+  ground.dispose()
+  assert.equal(scene.children.length,0)
+})

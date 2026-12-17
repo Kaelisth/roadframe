@@ -69,7 +69,7 @@ python scripts/geodata/public_works.py ../urban-cache lights
 `src/data/relief/` 的 gzip 内依次存储 513 × 513 个行内差分道路高度、同尺寸的地面与道路高差、单字节净空格网，以及 177 × 177 个远景行内差分高度。每行第一项为该行起始高程。高度为小端有符号 16 位数，近景每格 8 米、每单位 1/16 米，远景每格 96 米、每单位 0.5 米。大苏尔以海平面作零点，桥面和谷底分别采样。日光以海拔 1,100 米作零点，另有左上角、宽高四个 16 位字段和 1,184 × 576 个按 1 米步长拟合的路床样点，每单位 1/32 米，−32768 表示使用主格网。细格网用于连续过弯，原始高程数据的分辨率低于这些间距。
 
 ```sh
-python -m pip install numpy scipy pypng pillow pyproj rasterio tifffile imagecodecs
+python -m pip install numpy scipy pypng pillow pyproj rasterio tifffile imagecodecs pydelatin==0.4.0
 node scripts/geodata/districts.mjs ../osm-cache bixby iroha
 node scripts/geodata/plan.mjs ../urban-cache bixby iroha
 node scripts/geodata/habitat.mjs ../urban-cache
@@ -86,3 +86,7 @@ python scripts/geodata/wilderness.py ../elevation-cache ../urban-cache ../nature
 - Contains modified Copernicus Sentinel data 2024, 2025. [Sentinel‑2 L2A COGs](https://registry.opendata.aws/sentinel-2-l2a-cogs/) 经 [Earth Search](https://earth-search.aws.element84.com/v1) 获取。取 `S2B_54SUF_20241112_0_L2A` 和 `S2B_10SEF_20250920_0_L2A` 的绿、红、近红外波段，计算归一化植被指数、色调、陆水掩膜。对应秋季和旱季的观感，非实时卫星图像。
 
 远景高度和日光精细路床之间写入两张 768 × 768 的单字节格网。每张格网的低 6 位存植被或明暗，高 2 位分别储存正午或傍晚的地形可见日照。地面到归一化纹理坐标的换算为 `asinh(metres / 480) / 6.48 + 0.5`，中心网格约 4 米，外圈延展至约 6.1 千米。仅主渲染器使用这些字段，瓦片 Worker 只接收路床。表面使用同一贴图坐标系，不随局部原点重置滑动。
+
+大苏尔另在双通道格网末尾存放高画质海岸模型。`headlands.py` 把 1 米激光高程投影到 2 米采样格，在陡崖、峡谷和海岸提高三角化密度。道路附近强制经过原有 8 米节点，分割方向和驾驶物理一致。外侧边长 4,096 米的正方形每 64 米保留一个接缝点，运行时和更大范围的地平线共用索引。Fast 档使用低分辨率的同心网格。
+
+格式依次为顶点数和三角面数（小端无符号 32 位），X、Z、Y 的行进差分（小端带符号 16 位，水平单位 1 米，垂直单位 1/32 米），每个三角形最小顶点下标的差分、其余两个顶点相对该最小下标的偏移（小端无符号 16 位）。每一列连续写入。
