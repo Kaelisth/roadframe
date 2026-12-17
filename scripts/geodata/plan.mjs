@@ -19,6 +19,7 @@ try {
     const raw=gunzipSync(await readFile('src/data/atlas/'+city.id+'.bin'))
     const db=unpackDistrict(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength))
     const frame=new LocalFrame(city.lon,city.lat), home=frame.tileAt(0,0)
+    const pass=[]
     const streets=[], blocks=[],runs=[],connections=[],r=atlasRadius(city.id)
     for(let x=home.x-r;x<=home.x+r;x++)for(let y=home.y-r;y<=home.y+r;y++) {
       const id={x,y,z:15},sourceId={x:x>>1,y:y>>1,z:14}
@@ -27,6 +28,20 @@ try {
       const p=(x,z)=>[Math.round((t.x+x*t.scale)*100)/100,Math.round((t.z+z*t.scale)*100)/100]
       const {plan,centerlines}=buildLive({id,size:frame.tileGroundSize(id),source:'archive',sourceId,bytes:bytes.slice().buffer,planOnly:true})
       for(const line of centerlines) {
+        if(city.id==='furka' && line.roadClass==='primary' && line.access!=='private' && line.access!=='no'){
+          // Quantise against each tile's true ground span. Endpoints on
+          // the bounds are exact and interior samples are within 7 mm.
+          const buf=Buffer.alloc(11+line.points.length*2)
+          buf.writeUInt16LE(x,0);buf.writeUInt16LE(y,2)
+          buf.writeUInt16LE(line.points.length/2,4)
+          buf.writeUInt16LE(Math.round(line.width*100),6)
+          buf.writeInt8(line.oneWay,8);buf.writeInt8(line.layer,9)
+          buf[10]=Number(line.brunnel==='bridge')+2*Number(line.brunnel==='tunnel')+
+            4*Number(line.startNode)+8*Number(line.endNode)
+          const c=65535/frame.tileGroundSize(id)
+          line.points.forEach((v,i)=>buf.writeUInt16LE(Math.round(v*c),11+2*i))
+          pass.push(buf)
+        }
         if(city.id==='monument' && line.roadClass==='primary' && (x<home.x-1||y>home.y+1) &&
            !line.layer && line.access!=='private' && line.access!=='no') {
           // A tiny, separately packed planner extension. Retain local
@@ -49,6 +64,7 @@ try {
       }
     }
     await writeFile(cache+'/'+city.id+'-plan.json',JSON.stringify({lon:city.lon,lat:city.lat,streets,blocks,runs}))
+    if(pass.length)await writeFile('src/data/atlas/habitat/route19.bin',Buffer.concat(pass))
     if(connections.length)await writeFile('src/data/atlas/approach.json',JSON.stringify(connections)+'\n')
     console.log(city.id,streets.length,blocks.length)
   }

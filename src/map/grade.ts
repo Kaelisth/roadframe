@@ -1,21 +1,21 @@
 import hills from '../data/nob-hill.bin?url&inline'
 import { mercatorOf, tileCorner, WORLD_SIZE, type LocalFrame } from '../core/geo'
 import type { TileId } from './types'
-import type { Relief, WildId } from './terrainDecode'
+import { vergeIndex,type Relief,type WildId } from './terrainDecode'
 import { ROAD_TRIPS } from '../core/cities'
 
 export const GRADE_N=128
 type Survey={lat:number;lon:number;spacing:number;n:number;url?:string;id?:WildId}
 const sites:Survey[]=[
   {lat:37.7913,lon:-122.4014,url:hills,spacing:32,n:GRADE_N},
-  ...ROAD_TRIPS.map(city=>({lat:city.lat,lon:city.lon,spacing:city.id==='monument'?16:8,n:512,id:city.id as WildId})),
+  ...ROAD_TRIPS.map(city=>({lat:city.lat,lon:city.lon,spacing:city.id==='monument'?16:city.id==='furka'?12:8,n:512,id:city.id as WildId})),
 ]
 const districts=sites.map(site=>({...site,...mercatorOf(site.lon,site.lat),unit:Math.cos(site.lat*Math.PI/180),
   heights:null as null|Float32Array,relief:undefined as Relief|undefined}))
 
 // The regular driving apron extends three kilometres past the finer
 // lidar grid. Keep the high resolution grid indices unchanged on rebase.
-const radius=(site:Survey)=>site.id==='monument'?7168:site.n*.5*site.spacing
+const radius=(site:Survey)=>site.id==='monument'?7168:site.id==='furka'?6144:site.n*.5*site.spacing
 
 export function reliefAt(frame:LocalFrame){
   for(const site of districts) {
@@ -60,7 +60,7 @@ export class Grade {
     this.step=region.spacing*unit
     this.relief=region.relief
     this.apron=radius(region)/region.spacing-this.n*.5
-    this.precision=region.relief?.inset?8:1
+    this.precision=region.relief?.inset?.pages?4:region.relief?.inset?8:1
     this.lowX=x-this.step*this.n*.5
     this.lowZ=z-this.step*this.n*.5
     this.highX=x+this.step*this.n*.5
@@ -108,13 +108,14 @@ export class Grade {
     }
     const box=this.relief?.inset
     if(!box)return this.sample(heights,u,v)
-    const x=(u-this.n*.5)*8-box.x,z=(v-this.n*.5)*8-box.z
+    const q=this.precision
+    const x=(u-this.n*.5)*q-box.x,z=(v-this.n*.5)*q-box.z
     if(x<0||z<0||x>=box.width-1||z>=box.height-1)return this.sample(heights,u,v)
     const i=x|0,j=z|0,d=x-i,e=z-j,k=j*box.width+i
     const read=(du:number,dv:number)=>{
-      const h=box.levels[k+du+dv*box.width]
+      const h=box.levels[box.pages?vergeIndex(box.pages,i+du,j+dv):k+du+dv*box.width]
       if(h!==-32768)return h/32
-      return this.sample(heights,u+(du-d)/8,v+(dv-e)/8)
+      return this.sample(heights,u+(du-d)/q,v+(dv-e)/q)
     }
     return d+e<=1?read(0,0)*(1-d-e)+read(1,0)*d+read(0,1)*e:
       read(1,1)*(d+e-1)+read(1,0)*(1-e)+read(0,1)*(1-d)
@@ -133,8 +134,8 @@ export class Grade {
   inSwitchbacks(u:number,v:number,r:number,b:number) {
     const box=this.relief?.inset
     if(!box)return false
-    const x=box.x/8+this.n*.5,z=box.z/8+this.n*.5
-    return u<=x+box.width/8 && r>=x && v<=z+box.height/8 && b>=z
+    const q=this.precision,x=box.x/q+this.n*.5,z=box.z/q+this.n*.5
+    return u<=x+box.width/q && r>=x && v<=z+box.height/q && b>=z
   }
   /** Fractions at crossings of the three families of cell boundaries. */
   breaks(x:number,z:number,dx:number,dz:number,into:Set<number>) {
@@ -148,7 +149,7 @@ export class Grade {
       }
     }
     const r=u+dx/this.step,b=v+dz/this.step
-    const scale=this.inSwitchbacks(Math.min(u,r),Math.min(v,b),Math.max(u,r),Math.max(v,b))?8:1
+    const scale=this.inSwitchbacks(Math.min(u,r),Math.min(v,b),Math.max(u,r),Math.max(v,b))?this.precision:1
     cut(u*scale,dx*scale/this.step)
     cut(v*scale,dz*scale/this.step)
     cut((u+v)*scale,(dx+dz)*scale/this.step)

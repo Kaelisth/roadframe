@@ -1,3 +1,5 @@
+import { toInn } from '../map/belvedere'
+import type { Grade } from '../map/grade'
 import earcut from 'earcut'
 import type { FurnitureSampler } from './furniture'
 import { PavingClearance, mask, type PavingMask } from './paving'
@@ -12,6 +14,11 @@ const CELL = 48
 const curb: Profile[] = [[0, .002], [.035, .15], [.31, .15], [.31, -.69]]
 const beam: Profile[] = [[.50, .46], [.40, .50], [.46, .61], [.39, .72], [.48, .76], [.51, .47]]
 
+const passCurb:Profile[]=[[.135,-.023],[.156,.112],[.78,.112],[.814,-.97]]
+const passUpper:Profile[]=[[.419,.74],[.418,.802],[.45,.825],[.532,.825],[.548,.76],[.532,.739],[.419,.74]]
+const passLower:Profile[]=[[.466,.354],[.466,.433],[.53,.434],[.53,.355],[.466,.354]]
+const parapetEnds=[0,5,1,1,5,4,1,4,2,2,4,3]
+const postEnds=[0,4,1,1,4,3,1,3,2]
 const highway:Profile[]=[
   [.48,.451],[.386,.477],[.387,.506],[.458,.596],[.458,.617],[.385,.703],[.385,.737],[.481,.762],[.517,.745],[.529,.474],[.48,.451],
 ]
@@ -130,7 +137,7 @@ export class RoadEdges {
   private readonly edges: Section[] = []
   private readonly stride: number
   private readonly paving: PavingClearance
-  constructor(private readonly span: number) {
+  constructor(private readonly span: number,private readonly grade?:Grade) {
     this.stride = Math.ceil(span/CELL)+2
     this.paving = new PavingClearance(span)
   }
@@ -215,6 +222,61 @@ export class RoadEdges {
       a.u, lo===0 && s.ordinal>0 ? a.v : NaN, hi===1 && !s.last ? b.v : NaN)
   }
 
+  /** A guide post on an open bank, paired rails over a drop. Select the
+   * side from sampled heights rather than relying on OSM digitisation order.
+   * Use the junction cuts of the road itself, including at a tile seam. */
+  private passEdge(batch:RoadBatch,s:Section,side:number,lo:number,hi:number){
+    if(!this.grade||s.country!=='alpine')return
+    const g=this.grade,t=(lo+hi)*.5
+    const a=vertex(s,side,t,[0,0]),b=vertex(s,side,t,[8,0])
+    const d=12/g.step
+    const local=toInn((a.x-(g.lowX+g.highX)*.5)*d,(a.z-(g.lowZ+g.highZ)*.5)*d)
+    if(local.x> -116&&local.x<93&&local.z> -22&&local.z<18)return
+    const drop=g.elevation(a.x,a.z)-g.ground(b.x,b.z)
+    const barrier=s.layer>0 || drop>1.576
+    const gap=barrier?5.378:17.7
+    const outline:Profile[]=barrier?[[.31,-.6],[.311,.671],[.362,.744],[.602,.744],[.646,.67],[.646,-.6]]:
+      [[.423,-.49],[.423,.848],[.51,.868],[.579,.847],[.579,-.49]]
+    const ends=barrier?parapetEnds:postEnds
+    const span=this.span,J=(hi-lo)*s.length
+    const start=lo*s.length+s.distance
+    const width=barrier?.166:.061
+    batch.setFinish(s.width,s.lanes,2)
+    if(barrier){
+      // Flat coping and two round-edged safety bars in galvanised steel.
+      const n=Math.ceil(J/5.5)
+      for(let j=0;j<n;j++){
+        const A=mix(lo,hi,j/n),B=mix(lo,hi,(j+1)/n)
+        sweep(batch,s,side,A,B,passCurb,0x969188,span)
+        batch.setFinish(s.width,s.lanes,3)
+        sweep(batch,s,side,A,B,passUpper,0x8c8e8a,span)
+        sweep(batch,s,side,A,B,passLower,0x757a78,span)
+        batch.setFinish(s.width,s.lanes,2)
+      }
+    }
+    for(let k=gap*(Math.floor((start+.27)/gap)+1);k<start+J-.23;k+=gap){
+      const u=lo+(k-start)/s.length
+      const a=u-width/s.length,b=u+width/s.length
+      batch.setFinish(s.width,s.lanes,2)
+      sweep(batch,s,side,a,b,outline,barrier?0xb3ada0:0xe2e0d4,span)
+      capCut(batch,s,side,a,outline,ends,0x9f998e,span,true)
+      capCut(batch,s,side,b,outline,ends,0xb5ac9c,span,false)
+      const y=barrier?.604:.694
+      for(const sign of [-1,1]){
+        const marker=(l:number,r:number,h:number,offset:number,c:number)=>{
+          const v=(x:number,q:number)=>vertex(s,side,u+sign*(width+offset)/s.length,[x,y+q])
+          const quad=[v(l,-h),v(l,h),v(r,h),v(r,-h)]
+          if(side*sign<0)quad.reverse()
+          face(batch,quad,c,span)
+        }
+        batch.setFinish(s.width,s.lanes,3)
+        marker(barrier?.344:.415,barrier?.605:.584,.102,.006,0x252526)
+        batch.setFinish(s.width,s.lanes,4)
+        marker(.453,.547,.066,.013,side*sign<0?0xfffdea:0xff9b2d)
+      }
+    }
+  }
+
   emit(batch: RoadBatch, furniture: FurnitureSampler) {
     for (const s of this.edges) {
       const left = this.runs(s,-1), right = this.runs(s,1)
@@ -223,6 +285,7 @@ export class RoadEdges {
         for (const [lo,hi] of (side<0 ? left : right).runs) {
           if ((hi-lo)*s.length < .08) continue
           if(s.country){
+            this.passEdge(batch,s,side,lo,hi)
             batch.setFinish(s.width,s.lanes,2)
             // Drop a solid shoulder below the road edge. Outside of a
             // bridge its final face feathers into the sculpted roadbed.

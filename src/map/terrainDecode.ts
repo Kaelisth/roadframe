@@ -1,9 +1,9 @@
-export type WildId='bixby'|'iroha'|'monument'
-export type HeadlandMesh={vertices:Float32Array;indices:Uint16Array}
-type Inset={x:number;z:number;width:number;height:number;levels:Int16Array}
+export type WildId='bixby'|'iroha'|'monument'|'furka'
+export type HeadlandMesh={vertices:Float32Array;indices:Uint16Array|Uint32Array}
+type Inset={x:number;z:number;width:number;height:number;levels:Int16Array;pages?:Uint16Array}
 export type Relief={
   id:WildId; road:Float32Array; floor:Float32Array
-  clearance:Uint8Array; range:Float32Array; ecology:Uint8Array; inset?:Inset; coast?:HeadlandMesh; mesas?:HeadlandMesh
+  clearance:Uint8Array; range:Float32Array; ecology:Uint8Array; inset?:Inset; coast?:HeadlandMesh; mesas?:HeadlandMesh;alps?:HeadlandMesh
 }
 const cells=513*513,far=177*177
 export const FIELD_SIZE=768
@@ -22,11 +22,13 @@ export function vegetationAt(data:Relief,x:number,z:number) {
 export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
   if(buffer.byteLength<minimum+8)throw Error('Invalid terrain length')
   const view=new DataView(buffer)
-  const mesh=id!=='iroha',desert=id==='monument'
+  const mesh=id!=='iroha',desert=id==='monument',alpine=id==='furka'
   const n=mesh?view.getUint32(minimum,true):0
   const faces=mesh?view.getUint32(minimum+4,true):0
   const length=minimum+8+(mesh?6*(n+faces):2*1184*576)
-  if(buffer.byteLength!==length || n>65535 || faces>131072 || (mesh && (n<256||faces<256)))throw Error('Invalid terrain length')
+  const invalid=alpine?buffer.byteLength<length+4||n>145000||faces>290000:
+    buffer.byteLength!==length||n>65535||faces>131072
+  if(invalid || (mesh && (n<256||faces<256)))throw Error('Invalid terrain length')
   let k=0
   function rows(n:number,unit:number){
     const values=new Float32Array(n*n)
@@ -66,14 +68,14 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
   let inset:Inset|undefined,coast:HeadlandMesh|undefined
   if(mesh){
     k+=8
-    const vertices=new Float32Array(n*3),indices=new Uint16Array(faces*3)
+    const vertices=new Float32Array(n*3),indices=alpine?new Uint32Array(faces*3):new Uint16Array(faces*3)
     for(const axis of [0,2,1]){
       let value=0
       for(let i=0;i<n;i++,k+=2){
         value+=view.getInt16(k,true)
-        if(desert && axis!==1)value=(value<<16)>>16
-        if(Math.abs(value)>(axis===1?32767:desert?20480:2048))throw Error('Invalid relief vertex')
-        vertices[i*3+axis]=axis===1?value/32:value
+        if(alpine || (desert && axis!==1))value=(value<<16)>>16
+        if(Math.abs(value)>(axis===1?32767:desert||alpine?20480:2048))throw Error('Invalid relief vertex')
+        vertices[i*3+axis]=axis===1?value/(alpine?16:32):value
       }
     }
     let a=0
@@ -86,6 +88,7 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
       indices[3*i+2]=c
     }
     coast={vertices,indices}
+    if(alpine)inset=unpackVerges(view,length)
   }else{
     const x=view.getInt16(k,true),z=view.getInt16(k+2,true)
     const width=view.getUint16(k+4,true),height=view.getUint16(k+6,true)
@@ -95,5 +98,42 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
     for(let j=0;j<levels.length;j++,k+=2)levels[j]=view.getInt16(k,true)
     inset={x,z,width,height,levels}
   }
-  return {id,road,floor,clearance,range,ecology,inset,coast:desert?undefined:coast,mesas:desert?coast:undefined}
+  return {id,road,floor,clearance,range,ecology,inset,coast:desert||alpine?undefined:coast,
+    mesas:desert?coast:undefined,alps:alpine?coast:undefined}
+}
+
+// A dense 2049² height grid would cost 8 MiB per worker despite 98% of
+// the cells having no road. A 16×16 page can be addressed in constant
+// time. Missing values fall through to the coarse 12 m grid.
+const pageSide=129
+const pageKey=(i:number,j:number)=>(i>>4)+(j>>4)*pageSide
+export function vergeIndex(pages:Uint16Array,i:number,j:number) {
+  return (pages[pageKey(i,j)]<<8)+(i&15)+((j&15)<<4)
+}
+function unpackVerges(view:DataView,k:number):Inset {
+  const pages=new Uint16Array(pageSide*pageSide)
+  const spans=view.getUint32(k,true)
+  if(!spans||spans>16384)throw Error('Invalid verge index')
+  const side=2049
+  let write=0
+  let levels:Int16Array|undefined
+  for(let pass=0;pass<2;pass++) {
+    let cursor=k+4,last=0
+    for(let i=0;i<spans;i++){
+      const offset=view.getUint32(cursor,true),count=view.getUint16(cursor+4,true)
+      cursor+=6
+      if(!count||offset<last||offset+count>side*side)throw Error('Invalid verge extent')
+      last=offset+count
+      for(let p=offset;p<last;p++,cursor+=2){
+        const x=p%side,z=(p/side)|0
+        if(!levels) {
+          const cell=pageKey(x,z)
+          if(!pages[cell])pages[cell]=++write
+        }else levels[vergeIndex(pages,x,z)]=view.getInt16(cursor,true)
+      }
+    }
+    if(cursor!==view.byteLength)throw Error('Invalid verge data')
+    if(!levels)levels=new Int16Array((write+1)*256).fill(-32768)
+  }
+  return {x:-1024,z:-1024,width:side,height:side,levels:levels!,pages}
 }

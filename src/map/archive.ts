@@ -15,7 +15,7 @@ export function firstRow(city:string) { return city==='gate'?-3:-1 }
 
 /** Keep more offline road coverage for longer routes and the desert sprint.
  * The renderer still holds only the nine immediate tiles. */
-export function atlasRadius(city:string) { return city==='monument'?4:city==='bixby'||city==='iroha'?2:1 }
+export function atlasRadius(city:string) { return city==='monument'||city==='furka'?4:city==='bixby'||city==='iroha'?2:1 }
 
 function key(x:number,y:number) {return (y<<14)+x}
 

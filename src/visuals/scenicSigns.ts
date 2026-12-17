@@ -48,8 +48,8 @@ export function bendSigns(sheet:Habitat) {
 }
 
 const col=6,w=320,h=180
-function signAtlas(desert=false){
-  const rows=desert?1:6
+function signAtlas(desert=false,alpine=false){
+  const rows=alpine?2:desert?1:6
   const canvas=document.createElement('canvas')
   canvas.width=w*col
   canvas.height=h*rows
@@ -64,7 +64,42 @@ function signAtlas(desert=false){
     g.translate(i%col*w,Math.floor(i/col)*h)
     g.fillStyle='#edf0de'
     g.fillRect(0,0,w,h)
-    if(desert){
+    if(alpine){
+      const blue='#13428b',paper='#fffae9',ink='#12161c'
+      g.fillStyle=paper;g.fillRect(0,0,w,h)
+      if(i<4){
+        g.fillStyle=blue;g.fillRect(4,5,w-8,h-10)
+        letters(['Gletsch','Furkapass','Belvédère','Tiefenbach'][i],160,64,72,paper,275)
+        letters(['1757 m','2436 m','Rhonegletscher','2106 m'][i],160,131,44,paper,258)
+      }else if(i===4){
+        g.fillStyle=blue;g.fillRect(8,8,304,164)
+        letters('19',160,94,145,paper)
+      }else if(i===5||i===6){
+        g.fillStyle=ink
+        for(let n=0;n<2;n++){
+          g.save()
+          if(i===6){g.translate(w,0);g.scale(-1,1)}
+          g.translate(154*n+9,0)
+          g.beginPath()
+          for(const [x,y] of [[0,0],[68,0],[142,90],[68,180],[0,180],[75,90]])g.lineTo(x,y)
+          g.fill();g.restore()
+        }
+      }else if(i===7){
+        g.fillStyle='#d73923';g.fillRect(0,0,w,h)
+        g.fillStyle=paper;g.fillRect(150,18,20,145);g.fillRect(96,78,128,23)
+      }else if(i===8){
+        g.fillStyle=blue;g.fillRect(4,5,w-8,h-10)
+        letters('P',160,101,152,paper)
+      }else if(i===9){
+        g.fillStyle=blue;g.fillRect(4,5,w-8,h-10)
+        letters('Furka     ↑',160,50,63,paper,273)
+        letters('Andermatt',160,129,56,paper,279)
+      }else {
+        g.fillStyle=ink;g.fillRect(4,4,w-8,h-8)
+        g.fillStyle=paper;g.fillRect(11,11,w-22,h-22)
+        letters(i===10?'VALAIS':'URI',160,95,92,ink,264)
+      }
+    }else if(desert){
       // Reserve just one row in the atlas for the desert route.
       const ink='#141614',white='#f9f6ee'
       if(i===0){
@@ -155,8 +190,8 @@ function signAtlas(desert=false){
 
 export function scenicSigns(root:Group,habitat:Habitat,grade:Grade) {
   const mirrors:Parameters<typeof bendMirrors>[1]=[]
-  const c=new Structure(),coast=habitat.id==='bixby',desert=habitat.id==='monument'
-  const rows=desert?1:6
+  const c=new Structure(),coast=habitat.id==='bixby',desert=habitat.id==='monument',alpine=habitat.id==='furka'
+  const rows=alpine?2:desert?1:6
   const xyz:number[]=[],uv:number[]=[],index:number[]=[]
   function board(p:VergePoint,y:number,width:number,height:number,id:number,pole=0x9c9c93,diameter=.087) {
     const {x,z,dx,dz}=p
@@ -183,7 +218,44 @@ export function scenicSigns(root:Group,habitat:Habitat,grade:Grade) {
     if(habitat.margin(pin.x,pin.z)<w*.5)return
     board({...pin,dx:pin.dx*direction,dz:pin.dz*direction},y,w,h,id)
   }
-  if(desert){
+  if(alpine){
+    // Direction vectors point up the pass; the source features are not
+    // ordered by direction. Match the surveyed side at each post.
+    const alpinePlate=(x:number,z:number,dx:number,dz:number,side:number,id:number,width:number,height:number,y:number)=>{
+      const a=alignment(habitat,{x,z})
+      if(!a)return
+      const v=atMile(a.line,a.d)
+      const direction=dx*v.dx+dz*v.dz>0?1:-1
+      plate(x,z,direction,side,id,width,height,y)
+    }
+    alpinePlate(-2041,1552,1,.45,1,9,2.19,1.35,2.2)
+    alpinePlate(-2159,1646,1,-1,1,0,2.53,1.21,2.4)
+    alpinePlate(-1883,1659,1,-1,1,4,.96,.58,1.79)
+    alpinePlate(37,31,-1,-1,1,2,2.488,1.413,2.487)
+    alpinePlate(1942,472,1,0,1,1,2.63,1.294,2.516)
+    alpinePlate(1992,452,1,-.5,-1,10,1.7,.747,1.77)
+    alpinePlate(2154,275,1,-1,1,11,1.72,.72,1.82)
+    for(const [x,z] of [[-1515,1633],[-443,1061],[23,693],[384,398],[137,320],
+      [-119,28],[124,203],[281,149],[578,112],[1320,315],[1844,498]]){
+      const a=alignment(habitat,{x,z})
+      if(!a)continue
+      const p=atMile(a.line,a.d)
+      for(const d of [-1,1])alpinePlate(x,z,d*p.dx,d*p.dz,1,4,.671,.465,1.654)
+    }
+    for(const line of habitat.roads)if(line.main){
+      for(let m=5;m<=line.length-4;m+=4.42){
+        const a=atMile(line,m-4),b=atMile(line,m+4)
+        if(a.dx*b.dx+a.dz*b.dz>.824)continue
+        const side=a.dx*b.dz-a.dz*b.dx>0?-1:1
+        const e=atMile(line,m,side*(line.half+1.27))
+        if(Math.hypot(e.x,e.z)<110||habitat.margin(e.x,e.z)<.82)continue
+        // Face the approach, on the outside of the turn.
+        board({...e,dx:a.dx,dz:a.dz},1.809,1.362,.743,side<0?5:6,0x777970)
+        m+=5
+      }
+    }
+    board({x:-42.55,z:-59.66,dx:.584,dz:.812},1.917,.798,.77,8)
+  }else if(desert){
     for(const [x,z] of [[-42,35],[-1219,1023],[-2923,2407],[1663,-975],[2560,-1445]]) {
       const a=alignment(habitat,{x,z})
       if(!a)continue
@@ -246,7 +318,7 @@ export function scenicSigns(root:Group,habitat:Habitat,grade:Grade) {
   geometry.setAttribute('uv',new Float32BufferAttribute(uv,2))
   geometry.setIndex(index)
   geometry.computeVertexNormals()
-  const map=signAtlas(desert)
+  const map=signAtlas(desert,alpine)
   const material=new MeshLambertMaterial({map})
   material.onBeforeCompile=s=>{
     s.fragmentShader=s.fragmentShader.replace('#include <fog_fragment>',mountainHaze)
@@ -255,7 +327,7 @@ export function scenicSigns(root:Group,habitat:Habitat,grade:Grade) {
         #include <opaque_fragment>`)
   }
   const faces=new Mesh(geometry,material)
-  faces.name=desert?'US 163 · route markers':coast?'Cabrillo · bridge signs':'Iroha · bends 21–48'
+  faces.name=alpine?'Furkastrasse · Route 19':desert?'US 163 · route markers':coast?'Cabrillo · bridge signs':'Iroha · bends 21–48'
   faces.layers.enable(1)
   root.add(faces)
   return {

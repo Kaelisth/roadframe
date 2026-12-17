@@ -142,3 +142,26 @@ python scripts/geodata/canyon.py ../us163 build
 - [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/)，NASA Scientific Visualization Studio，Ernie Wright。星图含 Hipparcos-2、Tycho-2 和 Gaia DR2（Gaia team/ESA）数据。使用 ICRF/J2000 天球投影的 4K 线性 EXR。在等效角度邻域中保留 6,822 个亮点，量化像素坐标、强度及偏色，另外积算低频弥散星光。
 - [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720/)，NASA Scientific Visualization Studio，Ernie Wright。Lunar Reconnaissance Orbiter Camera，NASA/GSFC/Arizona State University。由 LROC WAC 全球底色估计可见半球明暗，再在球面上计算光照。
 - 安装 ImageMagick 7，在仓库根目录执行 `node scripts/geodata/observatory.mjs ../svs-cache`。脚本验证输入数据的 SHA-256，构建和游戏本身都无需访问这些服务。署名也保存在下载版的第三方声明中。数据提供方未参与游戏制作。
+
+## 富尔卡山口与冰川酒店
+
+© [swisstopo，瑞士联邦地形局](https://www.swisstopo.admin.ch/)。经 [官方数据目录](https://data.geo.admin.ch/) 获取 swissALTI3D、SWISSIMAGE、swissTLM3D、swissBUILDINGS3D 3.0 的开放数据，重新投影、取样及简化。路线位置、通行属性、水面和冰川多边形来自 © OpenStreetMap contributors。混合派生路网、地形数据库按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。远处轮廓沿用 Mapzen Terrarium，石材为 Rob Tuytel 的 [Castle Wall Slates](https://polyhaven.com/a/castle_wall_slates)，CC0。
+
+- 采用瑞士 LV95 米制格网 2669–2676、1155–1162，每格一平方公里。`swiss-sheets.json` 锁定全部 128 个高程与正射产品的原始文件名和 SHA-256。地形高程与材质参考都采用 2 米版，实际游戏地表为自适应三角面。地表色彩、雪线与植被混合权重按航片和坡度重建。道路与楼房由单独的网格渲染。各批次拍摄日期不同，雪量与冰川轮廓不能用来判断当前路况。
+- `passline.py` 从 2026 年 2 月的 swissTLM3D 路网筛选三维道路中心线，拼接穿越山口的连续爬坡剖面。`furka.py` 将坡高映射到 OSM 可行驶道路。以酒店附近为中心、2,230 米为高度零点。物理网格在道路附近加密到 3 米，使用稀疏分页。地形网格覆盖约 41 公里，车道附近增加点密度，着色时将远峰投影在城市裁剪面以内。
+- `belvedere.py` 还原酒店的方向、墙长、圆楼半径与屋脊高度。立面、百叶窗、石墙凹凸、内凹窗洞、屋顶和招牌依照历史风貌设计。游戏中亮灯的酒店为艺术复原，真实酒店已歇业。`chalets.py` 将山口沿线另外 31 栋楼的实测屋面、墙面与占地边界保存为局部量化网格。
+- 需要上述 Python GIS 环境、scipy、rasterio、Shapely 2 和可读取 FileGDB 的 GDAL 命令行工具。脚本按需下载原始数据，下载缓存留在项目外。普通游玩无需这些工具。
+
+```sh
+mkdir -p ../swiss
+node scripts/geodata/districts.mjs ../osm-cache furka
+node scripts/geodata/plan.mjs ../swiss furka
+node scripts/geodata/habitat.mjs ../swiss furka
+python scripts/geodata/swiss.py ../swiss
+python scripts/geodata/passline.py ../swiss
+python scripts/geodata/furka.py ../swiss
+python scripts/geodata/icefield.py ../swiss
+python scripts/geodata/belvedere.py ../swiss
+python scripts/geodata/chalets.py ../swiss
+node scripts/geodata/scan.mjs ../cc0-cache
+```

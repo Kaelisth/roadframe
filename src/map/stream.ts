@@ -238,7 +238,7 @@ export class TileStream {
     if(!active)return
     if(active.loaded) {this.pool.terrain(active.loaded);return}
     const ctrl=this.survey=new AbortController()
-    void readPacked(surveys['../data/relief/'+active.id+'.bin'],ctrl.signal,4_000_000).then(buffer=>{
+    void readPacked(surveys['../data/relief/'+active.id+'.bin'],ctrl.signal,active.id==='furka'?6_200_000:4_000_000).then(buffer=>{
       if(ctrl.signal.aborted || this.disposed || this.survey!==ctrl)return
       const data=decodeRelief(active.id,buffer)
       this.pool.terrain(data)

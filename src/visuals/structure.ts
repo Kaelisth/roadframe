@@ -100,6 +100,8 @@ export class Structure {
             float erosion=.88+.18*fleck(floor(uv*vec2(56.,28.)));
             diffuseColor.rgb*=stone*erosion*mix(.56,1.,mortar.x*mortar.y);
           }`)
+        .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+          if(vFinish.y<-.5)roughnessFactor=.136;`)
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
           totalEmissiveRadiance+=vFinish.x*diffuseColor.rgb*uFloodlights;`)
         .replace('#include <fog_fragment>',canyon?mountainHaze:`

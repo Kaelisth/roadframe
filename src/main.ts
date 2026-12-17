@@ -75,6 +75,7 @@ function start(boot: Startup) {
   const debug = new RoadDebug(scene, index, CAR_HALF_WIDTH)
   const traffic = new Traffic(scene, index, stream.crossings)
   if (view) scene.onBeforeRender = (_, scene, camera) => {
+    view.prepareTerrain(camera)
     stream.sightline.prepareView(camera)
     if (camera === view.camera && scene.fog && 'density' in scene.fog) stream.prepareView(view.camera, scene.fog.density)
     if (camera.layers.isEnabled(2) && scene.fog && 'density' in scene.fog) {

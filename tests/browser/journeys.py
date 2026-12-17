@@ -14,7 +14,7 @@ from drive import CLOCK, HERE
 TASKS = {
     "tokyo":"car", "san-francisco":30, "new-york":72, "paris":"car",
     "gate":68, "brooklyn":"car", "eiffel":"scene", "tokyo-tower":71,
-    "fuji":26, "bixby":"scene", "iroha":"car", "monument":"scene"
+    "fuji":26, "bixby":"scene", "iroha":"car", "furka":"car", "monument":"scene"
 }
 DIAL = """([name,n])=>{
   document.querySelector('[data-dial='+name+']').click()
@@ -167,7 +167,7 @@ def exercise(options):
             for name in ['Buffer','VertexArray','Renderbuffer','Program']:
                 assert not resources['unreleased'][name],resources
             assert not errors,errors
-            print('12/12 viewfinders and disposal passed.')
+            print('13/13 viewfinders and disposal passed.')
         finally:
             browser.close()
 

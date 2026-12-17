@@ -42,12 +42,12 @@ function raster(grid,rings,code) {
 try {
   const {LocalFrame}=await server.ssrLoadModule('/src/core/geo.ts')
   const {unpackDistrict}=await server.ssrLoadModule('/src/map/archive.ts')
-  for(const id of ['bixby','iroha','monument'].filter(id=>process.argv.length<4||process.argv.includes(id))){
+  for(const id of ['bixby','iroha','monument','furka'].filter(id=>process.argv.length<4||process.argv.includes(id))){
     const {lat,lon,runs,blocks}=JSON.parse(await readFile(work+'/'+id+'-plan.json'))
     const frame=new LocalFrame(lon,lat),raw=gunzipSync(await readFile('src/data/atlas/'+id+'.bin'))
     const db=unpackDistrict(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength))
     const grid=new Uint8Array(n*n)
-    const bends=new Map()
+    const bends=new Map(),cryosphere=[]
     const origin=n/2-.5
     for(const [key,buffer] of db){
       const {x,z}=frame.tilePosition({x:key&16383,y:key>>14,z:14})
@@ -65,6 +65,11 @@ try {
         for(let j=0;j<(l?.length??0);j++){
           const f=l.feature(j),tag=f.properties.class
           if(f.type!==3)continue
+          if(id==='furka' && (tag==='ice'||name==='water')){
+            const scale=frame.tileSize(14)/f.extent
+            cryosphere.push([tag,...f.loadGeometry().map(r=>r.map(p=>[
+              +(x+p.x*scale).toFixed(3),+(z+p.y*scale).toFixed(3)]))])
+          }
           const type=name==='water'?(tag==='ocean'?4:3):tag==='wood'?1:tag==='rock'?2:0
           if(!type)continue
           const m=frame.tileSize(14)/f.extent
@@ -72,6 +77,7 @@ try {
         }
       }
     }
+    if(cryosphere.length)await writeFile(work+'/ice.json',JSON.stringify(cryosphere))
     if(id==='iroha') {
       const order=[...'ならむうゐのおくやまけふこえてあさきゆめみしゑひもせすん']
       const names=order.map(k=>bends.get(k))
@@ -94,7 +100,7 @@ try {
       const flags=(main?1:0)|(line.brunnel==='bridge'?2:0)|(line.brunnel==='tunnel'?4:0)
       if(line.points.length<2)continue
       out.push(line.points.length,flags,Math.round(line.width*100),line.oneWay)
-      const metres=id==='monument'?5:10
+      const metres=id==='monument'||id==='furka'?5:10
       for(const p of line.points)for(const s of p)out.push(Math.round(metres*s))
     }
     const data=Buffer.alloc(2*out.length)

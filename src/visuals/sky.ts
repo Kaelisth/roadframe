@@ -124,7 +124,7 @@ export class CitySky {
 
   place(lat:number,id:string){
     const u=this.uniforms
-    u.uDark.value=id==='monument'?1:id==='bixby'||id==='rocky-creek'||id==='iroha'?.885:
+    u.uDark.value=id==='monument'?1:id==='furka'||id==='belvedere'||id==='gletsch'?.978:id==='bixby'||id==='rocky-creek'||id==='iroha'?.885:
       id==='fuji'?.73:id==='gate'||id==='custom'?.43:.026
     toHorizon(lat,21.35,u.uHorizon.value)
   }

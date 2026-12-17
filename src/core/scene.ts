@@ -174,6 +174,7 @@ export class DrivingScene {
     const p = composeAtmosphere(this.preset, this.weather)
     this.background.setHex(p.background)
     const desert=this.departure==='monument'
+    const alpine=this.departure==='furka'||this.departure==='gletsch'||this.departure==='belvedere'
     const clear=this.weather==='clear'
     if(desert && clear)this.background.setHex(this.preset==='day'?0xa5bfd5:this.preset==='night'?0x282f4b:0xf3a17b)
     this.fog.color.copy(this.background)
@@ -189,14 +190,20 @@ export class DrivingScene {
       if(this.preset==='dusk'){
         skyVector(234.55,4.36,this.lightDirection)
         this.sun.intensity*=1.25
-        this.scene.environmentRotation.y=Math.atan2(p.sunPosition[2],p.sunPosition[0])
-          -Math.atan2(this.lightDirection.z,this.lightDirection.x)
       }else if(this.preset==='night'){
         skyVector(234.54,4.47,this.lightDirection)
         this.sky.intensity*=.927
       }
     }
-    if(!desert||this.preset!=='dusk')this.scene.environmentRotation.y=0
+    if(alpine&&this.preset==='day'){
+      // A summer afternoon from the west, with the north-facing glacier
+      // in cool shadow and the valley facade picked out by direct light.
+      this.lightDirection.set(-78,79,14).normalize()
+      this.sun.intensity*=1.052
+      this.sky.intensity*=.93
+    }
+    this.scene.environmentRotation.y=Math.atan2(p.sunPosition[2],p.sunPosition[0])
+      -Math.atan2(this.lightDirection.z,this.lightDirection.x)
     this.coach?.probe.invalidate()
     this.dome.set(this.preset, this.weather, this.background, this.lightDirection)
     this.shadowRevision = -1
@@ -314,6 +321,7 @@ export class DrivingScene {
     this.cinematic.setFocus(lens.showCar?lens.focus:450,lens.aperture)
   }
 
+  prepareTerrain(camera:import('three').Camera){this.land?.prepareView(camera)}
   get soilShade(){
     if(!this.land || this.quality!=='high')return
     const shade=this.land.shade

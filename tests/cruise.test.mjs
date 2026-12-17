@@ -45,22 +45,33 @@ function read(file) {
 function course(code,model,t){
   const site=departureByName(code),id=site.id
   const frame=new LocalFrame(site.lon,site.lat)
-  if(id==='bixby'||id==='iroha'||id==='monument')installRelief(decodeRelief(id,read('relief/'+id)))
-  const terrain=Grade.at(frame)
+  if(id==='furka'||id==='bixby'||id==='iroha'||id==='monument')installRelief(decodeRelief(id,read('relief/'+id)))
+  let terrain=Grade.at(frame)
   const tiles=unpackDistrict(read('atlas/'+id))
-  const index=new RoadIndex({onCenterlines(fn){
-    const a=frame.tileAt(0,0)
+  let emit,key=''
+  const active=new Map()
+  const index=new RoadIndex({onCenterlines(fn){emit=fn;return ()=>{}}},frame)
+  function stepWindow(u,v){
+    const a=frame.tileAt(u,v),tag=a.x+'/'+a.y
+    if(key===tag)return
+    key=tag
     const r=id==='monument'?4:1
+    for(const [k,tile] of active)if(Math.abs(tile.x-a.x)>r||Math.abs(tile.y-a.y)>r){
+      emit({type:'unload',tile});active.delete(k)
+    }
     for(let x=a.x-r;x<=a.x+r;x++)for(let y=a.y-r;y<=a.y+r;y++) {
+      if(active.has(x+'/'+y))continue
       const tile={x,y,z:15},sourceId={x:x>>1,y:y>>1,z:14}
       const data=tiles.get((sourceId.y<<14)+sourceId.x)
       assert.ok(data)
       const {centerlines}=buildLive({source:'archive',id:tile,sourceId,
         size:frame.tileGroundSize(tile),bytes:data.slice().buffer,planOnly:true})
-      fn({type:'load',tile,source:'archive',lines:centerlines})
+      emit({type:'load',tile,source:'archive',lines:centerlines})
+      active.set(x+'/'+y,tile)
     }
-    return ()=>{}
-  }},frame)
+    assert.equal(active.size,(2*r+1)**2)
+  }
+  stepWindow(0,0)
   const constraint=new RoadConstraint(index,CAR_HALF_WIDTH)
   constraint.reset(site.laneOffset,id)
   const car=carFixture(t)
@@ -72,13 +83,26 @@ function course(code,model,t){
     deck:car.deck,recovering:constraint.recovering,driveSide:site.driveSide})
   const origin=state(),stage=stageAt(frame,origin)
   const roads=index.query(origin.x,origin.z,id==='monument'?5300:1800)
+  extendStage(stage,frame,index,roads)
   const trip=plan({roads,origin,places:[],stage}).board.sprint
   const route=trip.legs[0].route
   assert.ok(route.controls)
   const runs=new CityRuns(frame,index,{activeTiles(){return []}})
   runs.update(.05,origin)
   t.after(()=>{runs.reset();index.dispose()})
-  return {car,terrain,constraint,origin,state,route,runs,trip}
+  function advance(dt) {
+    car.update(dt,constraint,terrain)
+    const p=car.position,d=frame.rebaseIfNeeded(p.x,p.z)
+    if(d){
+      p.x+=d.x;p.z+=d.z
+      runs.shift(d.x,d.z)
+      constraint.shift(d.x,d.z)
+      terrain=Grade.at(frame)
+    }
+    stepWindow(p.x,p.z)
+    return d
+  }
+  return {car,terrain,constraint,origin,state,route,runs,trip,advance}
 }
 
 for(const [code,model,length,gates] of [
@@ -175,4 +199,44 @@ test('US 163 · the road book reaches the same seven controls with only the depa
   assert.ok(Math.abs(board.sprint.length-4831)<.5)
   assert.equal(board.sprint.legs[0].route.controls.length,6)
   index.dispose()
+})
+
+for(const [code,model,metres,gates] of [
+  ['furka','s72',2919,9],['belvedere','gt',2878,8],['gletsch','apex',10450,19],
+])test(`${code} · follows surveyed grades through a real moving 3×3, bridge ends and the hotel hairpin`,t=>{
+  const {car,advance,origin,state,runs,trip,route}=course(code,model,t)
+  assert.ok(Math.abs(route.length-metres)<3,route.length+' m')
+  assert.ok(runs.start(trip,true))
+  const run=runs.active,ref={x:origin.x,z:origin.z}
+  const trace=new Recorder(origin,true)
+  const floor=car.position.y
+  let shifts=0,worst=0,maxRise=0,transitions=0,layer=origin.layer
+  for(let i=0;i<24000&&!run.stopped;i++){
+    const dt=.05
+    const input=runs.cruiseInput(dt,false)
+    assert.ok(input,`control lost at ${run.guide.cursor} m`)
+    car.setAnalog(input)
+    const y=car.position.y
+    const d=advance(dt)
+    if(d){shifts++;ref.x+=d.x;ref.z+=d.z}
+    maxRise=Math.max(maxRise,Math.abs(car.position.y-y))
+    const p=state()
+    if(p.layer!==layer){layer=p.layer;transitions++}
+    runs.update(dt,p)
+    assert.ok(!p.sliding&&!p.recovering,`wall at ${run.guide.cursor}, ${p.key}`)
+    trace.take(run.elapsed,p,ref)
+    worst=Math.max(worst,locate(route,p,run.guide.cursor).offset)
+  }
+  const finish=car.position.y
+  t.diagnostic(JSON.stringify({length:route.length,shifts,transitions,elapsed:run.elapsed,worst,maxRise,climb:finish-floor}))
+  assert.equal(run.result?.grade,'Finish')
+  assert.ok(shifts>=(code==='gletsch'?2:1))
+  assert.ok(worst<2.15 && maxRise<.31)
+  assert.ok(finish-floor>(code==='gletsch'?665:150))
+  assert.equal(run.splits.length,gates)
+  const shelf=new TapeShelf()
+  shelf.replace(code,trace.finish(code,run.splits))
+  const replay=shelf.rival(code,run.elapsed)
+  const last=replay.sample(run.elapsed,ref)
+  assert.ok(Math.hypot(last.x-car.position.x,last.z-car.position.z)<.03)
 })

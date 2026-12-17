@@ -1,6 +1,7 @@
 import { Sections } from '../workers/sections'
 import type { WildId } from './terrainDecode'
 import coast from '../data/atlas/habitat/bixby.bin?url&inline'
+import alpine from '../data/atlas/habitat/furka.bin?url&inline'
 import desert from '../data/atlas/habitat/monument.bin?url&inline'
 import pass from '../data/atlas/habitat/iroha.bin?url&inline'
 
@@ -30,8 +31,8 @@ export class Habitat {
   private readonly gardens=new Set<number>()
   private readonly grid=new Map<number,Section[]>()
   constructor(readonly id:WildId) {
-    const src=new Sections(id==='bixby'?coast:id==='monument'?desert:pass)
-    const unit=id==='monument'?.2:.1
+    const src=new Sections(id==='bixby'?coast:id==='monument'?desert:id==='furka'?alpine:pass)
+    const unit=id==='monument'||id==='furka'?.2:.1
     for(let k=0;k<this.cells.length;){
       const run=src.read(),size=run>>3
       if(size<=0 || k+size>this.cells.length)throw Error('Invalid land-use class')

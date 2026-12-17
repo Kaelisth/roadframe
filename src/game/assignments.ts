@@ -37,6 +37,7 @@ export const assignments=[
   shot('fuji','Above the lake','Mount Fuji','day','telephoto',1230,2920),
   shot('bixby','The concrete arch','Bixby Creek Bridge','dusk','landscape',238,81,178,157),
   shot('iroha','First descent','Maple bend','day','portrait',74,179,38,-22),
+  shot('furka','The glacier bend','Hôtel Belvédère','day','portrait',126,47,26,39,'belvedere'),
   shot('monument','Moonlit highway','Mesa skyline','night','landscape',2270,408,-8340,6880),
 ] as const
 

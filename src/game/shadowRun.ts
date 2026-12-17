@@ -16,7 +16,7 @@ export interface Rival {
   sample(seconds:number,anchor:Point):ShadowPose|undefined
 }
 export const tapeKey='roadframe.ghosts.v1'
-const rate=12, stride=12, maxTime=240,rallyTime=720
+const rate=12, stride=12, maxTime=240,rallyTime=1200
 const turn=Math.PI*2
 const clip=(x:number)=>Math.min(1,Math.max(0,x))
 const lerp=(a:number,b:number,t:number)=>a+(b-a)*t

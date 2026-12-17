@@ -16,7 +16,7 @@ function memory() {
 
 test('each real place has three stamps and an offline postcard. Custom, mock and world shifts never grant travel',()=>{
   const store=memory(),p=new Passport(store)
-  assert.equal(totalStamps,36)
+  assert.equal(totalStamps,39)
   p.travel('tokyo','live',2000,.1)
   p.travel('tokyo','live',2,40)
   p.travel('tokyo','archive',1,0)

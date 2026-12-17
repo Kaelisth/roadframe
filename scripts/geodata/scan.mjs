@@ -119,3 +119,13 @@ await finish('rock_face_03','granite',768,79)
 await finish('aerial_ground_rock','aggregate',512,77)
 await finish('trident_maple_bark','bark',512,77)
 await finish('asphalt_04','bitumen',768,77)
+
+// Slate courses: retain physical relief at a second, independent resolution.
+// Geometry users can load a 2 KiB height field without decoding any image.
+// Use robust contrast limits and match the OpenGL texture's lower-left origin.
+await finish('castle_wall_slates','courses',1024,86)
+const masonry=await asset(cache,'castle_wall_slates')
+const heights=execFileSync('magick',[await masonry.texture('Displacement'),'-resize','48x48!',
+  '-flip','-contrast-stretch','1%x1%','-depth','8','gray:-'])
+if(heights.length!==48*48)throw Error('Unexpected masonry displacement layout')
+await writeFile(out+'courses.bin',heights)

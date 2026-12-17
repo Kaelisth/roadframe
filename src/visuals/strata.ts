@@ -49,6 +49,10 @@ export const deposits=/*glsl*/`
   varying vec4 vHabitat;
   varying float vGrade;
   varying vec3 vSlope;
+  #ifdef ALPINE
+    uniform sampler2D uMassif;
+    uniform bool uMassifReady;
+  #endif
   uniform sampler2D uStrata,uGrit;
   uniform bool uStrataReady,uGritReady;
   ${detailSample}
@@ -139,6 +143,56 @@ export const earthColor=/*glsl*/`
     steppe*=.76+.34*cluster.b+.304*(talus.g-.5)+.15*brush.g;
     vec3 soil=mix(steppe,stone*mineralLift,max(shelf*.95,sandstone));
     soil=mix(vec3(.388,.196,.113)*(.63+.68*grit),soil,coverage);
+  #elif defined(ALPINE)
+    // Snow survives low on the sheltered northern faces. The aerial
+    // brightness field keeps the measured glacial tongue below the snow
+    // line while grass and pink granite are relit under the same sun.
+    float distanceFromHotel=max(abs(land.x),abs(land.y));
+    float capture=1.-smoothstep(2360.,3060.,distanceFromHotel);
+    // The High field is registered to 2 m Swiss national orthophotos.
+    // RGB axes carry local contrast, green vegetation and OSM ice/water.
+    // Near road pixels are excluded. Relight the resulting materials
+    // with the running atmosphere instead of projecting a daylight photo.
+    float snowpack=0.,fineRock=1.;
+    if(uMassifReady){
+      vec3 aerial=texture2D(uMassif,.5+land*vec2(1.,-1.)/6146.).rgb;
+      float light=dot(aerial.rb,vec2(.5));
+      float signature=aerial.r-aerial.b;
+      float vegetation=clamp((aerial.g-light)*7.,0.,1.);
+      float fade=capture*smoothstep(3.,14.,vHabitat.w);
+      float contrast=smoothstep(.119,.72,light);
+      snowpack=fade*smoothstep(.095,.265,signature+.022*(cluster.r-.5));
+      lake=fade*smoothstep(.099,.257,-signature);
+      greenness=mix(greenness,vegetation,fade*.78);
+      tone=mix(tone,contrast,fade*.68);
+      fineRock=mix(1.,clamp(.23+1.64*contrast,.36,1.72),fade);
+    }
+    vec4 massif=sediment(mat2(.057,-.031,.031,.057)*land+alt*.032);
+    float patchiness=.37*massif.g+.24*cluster.r+.26*brush.g+.13*growth;
+    float height=alt+(patchiness-.51)*274.+124.*vSlope.z;
+    float snow=(1.-smoothstep(.26,.62,tilt+.1*vein))*
+      smoothstep(442.,841.,height);
+    float firn=capture*smoothstep(.665,.875,tone+.079*patchiness)*
+      smoothstep(-48.,351.,alt);
+    snow=max(firn,snow*(1.-.63*capture*(1.-smoothstep(.31,.6,tone))));
+    float moraine=clamp(.31*vein+.39*patchiness+.30*facet.r,0.,1.);
+    vec3 slate=mix(vec3(.042,.043,.045),vec3(.355,.325,.274),moraine);
+    slate=mix(slate,vec3(.385,.376,.329),smoothstep(.65,.803,moraine));
+    slate*=mineralLift*(.522+.313*layerLine)*fineRock;
+    vec3 meadow=mix(vec3(.021,.046,.016),vec3(.163,.227,.039),patchiness*.8+.26*growth);
+    vec3 heather=mix(vec3(.105,.089,.032),vec3(.314,.278,.091),growth);
+    meadow=mix(heather,meadow,smoothstep(.115,.54,greenness));
+    float green=mix(smoothstep(0.,.7,.645-tilt)*(1.-smoothstep(-110.,310.,height)),smoothstep(.014,.284,greenness),capture);
+    green*=1.-smoothstep(.17,.586,tilt+patchiness*.18-.09);
+    meadow*=mix(.77,1.12,min(1.,fineRock*.71));
+    vec3 soil=mix(slate,meadow,green);
+    vec3 ice=mix(vec3(.36,.552,.711),vec3(.894,.925,.978),.32+.67*patchiness);
+    soil=mix(soil,ice,snow);
+    vec3 crevasse=mix(vec3(.136,.317,.437),vec3(.683,.813,.849),clamp(
+      .32*tone+.33*patchiness+.31*fineRock-.093,0.,1.));
+    soil=mix(soil,crevasse,snowpack);
+    surfaceGradient*=1.-.66*max(snow,snowpack);
+    soil=mix(vec3(.192,.17,.151)*(.59+.62*grit),soil,coverage);
   #elif defined(PACIFIC)
     // The same coast has yellow grass, dense chaparral, sheltered
     // dark groves and bare granite/brown sandstone facing the sea.
@@ -185,7 +239,13 @@ export const earthColor=/*glsl*/`
     soil*=.928+.116*rough+.031*small.r;
     reliefBump=nearFacet*(.0021*rough+.013*grit+.028*cliff*mineralLift+.011*brush.g);
   }
-  soil=mix(soil,vec3(.024,.139,.197)*(.9+.24*cluster.g),lake);
+  #ifdef ALPINE
+    soil=mix(soil,vec3(.04,.212,.219)*(.83+.32*cluster.g),lake);
+    reliefBump*=1.-.94*lake;
+    surfaceGradient*=1.-.93*lake;
+  #else
+    soil=mix(soil,vec3(.024,.139,.197)*(.9+.24*cluster.g),lake);
+  #endif
   #ifdef COLORADO
     diffuseColor.rgb*=soil;
   #else

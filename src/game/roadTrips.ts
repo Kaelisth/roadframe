@@ -1,3 +1,4 @@
+import { passRoads } from '../map/swissRoads'
 import highway from '../data/atlas/approach.json'
 import { RoadIndex, type RoadHit } from '../map/roadIndex'
 import { ROAD_TRIPS, EXCURSIONS } from '../core/cities'
@@ -10,16 +11,22 @@ export const bends=curveNames.map(([label,x,z],i)=>({
 }))
 export interface Checkpoint extends Point {label:string}
 export type Rally={
-  name:string; note:string; checks:Checkpoint[]; end:Point; continuation?:'us163'
+  name:string; note:string; checks:Checkpoint[]; end:Point; continuation?:'us163'|'furka'
 }
 
-/** The desert finish is beyond the resident 3×3. Project only the six
- * missing public highway lines into a temporary planning index. No geometry,
+/** Long stages exceed the resident 3×3. Project only the missing
+ * public highway lines into a temporary planning index. No geometry,
  * traffic or off-screen collision tiles are admitted into the renderer. */
 export function extendStage(stage:Rally|undefined,frame:LocalFrame,current:RoadIndex,roads:RoadHit[]){
-  if(stage?.continuation!=='us163')return
+  if(!stage?.continuation)return
   const farther=new RoadIndex({onCenterlines(send){
-    for(const [x,y,direction,width,...points] of highway) {
+    if(stage.continuation==='furka'){
+      // Several bridge ends can share a tile. Emit one load per tile,
+      // preserving the direction, genuine vertices and layer transitions.
+      for(const {tile,lines} of passRoads(frame)) {
+        if(!current.hasTile(tile))send({type:'load',tile,source:'archive',lines})
+      }
+    }else for(const [x,y,direction,width,...points] of highway) {
       const tile={x,y,z:15}
       if(current.hasTile(tile))continue
       send({type:'load',tile,source:'archive',lines:[{
@@ -39,10 +46,32 @@ export function stageAt(frame:LocalFrame,driver:Point) {
   if(!frame?.toLocal)return
   for(const city of [...ROAD_TRIPS,...EXCURSIONS]) {
     const a=frame.toLocal(city.lon,city.lat)
-    if(Math.hypot(a.x-driver.x,a.z-driver.z)>1200)continue
+    if(Math.hypot(a.x-driver.x,a.z-driver.z)>(city.id==='furka'?3150:1200))continue
     const k=frame.tileSize(0)/(WORLD_SIZE*Math.cos(city.lat*Math.PI/180))
     const pt=(x:number,z:number,label='')=>({x:a.x+x*k,z:a.z+z*k,label})
     const near=(p:Point,r:number)=>Math.hypot(p.x-driver.x,p.z-driver.z)<r
+    if(city.id==='furka'){
+      const valley=near(pt(-2063,1567),65)
+      const inn=near(pt(-54,-90),19)
+      if(!valley&&!inn&&!near(a,50))continue
+      const ascent=[
+        pt(-2260,1795,'Gletsch'),pt(-1698,1664,'The switchbacks'),pt(-1100,1402,'Route 19'),
+        pt(-522,1113,'River valley'),pt(40,708,'Moraine'),pt(575,552,'Old stone'),
+        pt(150,400,'The traverse'),pt(469,395,'Upper balcony'),pt(-143,18,'The notch'),
+        pt(127,178,'Glacier view'),pt(-26,-30,'Hôtel Belvédère'),
+      ]
+      const ridge=[
+        pt(149,95,'Gallery'),pt(301,140,'The hairpin'),pt(248,76,'Icefields'),
+        pt(559,110,'Granite ridge'),pt(999,200,'Above the clouds'),
+        pt(1423,390,'Valais'),pt(1887,485,'Furka summit'),
+      ]
+      return {
+        name:valley?'The full ascent':'To the high pass',
+        note:valley?'Climb from Gletsch to the summit past Hôtel Belvédère.':'Follow Route 19 to the crest of the Furka Pass.',
+        continuation:'furka',checks:valley?[...ascent,...ridge]:inn?ridge:[pt(-15,-54,'The glacier bend'),...ridge],
+        end:pt(2089,330),
+      } satisfies Rally
+    }
     if(near(a,52)&&city.heading){
       const onAxis=(d:number,label='')=>pt(d*Math.sin(city.heading!),-d*Math.cos(city.heading!),label)
       // Mid-span starts on the OSM motorways may be miles from a junction.

@@ -17,9 +17,13 @@ export async function notices() {
     'Offline street extracts · © OpenStreetMap contributors · ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +
     'Derived from OpenFreeMap vector tiles by selecting public attributes and geographic subsets, then repacking.\n' +
     'Database files and recipe · https://github.com/Kaelisth/roadframe/tree/main/src/data/atlas',
-    'Highway 1, Route 120 and US 163 · OSM road alignment, relief, land use and curve labels · ODbL 1.0\n' +
+    'Highway 1, Route 120, Route 19 and US 163 · OSM road alignment, relief, land use and curve labels · ODbL 1.0\n' +
     'https://github.com/Kaelisth/roadframe/tree/main/scripts/geodata\n' +
     'https://github.com/Kaelisth/roadframe/tree/main/src/data/relief',
+    'Furka Pass · © swisstopo · Swiss Federal Office of Topography · https://www.swisstopo.admin.ch/\n' +
+    'swissALTI3D, SWISSIMAGE, swissTLM3D and swissBUILDINGS3D 3.0 · https://data.geo.admin.ch/\n' +
+    'Reprojected, clipped and adapted for the road profile, mesh, surface colour, roof and wall geometry.\n' +
+    'The hotel facade, operating appearance and equipment are an artistic reconstruction.',
     'Big Sur · USGS 3DEP 1 m DEM, CA_AZ_FEMA_R9_Lidar_2017_D18, tile 10_x59y403\n' +
     'Monument Valley · USGS 3DEP 1 m DEM, UT_WestEast_B22, UTM zone 12, and 1/3 arc-second DEM\n' +
     'USGS, USDA, The National Map: Orthoimagery. January 09, 2025 · NAIP vegetation indices\n' +
@@ -44,6 +48,7 @@ export async function notices() {
     'sand_rocks_small_01 (Rob Tuytel, Rico Cilliers), simplified for roadside gravel.\n' +
     'wild_rooibos_bush (James Ray Cock, Jenelle van Heerden), woody skeleton adapted with new leaf geometry.\n' +
     'trident_maple_bark (Charlotte Baglioni), asphalt_04 (Jenelle van Heerden, Sergej Majboroda).\n' +
+    'castle_wall_slates (Rob Tuytel) · reduced stone courses for the hotel.\n' +
     'Source asset pages · https://polyhaven.com/a/ followed by the corresponding ID.',
     'Terrain · Mapzen / Tilezen, derived from open Terrarium elevation tiles on AWS.\n' +
     'United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.\n' +
