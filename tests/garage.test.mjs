@@ -44,6 +44,7 @@ test('each car fits the road envelope with independent light groups, finite inde
       const l=new Vector3(),r=new Vector3()
       car.getTailLightSpan(l,r)
       assert.ok(r.x>l.x && l.z>2 && l.z<2.3)
+      if(model==='r4') assert.ok(Math.abs(r.x-l.x-1.248)<1e-6 && Math.abs(l.y-.767)<1e-6)
       if(model==='spyder') assert.ok(Math.abs(r.x-l.x-1.126)<1e-6)
       if(model==='s72') {
         assert.ok(Math.abs(r.x-l.x-1.36)<1e-6 && l.y>.65 && l.y<.66)
@@ -71,7 +72,7 @@ test('garage changes replace only retired meshes and switching traffic side move
   }
   try {
     watch()
-    for (const model of ['spyder','apex','s72','gt','spyder']) {
+    for (const model of ['spyder','apex','s72','r4','gt','spyder']) {
       const old=meshes.map(m=>m.geometry)
       car.configure(model,1)
       watch()

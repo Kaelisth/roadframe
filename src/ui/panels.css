@@ -181,7 +181,7 @@
 }
 
 .rf-models {
-  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:10px
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:10px
 }
 .rf-models button {
   display:grid;place-items:center;gap:3px;
@@ -196,6 +196,6 @@
   .rf-models [aria-pressed=false]:hover {background:#ffffff12;color:#fff}
 }
 @media (max-height:520px) {
-  .rf-models button {grid-template-columns:minmax(0,1fr) auto;padding:5px 2px}
+  .rf-models button {padding:4px 2px;gap:0}
   .rf-models svg {width:95%;max-width:51px}
 }

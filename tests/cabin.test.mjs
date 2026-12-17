@@ -94,7 +94,7 @@ test('the cockpit follows a rebase, turns both wrists, changes sides and release
   const before=[globalThis.window,globalThis.document]
   globalThis.window={innerHeight:720}
   const gradient={addColorStop(){}}
-  const ctx={createLinearGradient(){return gradient},fillRect(){},beginPath(){},arc(){},stroke(){},fillText(){},roundRect(){},fill(){}}
+  const ctx={translate(){},save(){},restore(){},createLinearGradient(){return gradient},fillRect(){},beginPath(){},arc(){},stroke(){},fillText(){},roundRect(){},fill(){}}
   globalThis.document={createElement:()=>({getContext:()=>ctx})}
   t.after(()=>['window','document'].forEach((key,i)=>{
     if(before[i])globalThis[key]=before[i]
@@ -137,6 +137,26 @@ test('the cockpit follows a rebase, turns both wrists, changes sides and release
     assert.equal(resources.size,released.size)
   }
   assert.equal(gl.calls,2)
+  for(const side of [1,-1]){
+    const rally=binnacle(scene,'r4',side)
+    const dash=rally.root.getObjectByName('Driver · instruments')
+    const display=dash.geometry
+    assert.equal(display.attributes.position.count,8)
+    for(let i=0;i<8;i++){
+      const p=display.attributes.position,u=display.attributes.uv
+      if(i<4)assert.ok(u.getY(i)>188/476)
+      else assert.ok(u.getY(i)<188/476 && p.getX(i)*side<-.35)
+    }
+    assert.equal(dash.material.map.image.height,476)
+    const own=[display,dash.material,dash.material.map]
+    let count=0
+    for(const r of own)r.addEventListener('dispose',()=>count++)
+    rally.update(camera,{side,model:'r4',dt:.04,speed:11,steering:-.4,throttle:.73,braking:false,
+      preset:'day',wipe:-1,cruise:false,onboard:{heading:1.06,x:22,z:0}})
+    rally.dispose()
+    assert.equal(count,3)
+    assert.equal(scene.children.length,0)
+  }
   const retro=binnacle(scene,'s72',1)
   const clock={side:1,model:'s72',wipe:-1,dt:.05,speed:0,braking:false,steering:0,throttle:.4,preset:'day',cruise:false}
   retro.update(camera,clock)

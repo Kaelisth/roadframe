@@ -2,6 +2,7 @@ import { BoxGeometry, CylinderGeometry, SphereGeometry } from 'three'
 import { Panels, type Point } from './panels'
 import { interior } from './interior'
 import { aerokit } from './aero'
+import {rally,gravelWheel} from './rally'
 import { spyder } from './spyder'
 import { heritage,periodRim } from './heritage'
 import type { VehicleModel } from './garage'
@@ -316,6 +317,7 @@ export function makeBodywork(model:VehicleModel='gt',side:1|-1=1) {
   const paint = new Panels(), glass = new Panels(), trim = new Panels(), metal = new Panels()
   const head = new Panels(), rear = new Panels()
   if (model==='spyder') spyder(paint,glass,trim,metal,head,rear)
+  else if(model==='r4')rally(paint,glass,trim,metal,head,rear)
   else if(model==='s72') heritage(paint,glass,trim,metal,head,rear)
   else {
     deckPanels(paint,trim)
@@ -345,7 +347,8 @@ export function wheelGeometry(model:VehicleModel='gt') {
       wheel.add(new CylinderGeometry(r,r,.024,24).rotateZ(Math.PI/2).translate(side*x,0,0),tint)
     }
     if(model==='s72')periodRim(wheel,side)
-    const spokes=model==='s72'?0:model==='spyder'?15:model==='apex'?5:6
+    if(model==='r4')gravelWheel(wheel,side)
+    const spokes=model==='s72'||model==='r4'?0:model==='spyder'?15:model==='apex'?5:6
     for (let i=0;i<spokes;i++) {
       const a = i/spokes*TAU
       if (model==='spyder') {
@@ -368,7 +371,7 @@ export function wheelGeometry(model:VehicleModel='gt') {
       const p=point(side*.156,.037,TAU*i/5)
       wheel.add(new CylinderGeometry(.007,.009,.011,6).rotateZ(Math.PI/2).translate(...p),0x191a22)
     }
-    if(model!=='s72')wheel.grid(32,1,(u,v) => point(side*.137,.226+v*.017,TAU*u),0xc5cbd0)
+    if(model!=='s72'&&model!=='r4')wheel.grid(32,1,(u,v) => point(side*.137,.226+v*.017,TAU*u),0xc5cbd0)
   }
   return wheel.finish()
 }

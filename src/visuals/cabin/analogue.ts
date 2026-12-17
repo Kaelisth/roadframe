@@ -84,7 +84,7 @@ export function analogue(){
     needles.instanceMatrix.needsUpdate=true
     const letter=gearText(speed,throttle,note)
     const kmh=String(Math.round(target)).padStart(3,'0')
-    const key=kmh+letter+Number(brake)+Number(cruise)
+    const key=kmh+letter+Number(brake)+Number(cruise)+Number(tach?.light??false)
     if(key===last)return
     last=key
     g.fillStyle='#080705'
@@ -97,7 +97,7 @@ export function analogue(){
     g.fillStyle='#050607'
     for(const x of [192,576])g.fillRect(x-55,280,110,45)
     label(brake?'BRAKE':cruise?'CRUISE':'S72',192,308,21,brake?caution:warm)
-    label(letter,576,310,38,warm)
+    label(letter,576,310,letter.length>1?32:38,tach?.light?caution:warm)
     tex.needsUpdate=true
   }
   return {mesh,update,dispose(){

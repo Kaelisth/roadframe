@@ -463,6 +463,7 @@ function start(boot: Startup) {
     const modeled=!!(view && cabin?.update(view.camera,cameraMode==='cockpit' && !photo && quality==='high'?{
       model,side:city.driveSide,steering:car.steering,speed:car.speed,dt:movingDt,throttle:car.throttle,
       braking:car.braking,cruise:runs.touring,preset,wipe,tach:car.gearbox.reading,
+      onboard:model==='r4'?{guide:runs.guiding,grade:stream.grade,heading:car.heading,x:car.position.x,z:car.position.z}:undefined,
     }:undefined))
     const film=view?.glass(modeled?wipe:-1,city.driveSide,car.speed)
     cockpit?.update(movingDt, car.steering, car.speed, weather === 'rain' && !(film&&modeled), city.driveSide, car.throttle, preset, modeled, wipe,car.gearbox.reading)

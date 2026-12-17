@@ -4,6 +4,7 @@ export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  'Gravel special':'砂石拉力车',
   Transmission:'变速箱',Automatic:'自动挡','Manual · 5 speed':'手动五速','Manual · Q down / E up':'手动五速 · Q 降挡 / E 升挡',
   'Slow down before downshifting':'转速过高，请先减速','Press V for manual transmission':'按 V 切换到手动挡',
   'Auto / manual':'切换自动或手动挡','Shift down / up':'降挡 / 升挡',Downshift:'降挡',Upshift:'升挡',

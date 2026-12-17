@@ -203,8 +203,8 @@ test('US 163 · the road book reaches the same seven controls with only the depa
 })
 
 for(const [code,model,metres,gates] of [
-  ['furka','s72',2919,9],['belvedere','gt',2878,8],['gletsch','apex',10450,19],
-])test(`${code} · follows surveyed grades through a real moving 3×3, bridge ends and the hotel hairpin`,t=>{
+  ['furka','s72',2919,9],['belvedere','r4',2878,8],['belvedere','gt',2878,8],['gletsch','apex',10450,19],
+])test(`${code} · ${model} follows surveyed grades through a real moving 3×3, bridge ends and the hotel hairpin`,t=>{
   const {car,advance,origin,state,runs,trip,route,terrain}=course(code,model,t)
   const relief=surveyRoute(route,terrain)
   const start=roadReading(relief,0),end=roadReading(relief,route.length)
@@ -248,4 +248,20 @@ for(const [code,model,metres,gates] of [
   const replay=shelf.rival(code,run.elapsed)
   const last=replay.sample(run.elapsed,ref)
   assert.ok(Math.hypot(last.x-car.position.x,last.z-car.position.z)<.03)
+})
+
+test('R4 tripmaster shares road-book chainage, reads the hill and never mistakes off-course guidance for a pace note',async t=>{
+  const {tripReading}=await load('visuals/cabin/tripmaster')
+  const {routeBook}=await load('game/roadbook')
+  const {route,terrain,origin,runs,trip}=course('furka','r4',t)
+  assert.ok(runs.start(trip,true))
+  const chart=routeBook(route,terrain)
+  assert.equal(routeBook(route,terrain),chart)
+  const hairpin=chart.notes.find(n=>!n.rating), cursor=hairpin.entry-1
+  const guide={...runs.guiding,route,cursor,direction:'straight',distance:682}
+  const display=tripReading({...origin,grade:terrain,guide})
+  assert.deepEqual(display.slice(0,3),[hairpin.side==='left'?'LHP':'RHP','1 m','ALT'])
+  assert.ok(Math.abs(parseFloat(display[3])-chart.levels[0])<3)
+  assert.deepEqual(tripReading({...origin,guide:{...guide,lost:true}}).slice(0,2),['OFF','682 m'])
+  assert.deepEqual(tripReading({heading:-Math.PI/2,x:0,z:0}),['W','270°','UNIT','R4.19'])
 })

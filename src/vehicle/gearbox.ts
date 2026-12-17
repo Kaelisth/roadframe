@@ -17,6 +17,7 @@ export function engineNote(speed: number, throttle: number, previousGear: number
 /** Rolling speed in km/h at the tachometer's red line. Every ratio is
  * referenced to the same collision and rolling radius as the exterior. */
 const transmissions={
+  r4:     {line:6550,cut:.117,ratios:[31,51,74,98,122]},
   gt:     {line:6500,cut:.143,ratios:[37,59,82,105,127]},
   apex:   {line:6900,cut:.096,ratios:[42,62,81,102,124]},
   spyder: {line:6600,cut:.161,ratios:[34,56,80,104,132]},

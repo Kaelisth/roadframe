@@ -66,7 +66,29 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
           float hue=.84*(1.-smoothstep(.05,.90,angle));
           diffuseColor.rgb=mix(diffuseColor.rgb,uPearl,hue);
         }
-        if(uCarStyle>2.5 && vGlass<.5){
+        if(uCarStyle>3.5 && vGlass<.5){
+          // The two diagonals run over the actual wing boxes. Use
+          // derivative-aware edges at both chase and diorama distances.
+          vec3 marine=vec3(.009,.040,.117),blaze=vec3(.910,.063,.019);
+          vec3 snow=vec3(.866,.914,.9),mint=vec3(.046,.667,.638);
+          float top=1.-smoothstep(.69,.89,abs(vPanel.x));
+          float strake=vPanel.z-.97*vPanel.y+.094*vPanel.x+.056;
+          float track=abs(vPanel.x+.07*vPanel.z)-.092;
+          bool bonnet=vPanel.z< -1.03 && vPanel.y>.724 && top>.76;
+          float d=vPanel.y>1.31&&top>.7?track:bonnet?abs(vPanel.x)-.08:strake;
+          float aa=max(.003,min(.044,fwidth(d)*.63));
+          float band=1.-smoothstep(.110-aa,.110+aa,abs(d));
+          float red=1.-smoothstep(.036-aa,.036+aa,abs(d-.158));
+          float teal=1.-smoothstep(.043-aa,.043+aa,abs(d+.162));
+          float back=1.-smoothstep(.227-aa,.227+aa,abs(d));
+          if(vPanel.z < -1.75 && vPanel.y<.42 || vPanel.y<.245)
+            diffuseColor.rgb=mix(diffuseColor.rgb,marine,.75);
+          diffuseColor.rgb=mix(diffuseColor.rgb,snow,back);
+          diffuseColor.rgb=mix(diffuseColor.rgb,marine,band);
+          diffuseColor.rgb=mix(diffuseColor.rgb,blaze,red);
+          diffuseColor.rgb=mix(diffuseColor.rgb,mint,teal);
+        }
+        if(uCarStyle>2.5 && uCarStyle<3.5 && vGlass<.5){
           float w=max(.002,fwidth(vPanel.x));
           vec3 black=vec3(.009,.013,.018);
           vec3 cream=vec3(.79,.69,.49);
@@ -135,7 +157,7 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
         outgoingLight *= mix(.56,1.,smoothstep(.16,.63,vPanel.y));
         // Rear demister in glass space. Analytic coverage survives pixel-size
         // changes at grazing angles without subpixel geometry crossing the pane.
-        if (vGlass > .5 && vPanel.z > .66 && vPanel.z < 1.64 && abs(vPanel.x) < .59) {
+        if (vGlass > .5 && vPanel.z > (uCarStyle>3.5?1.33:.66) && vPanel.z < (uCarStyle>3.5?1.94:1.64) && abs(vPanel.x) < (uCarStyle>3.5?.72:.59)) {
           float wire = (vPanel.z-.69)/.102;
           float d = abs(fract(wire+.5)-.5);
           float w = max(.006,fwidth(wire)*.5);
@@ -176,7 +198,21 @@ function details(head: Color, tail: Color, style:{value:number}) {
         float trimPeak=max3(outgoingLight);
         if(trimPeak>2.)outgoingLight*=(2.+2.8*(1.-exp(-(trimPeak-2.)/2.8)))/trimPeak;
         if (vPart > 1.5) outgoingLight = diffuseColor.rgb * (vPart < 2.5 ? uHead : uTail);
-        if(uSeries>2.5 && vPart>1.5){
+        if(uSeries>3.5 && vPart>1.5) {
+          if(vPart<2.5 && vFit.z< -2.181) {
+            float outboard=step(.251,abs(vFit.x));
+            vec2 xy=vec2(abs(vFit.x),vFit.y)-mix(vec2(.126,.753),vec2(.377,.714),outboard);
+            float d=length(xy)*mix(8.59,9.88,outboard);
+            float rib=cos(722.*xy.x)*(1.-smoothstep(.001,.008,fwidth(xy.x)));
+            outgoingLight*=.47+.96*exp2(-d*d*5.)+.21*rib+.38*smoothstep(.7,1.,d);
+          }
+          if(vPart>2.5&&vFit.y<.91){
+            vec2 q=vFit.xy*vec2(61.,51.);
+            float grid=cos(q.x*6.283)*cos(q.y*6.283);
+            outgoingLight*=.55+.19*grid*(1.-smoothstep(.31,.96,fwidth(q.x)));
+          }
+        }
+        if(uSeries>2.5 && uSeries<3.5 && vPart>1.5){
           vec2 lightPos=vec2(abs(vFit.x),vFit.y);
           if(vPart<2.5 && vFit.y>.466 && vFit.z<-2.19){
             float lamp=step(.595,lightPos.x);
@@ -333,7 +369,7 @@ export class Coupe {
 
   getTailLightSpan(left: Vector3, right: Vector3) {
     this.body.updateWorldMatrix(true, false)
-    const span=this.model==='spyder'?{width:1.126,y:.565,z:2.18}:this.model==='s72'?{width:1.36,y:.652,z:2.236}:tailStrip
+    const span=this.model==='r4'?{width:1.248,y:.767,z:2.105}:this.model==='spyder'?{width:1.126,y:.565,z:2.18}:this.model==='s72'?{width:1.36,y:.652,z:2.236}:tailStrip
     left.set(-span.width / 2, span.y, span.z).applyMatrix4(this.body.matrixWorld)
     right.set(span.width / 2, span.y, span.z).applyMatrix4(this.body.matrixWorld)
   }

@@ -106,3 +106,17 @@ export function roadReading(profile:Roadbook,s:number) {
   const next=profile.notes.find(n=>n.apex+2>at)
   return {height,slope,next}
 }
+
+/** The HUD and the onboard trip computer must read the same notes. A
+ * route keeps its chainage across rebases. A discarded route owns no
+ * permanent elevation data, including after source changes. */
+const books=new WeakMap<Route,{id:WildId;profile?:Roadbook}>()
+export function routeBook(route:Route,grade?:Grade) {
+  if(!grade?.relief)return
+  const id=grade.relief.id
+  const old=books.get(route)
+  if(old?.id===id)return old.profile
+  const profile=surveyRoute(route,grade)
+  books.set(route,{id,profile})
+  return profile
+}

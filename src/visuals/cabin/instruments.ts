@@ -1,15 +1,16 @@
 import { CanvasTexture, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
+import {displayPlanes,showTrip,tripReading,type Onboard} from './tripmaster'
 import { analogue } from './analogue'
 import { garage,type VehicleModel } from '../../vehicle/garage'
 import {engineNote,gearText,type TachReading} from '../../vehicle/gearbox'
 
 /** Just the luminous LCD is a canvas. The sunshade, surround, aluminium
  * insert, paddles, wheel and gloves are physical moving parts. */
-export function instruments(model:VehicleModel){
+export function instruments(model:VehicleModel,side:1|-1=1){
   if(model==='s72')return analogue()
   const screen=document.createElement('canvas')
   screen.width=576
-  screen.height=288
+  screen.height=model==='r4'?476:288
   const g=screen.getContext('2d',{alpha:false})!
   const map=new CanvasTexture(screen)
   map.name='Digital tachometer'
@@ -18,11 +19,12 @@ export function instruments(model:VehicleModel){
   map.minFilter=LinearFilter
   const material=new MeshBasicMaterial({map,fog:false})
   material.color.setScalar(1.56)
-  const mesh=new Mesh(new PlaneGeometry(.369,.1845),material)
+  const panel=new PlaneGeometry(.369,.1845)
+  const mesh=new Mesh(model==='r4'?displayPlanes(panel,side):panel,material)
   mesh.name='Driver · instruments'
   mesh.position.set(0,-.384,-.800)
-  const race=model==='apex',classic=model==='spyder'
-  const accent=race?'#d5ff3a':classic?'#ffca8a':'#ff8935'
+  const race=model==='apex'||model==='r4',classic=model==='spyder'
+  const accent=model==='r4'?'#71fae5':race?'#d5ff3a':classic?'#ffca8a':'#ff8935'
   const bg=g.createLinearGradient(0,0,0,288)
   bg.addColorStop(0,classic?'#22201c':'#16202d')
   bg.addColorStop(1,'#020406')
@@ -40,14 +42,16 @@ export function instruments(model:VehicleModel){
     g.fillText(txt,x,y)
   }
   let last='',gear=0,hold=.06
-  function update(dt:number,speed:number,throttle:number,brake:boolean,cruise:boolean,tach?:TachReading) {
+  function update(dt:number,speed:number,throttle:number,brake:boolean,cruise:boolean,tach?:TachReading,onboard?:Onboard,compact=false) {
     const note=tach??engineNote(speed,throttle,gear)
     gear=note.gear
     const speedLabel=String(Math.round(Math.abs(speed)*3.6))
     const letter=gearText(speed,throttle,note)
     hold+=dt
-    const key=[speedLabel,Math.floor(note.rpm/32),letter,+brake,+cruise].join('/')
-    if(last===key || (hold<1/30 && dt>0))return
+    if(hold<1/30 && dt>0)return
+    const nav=model==='r4'&&onboard?tripReading(onboard):undefined
+    const key=[speedLabel,Math.floor(note.rpm/32),letter,+brake,+cruise,+!!tach?.light,nav,+compact].join('/')
+    if(last===key)return
     last=key;hold=0
     g.fillStyle=bg;g.fillRect(0,0,576,288)
     if(race){
@@ -73,10 +77,14 @@ export function instruments(model:VehicleModel){
     label('KM/H',288,188,20,muted)
     g.beginPath()
     g.roundRect(389,122,56,59,10)
-    g.fillStyle=accent;g.fill()
-    label(letter,417,168,47,'#151515',true)
-    label(brake?'BRAKE':cruise?'CRUISE':'AUTO',161,157,19,brake?'#ff4525':'#89f1d0')
+    g.fillStyle=tach?.light?'#ff793d':accent;g.fill()
+    label(letter,417,letter.length>1?164:168,letter.length>1?31:47,'#151515',true)
+    if(nav && compact && !tach?.light){
+      label(nav[0],152,144,38,brake?'#ff722d':accent,true)
+      label(nav[1],152,181,22,ivory)
+    }else label(brake?'BRAKE':cruise?'CRUISE':tach?.manual?(tach.light?'SHIFT':'MAN'):'AUTO',161,157,19,brake?'#ff4525':'#89f1d0')
     label(garage[model].name.toUpperCase(),288,236,22,accent,true)
+    if(nav)showTrip(g,nav)
     map.needsUpdate=true
   }
   return {mesh,update,dispose(){

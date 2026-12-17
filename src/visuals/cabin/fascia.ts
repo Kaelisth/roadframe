@@ -1,6 +1,7 @@
 import { CylinderGeometry } from 'three'
 import type { VehicleModel } from '../../vehicle/garage'
 import type { Point } from '../../vehicle/panels'
+import {rallyConsole} from './tripmaster'
 import { chromeRings } from './analogue'
 import { Trim,tau,ring,black,shadow,coal,slate,steel } from './trim'
 
@@ -111,9 +112,10 @@ export function fascia(model:VehicleModel,side:1|-1,thread:number) {
     for(let j=0;j<6;j++)m.box(x,-.499+j*.011,-.659,.542,.004,.023,0x454c54)
     for(const i of [-1,1])m.box(x+i*.131,-.47,-.643,.058,.021,.011,steel,.005)
   }
-  for(let i=0;i<3;i++) m.bar([-side*(.501+i*.032),-.37,-.674],
+  if(model!=='r4')for(let i=0;i<3;i++) m.bar([-side*(.501+i*.032),-.37,-.674],
     [-side*(.474+i*.032),-.333,-.682],.014,.006,thread)
   cowl(t,thread)
   if(model==='s72')chromeRings(t)
+  if(model==='r4')rallyConsole(t,side)
   return t.join()
 }

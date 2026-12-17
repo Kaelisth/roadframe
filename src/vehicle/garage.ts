@@ -5,6 +5,7 @@ export const garage={
   apex: { name:'Apex R', title:'Track special', acceleration:11.2,brakes:18.2,yaw:2.15,grip:16.8,drift:1.6,roll:.72,voice:1.17 },
   spyder: { name:'Spyder', title:'Open roadster', acceleration:8.4,brakes:14.6,yaw:2.29,grip:11.4,drift:.97,roll:1.24,voice:.83 },
   s72: {name:'S72',title:'Vintage fastback',acceleration:7.7,brakes:13.7,yaw:2.12,grip:9.78,drift:.88,roll:1.38,voice:.714},
+  r4: {name:'R4',title:'Gravel special',acceleration:10.5,brakes:16.9,yaw:2.25,grip:15,drift:1.32,roll:1.06,voice:.932},
 } as const
 export type VehicleModel=keyof typeof garage
 export const models=Object.keys(garage) as VehicleModel[]

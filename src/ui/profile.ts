@@ -1,4 +1,4 @@
-import { altitude,roadReading,surveyRoute,type Roadbook } from '../game/roadbook'
+import { altitude,roadReading,routeBook,type Roadbook } from '../game/roadbook'
 import { pointAt,type Trip } from '../game/itinerary'
 import type { Route } from '../game/roadGraph'
 import type { Grade } from '../map/grade'
@@ -28,18 +28,11 @@ export function bindProfile(root:HTMLElement,signal:AbortSignal,redraw:()=>void,
   const caption=node.querySelector('strong')!,meter=node.querySelector('span')!,input=node.querySelector('input')!
   const cursor=node.querySelector('i')!
   const line=node.querySelector<SVGPathElement>('.rf-gradient')!,area=node.querySelector<SVGPathElement>('.rf-skyline')!
-  const cache=new WeakMap<Route,Roadbook>()
   let current:Route|undefined,profile:Roadbook|undefined
   input.setAttribute('aria-label',t('Elevation profile'))
   input.title=t('Drag to inspect the route')
   function get(route:Route,grade?:Grade) {
-    if(!grade?.relief)return
-    let p=cache.get(route)
-    if(!p){
-      p=surveyRoute(route,grade)
-      if(p)cache.set(route,p)
-    }
-    return p
+    return routeBook(route,grade)
   }
   const distance=()=>Number(input.value)*.001*(profile?.length??0)
   function read(){
