@@ -375,3 +375,51 @@ test('the curated Shibuya start stays between the diagonal and western zebra, on
   assert.ok(Math.sin(start.heading)<-.96)
   roads.dispose()
 })
+
+test('the network timer stops before inflating a survey, retries only a stalled transfer and respects a cancelled journey',async t=>{
+  const {readPacked}=await load('map/archive')
+  const save={fetch,setTimeout,clearTimeout,DecompressionStream}
+  t.after(()=>Object.assign(globalThis,save))
+  const timers=new Set()
+  globalThis.setTimeout=(cb,ms,...args)=>{
+    if(ms!==6700&&ms!==11500)return save.setTimeout(cb,ms,...args)
+    timers.add(cb)
+    return cb
+  }
+  globalThis.clearTimeout=id=>{if(!timers.delete(id))save.clearTimeout(id)}
+  const expected=atlas('gate')
+  let decodes=0
+  globalThis.DecompressionStream=class extends save.DecompressionStream{
+    constructor(format) {
+      super(format)
+      assert.equal(timers.size,0)
+      decodes++
+    }
+  }
+  const ctrl=new AbortController()
+  let calls=0
+  globalThis.fetch=async(url,options)=>{
+    calls++
+    if(calls===1){
+      assert.equal(timers.size,1)
+      for(const trip of timers)trip()
+      assert.equal(options.signal.aborted,true)
+      throw options.signal.reason
+    }
+    return new Response(expected)
+  }
+  const raw=await readPacked('district.bin',ctrl.signal)
+  assert.equal(unpackDistrict(raw).size,6)
+  assert.equal(calls,2)
+  assert.equal(decodes,1)
+  assert.equal(timers.size,0)
+  globalThis.fetch=async(url,{signal})=>{
+    calls++
+    ctrl.abort()
+    assert.ok(signal.aborted)
+    throw signal.reason
+  }
+  await assert.rejects(()=>readPacked('city.bin',ctrl.signal))
+  assert.equal(calls,3)
+  assert.equal(timers.size,0)
+})

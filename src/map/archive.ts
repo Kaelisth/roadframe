@@ -37,6 +37,47 @@ export function unpackDistrict(buffer:ArrayBuffer) {
   return parents
 }
 
+/** Network inactivity is different from time spent compiling shaders,
+ * decoding a local survey or resuming a background tab. Finish reading
+ * the bounded, compressed body before starting the untimed CPU work.
+ * A single interrupted transfer may be recovered from HTTP / PWA cache. */
+async function download(url:string,signal:AbortSignal,limit:number){
+  await Promise.resolve()
+  for(let attempt=0; ;attempt++){
+    if(signal.aborted)throw signal.reason
+    const request=new AbortController()
+    const cancel=()=>request.abort()
+    signal.addEventListener('abort',cancel,{once:true})
+    const arm=()=>setTimeout(cancel,attempt?11500:6700)
+    let timer=arm()
+    try{
+      const response=await fetch(url,{signal:request.signal})
+      if(!response.ok||!response.body)throw Error('Missing street data')
+      const reader=response.body.getReader(),chunks:Uint8Array<ArrayBuffer>[]=[]
+      let size=0
+      for(;;){
+        const {value,done}=await reader.read()
+        if(signal.aborted)throw signal.reason
+        if(done)break
+        size+=value.byteLength
+        if(size>limit+65536){
+          await reader.cancel()
+          throw Error('Invalid compressed district size')
+        }
+        chunks.push(value)
+        clearTimeout(timer)
+        timer=arm()
+      }
+      return new Blob(chunks).stream()
+    }catch(e){
+      if(signal.aborted||!request.signal.aborted||attempt)throw e
+    }finally{
+      clearTimeout(timer)
+      signal.removeEventListener('abort',cancel)
+    }
+  }
+}
+
 export async function readPacked(url:string,signal:AbortSignal,limit=12_000_000) {
   if (signal.aborted) throw signal.reason
   let stream:ReadableStream<Uint8Array<ArrayBuffer>>
@@ -48,9 +89,7 @@ export async function readPacked(url:string,signal:AbortSignal,limit=12_000_000)
     for (let i=0;i<bytes.length;i++) raw[i]=bytes.charCodeAt(i)
     stream=new Blob([raw]).stream()
   } else {
-    const response=await fetch(url,{signal})
-    if (!response.ok || !response.body) throw Error('Missing street data')
-    stream=response.body
+    stream=await download(url,signal,limit)
   }
   const reader=stream.pipeThrough(new DecompressionStream('gzip')).getReader()
   const chunks:Uint8Array[]=[]
@@ -85,9 +124,8 @@ export class DistrictArchive {
       this.clear()
       const ctrl=new AbortController()
       const url=files['../data/atlas/'+city+'.bin']
-      const timer=url.startsWith('data:')?undefined:setTimeout(()=>ctrl.abort(),6500)
       this.file={id:city,ctrl,promise:readAtlas(url,ctrl.signal)
-        .catch(()=>undefined).finally(()=>clearTimeout(timer))}
+        .catch(()=>undefined)}
     }
     const sourceId={z:14,x:id.x>>1,y:id.y>>1}
     const bytes=(await this.file.promise)?.get(key(sourceId.x,sourceId.y))

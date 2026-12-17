@@ -238,7 +238,6 @@ export class TileStream {
     if(!active)return
     if(active.loaded) {this.pool.terrain(active.loaded);return}
     const ctrl=this.survey=new AbortController()
-    const timer=setTimeout(()=>ctrl.abort(),5600)
     void readPacked(surveys['../data/relief/'+active.id+'.bin'],ctrl.signal,3_000_000).then(buffer=>{
       if(ctrl.signal.aborted || this.disposed || this.survey!==ctrl)return
       const data=decodeRelief(active.id,buffer)
@@ -248,7 +247,6 @@ export class TileStream {
       if(this.materials)this.materials.rural.value=true
     }).catch(()=>{/* Keep drivable flat roads if a terrain file is unavailable. */})
       .finally(()=>{
-        clearTimeout(timer)
         if(this.survey===ctrl)this.survey=undefined
       })
   }
