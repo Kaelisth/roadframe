@@ -130,7 +130,7 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
         vec3 streak = vec3(.48,.76,1.0)*(1.7*canopy + .83*overhead)
                     + vec3(1.,.64,.32)*rim*2.8;
         streak += lit*mix(vec3(1.,.45,.17),vec3(.41,.83,1.),step(.75,hash))*2.75;
-        outgoingLight += streak*fresnel*(.5+.65*uCarNight);
+        outgoingLight += streak*fresnel*(.5+.65*uCarNight)*(1.-.95*uCoatMix);
         outgoingLight += diffuseColor.rgb*(1.-vGlass)*(.19+.23*max(0.,-world.y))*uCarNight;
         outgoingLight *= mix(.56,1.,smoothstep(.16,.63,vPanel.y));
         // Rear demister in glass space. Analytic coverage survives pixel-size

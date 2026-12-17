@@ -2,6 +2,7 @@ import {
   DataTexture, FloatType, RepeatWrapping, RGBAFormat, Vector2,
   type Group, type Vector3, type WebGLProgramParametersWithUniforms,
 } from 'three'
+import { CoachMirror } from './coachMirror'
 import type { TileData } from '../map/types'
 
 const STEPS = 512
@@ -13,8 +14,10 @@ type Cell = { root?: Group; data?: TileData }
 /** A one-row polar depth panorama of the street at the player's position.
  * Each angular sample stores range, roof height, distance along the real
  * facade and an appearance seed. Static blocks only refresh after moving
- * 1.5 m. No cube-camera passes or readback from the drawing buffer. */
+ * 1.5 m. This map stays available during high-speed travel and while
+ * the slow colour probe is between complete exposures. */
 export class CityStrip {
+  readonly mirror=new CoachMirror()
   private readonly data = new Float32Array(STEPS*4)
   readonly texture = new DataTexture(this.data,STEPS,1,RGBAFormat,FloatType)
   private readonly origin = new Vector2()
@@ -82,6 +85,9 @@ export class CityStrip {
   }
 
   apply(shader: WebGLProgramParametersWithUniforms) {
+    shader.uniforms.uCoatLocal=this.mirror.texture
+    shader.uniforms.uCoatOrigin={value:this.mirror.eye}
+    shader.uniforms.uCoatMix=this.mirror.mix
     shader.uniforms.uCityDepth = {value:this.texture}
     shader.uniforms.uSurveyPosition = {value:this.origin}
     shader.uniforms.uReflectCity = this.enabled
@@ -92,12 +98,17 @@ export class CityStrip {
       .replace('#include <common>', `#include <common>
         varying vec3 vPaintWorld;
         uniform bool uReflectCity;
+        uniform samplerCube uCoatLocal;
+        uniform float uCoatMix;
+        uniform vec3 uCoatOrigin;
         uniform sampler2D uCityDepth;
         uniform vec2 uSurveyPosition;
         vec4 wallAt(vec2 v) {
           return texture2D(uCityDepth,vec2(atan(v.y,v.x)*.159154943+.5/${STEPS}.0,.5));
         }`)
       .replace('#include <opaque_fragment>', `
+        vec3 relative=vPaintWorld-uCoatOrigin;
+        vec3 surfaceRay=world;
         if (uReflectCity && world.y > .015) {
           vec2 dir = world.xz/max(.001,length(world.xz));
           vec2 rel = vPaintWorld.xz-uSurveyPosition;
@@ -123,11 +134,34 @@ export class CityStrip {
           wall += room*stripLight(y,3.2,.52)*(.32+.65*uCarNight);
           float resolve = 1.-smoothstep(.56,2.,max(fwidth(grid.x),fwidth(grid.y)));
           float cover = mask*(.35+.65*resolve);
+          if (uCoatMix>.0) {
+            vec4 f=wallAt(dir);
+            float path=max(1.5,(f.x-dot(relative.xz,dir))/max(.001,length(world.xz)));
+            float planeY=vPaintWorld.y+path*world.y;
+            float hitWall=step(1.,f.x)*(1.-smoothstep(f.y-.3,f.y+.5,planeY));
+            surfaceRay=world+relative*(hitWall/path);
+            cover*=1.-uCoatMix;
+          }
           outgoingLight *= 1.-(.15+.33*vGlass)*cover;
           outgoingLight += wall*(fresnel+.067*vGlass)*cover;
+        }
+        if(uCoatMix>.0) {
+          // Match the lower hemisphere to the road plane. Integrate the
+          // reflected city with a wider lobe on paint than polished glass.
+          if(world.y<-.08) {
+            float path=max(.65,(vPaintWorld.y-uCoatOrigin.y+.982)/(-world.y));
+            surfaceRay=world+relative*(smoothstep(.08,.33,-world.y)/path);
+          }
+          vec3 coatRadiance=textureCube(uCoatLocal,surfaceRay,mix(.62,-.29,vGlass)).rgb;
+          float peak=max3(coatRadiance);
+          if(peak>3.)coatRadiance*=(3.+2.*(1.-exp(-.5*(peak-3.))))/peak;
+          float coverage=smoothstep(.178,.51,vPanel.y)*uCoatMix;
+          float glint=clamp((.049+fresnel*1.14+vGlass*.203)*(.91+.63*uCarNight),.06,.89);
+          outgoingLight*=1.-coverage*mix(.157,.559,vGlass);
+          outgoingLight+=coverage*glint*coatRadiance;
         }
         #include <opaque_fragment>`)
   }
 
-  dispose() { this.texture.dispose() }
+  dispose() { this.mirror.dispose();this.texture.dispose() }
 }

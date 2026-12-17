@@ -653,3 +653,82 @@ test('whole-metre storefronts keep one artwork ID across clipped triangles and o
   }
   assert.deepEqual(edge,[[0,7],[7,14]])
 })
+
+test('local paint probe publishes only complete panoramas, keeps scale and restores renderer state on failure',async()=>{
+  const { CoachMirror }=await load('visuals/coachMirror')
+  const probe=new CoachMirror(),body=new Group(),scene=new Scene(),position=new Vector3(4,.35,-7)
+  const original={},faces=[],owned=new Set(),retired=new Set()
+  let current=original,side=3,mip=2,fail=false
+  const renderer={
+    autoClear:false,shadowMap:{needsUpdate:true},
+    getRenderTarget:()=>current,getActiveCubeFace:()=>side,getActiveMipmapLevel:()=>mip,
+    setRenderTarget(t,f=0,level=0){current=t;side=f;mip=level},
+    render(s,cam){
+      assert.equal(s,scene)
+      assert.equal(body.visible,false)
+      assert.equal(cam.layers.mask,6)
+      assert.equal(this.autoClear,true)
+      assert.equal(this.shadowMap.needsUpdate,false)
+      assert.equal(current.isWebGLCubeRenderTarget,true)
+      assert.equal(current.width,128)
+      assert.equal(current.texture.generateMipmaps,side===5)
+      assert.notEqual(current.texture,probe.texture.value)
+      if(!owned.has(current)){
+        const rt=current
+        owned.add(rt)
+        rt.addEventListener('dispose',()=>{assert.ok(!retired.has(rt));retired.add(rt)})
+      }
+      if(fail)throw Error('lost graphics')
+      const v=cam.getWorldDirection(new Vector3()).toArray()
+      const target=[0,0,0]
+      target[side>>1]=side%2?-1:1
+      assert.ok(v.every((f,i)=>Math.abs(f-target[i])<1e-6))
+      assert.ok(cam.up.equals(new Vector3(...[[0,-1,0],[0,-1,0],[0,0,1],[0,0,-1],[0,-1,0],[0,-1,0]][side])))
+      faces.push(side)
+    },
+  }
+  const draw=(photo=false,print=false,speed=0)=>probe.update(renderer,scene,body,position,4,true,.016,speed,photo,print,1)
+  function state(){
+    assert.equal(current,original)
+    assert.equal(side,3)
+    assert.equal(mip,2)
+    assert.equal(renderer.autoClear,false)
+    assert.equal(renderer.shadowMap.needsUpdate,true)
+    assert.equal(body.visible,true)
+  }
+  for(let i=0;i<10;i++){
+    draw()
+    state()
+    assert.equal(probe.texture.value,null)
+  }
+  draw()
+  assert.deepEqual(faces,[0,1,2,3,4,5])
+  const originalMap=probe.texture.value
+  assert.ok(originalMap && probe.allocated)
+  for(let i=0;i<120;i++)draw()
+  assert.equal(faces.length,6)
+  position.x+=6
+  for(let i=0;i<7;i++)draw(false,false,7)
+  assert.equal(probe.texture.value,originalMap)
+  draw(true,true)
+  assert.equal(faces.length,12)
+  assert.notEqual(probe.texture.value,originalMap)
+  assert.equal(probe.eye.x,10)
+  draw(false,false,31)
+  assert.equal(probe.mix.value,0)
+  assert.equal(faces.length,12)
+  position.x-=2060
+  probe.invalidate()
+  fail=true
+  assert.throws(()=>draw(true),/lost graphics/)
+  state()
+  fail=false
+  draw(true,true)
+  assert.equal(probe.eye.x,-2050)
+  assert.equal(owned.size,2)
+  probe.dispose()
+  probe.dispose()
+  assert.deepEqual(retired,owned)
+  assert.equal(probe.allocated,false)
+  assert.equal(probe.texture.value,null)
+})

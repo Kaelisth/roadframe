@@ -29,6 +29,10 @@ export type { CameraMode } from './cameraRig'
 export class DrivingScene {
   auxiliary?:import('../visuals/secondary').AuxRender
   lookingGlass?:import('../visuals/secondary').AuxRender
+  coach?:{ body:import('three').Object3D; probe:import('../visuals/coachMirror').CoachMirror }
+  private driveSpeed=0
+  private driveDt=0
+  private cameraMode:CameraMode='chase'
   readonly scene = new Scene()
   readonly renderer: WebGLRenderer
   readonly camera = new PerspectiveCamera(56,1,.35,2600)
@@ -193,6 +197,7 @@ export class DrivingScene {
       }
     }
     if(!desert||this.preset!=='dusk')this.scene.environmentRotation.y=0
+    this.coach?.probe.invalidate()
     this.dome.set(this.preset, this.weather, this.background, this.lightDirection)
     this.shadowRevision = -1
     this.mirror.invalidate()
@@ -219,6 +224,7 @@ export class DrivingScene {
     this.renderer.shadowMap.enabled = this.sun.castShadow
     this.shadowRevision = -1
     if (!this.sun.castShadow) {
+      this.coach?.probe.dispose()
       this.groundLight.moving.dispose()
       this.sun.shadow.map?.dispose()
       this.sun.shadow.map = null
@@ -284,7 +290,7 @@ export class DrivingScene {
       this.camera.updateProjectionMatrix()
       this.focus(car)
       this.refreshScenery()
-      this.render(stream,wet,revision,true)
+      this.render(stream,wet,revision,true,true)
       print.width=this.canvas.width
       print.height=this.canvas.height
       const ctx=print.getContext('2d',{alpha:false})
@@ -347,10 +353,13 @@ export class DrivingScene {
   }
 
   get keyLight(){return this.lightDirection}
-  setCameraMode(mode: CameraMode) { this.rig.setMode(mode) }
+  setCameraMode(mode: CameraMode) { this.cameraMode=mode;this.rig.setMode(mode) }
 
   follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8) {
+    this.driveSpeed=speed
+    this.driveDt=dt
     if (snap) {
+      this.coach?.probe.invalidate()
       this.clearSpray()
       this.plaza.offset.set(0,0)
       this.orbit.release()
@@ -377,6 +386,7 @@ export class DrivingScene {
   }
 
   shift(dx: number, dz: number) {
+    this.coach?.probe.invalidate()
     this.rig.shift(dx, dz)
     this.rain.shift(dx, dz)
     this.spray?.shift(dx, dz)
@@ -391,6 +401,7 @@ export class DrivingScene {
   /** CPU meshes and image textures survive context loss. Rendered PMREMs,
    * depth maps and the planar reflection contain no pixels after restoration. */
   restore() {
+    this.coach?.probe.dispose()
     this.scene.environment = null
     for (const map of this.reflections.values()) map.dispose()
     this.reflections.clear()
@@ -411,7 +422,7 @@ export class DrivingScene {
     this.shadowRevision = -1
   }
 
-  render(stream: TileStream, wet: boolean, revision: number, paused = false) {
+  render(stream: TileStream, wet: boolean, revision: number, paused = false, print=false) {
     this.renderer.info.reset()
     this.groundLight.moving.render(this.renderer)
     this.dome.pixelScale(this.canvas.height)
@@ -431,6 +442,13 @@ export class DrivingScene {
       this.renderer.shadowMap.needsUpdate = this.sun.castShadow
     }
     this.camera.updateMatrixWorld()
+    const coat=this.coach
+    if(coat && this.quality==='high' && (this.lens?this.lens.showCar:this.cameraMode==='chase')) {
+      stream.setStreetReflection(null)
+      stream.setWaterReflection(null)
+      coat.probe.update(this.renderer,this.scene,coat.body,p,revision,this.hdr,paused?0:this.driveDt,
+        this.driveSpeed,!!this.lens,print,this.budget.scale)
+    } else if(coat?.probe.allocated)coat.probe.dispose()
     if(this.auxiliary||this.lookingGlass) {
       stream.setStreetReflection(null)
       stream.setWaterReflection(null)
@@ -466,6 +484,7 @@ export class DrivingScene {
     this.sun.dispose()
     this.dome.dispose()
     this.groundLight.dispose()
+    this.coach?.probe.dispose()
     this.scene.environment = null
     for (const reflection of this.reflections.values()) reflection.dispose()
     this.reflections.clear()

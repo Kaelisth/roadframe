@@ -48,6 +48,7 @@ function start(boot: Startup) {
   const car = new TestCar()
   const controls = new GamepadInput()
   scene.add(car.mesh)
+  if(view)view.coach={body:car.mesh,probe:car.reflections.mirror}
   const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view, {...city,mode:launch.mode})
   const scenery=view && new Scenery(scene,frame,stream)
   let sceneryRevision=0
@@ -465,6 +466,7 @@ function start(boot: Startup) {
     if (view) {view.auxiliary=scenery?.auxiliary;view.lookingGlass=cabin?.auxiliary}
     if (view?.groundLight.setField(scenery?.field) || (scenery && scenery.revision!==sceneryRevision)) {
       sceneryRevision=scenery?.revision??0
+      view?.coach?.probe.invalidate()
       view?.refreshScenery()
     }
     district?.update(car.position, city.id, quality === 'high' && googleState.status !== 'ready', atmospheres[preset].nightFactor)
