@@ -1,6 +1,6 @@
 """Reduce NYC Open Data surveys to measured walls, eaves and roof planes.
 
-City of New York, Office of Technology and Innovation. DA12 of the CityGML
+City of New York, Office of Technology and Innovation. DA12 and DA19 of the CityGML
 3-D Building Model (tnru-abg2), registered against Building Footprints
 (5zhs-2jue). See README.md for source dates and the list of substitutions.
 All transverse coordinates are converted *before* tile partitioning.
@@ -29,13 +29,14 @@ from ny_towers import TOWERS, SKINS, tower
 GML='https://s-media.nyc.gov/agencies/oti/DA_WISE_GML.zip'
 BINS='https://data.cityofnewyork.us/resource/5zhs-2jue.geojson'
 REGIONS={
+    'dumbo':(-73.98990,40.70193,1070,'dumbo.geojson'),
     'midtown':(-73.9855,40.758,1160,'circle.geojson'),
     'downtown':(-74.00634,40.71065,1270,'downtown.geojson'),
 }
 # These storefronts already carry a screen rig surveyed against the OSM
 # walls. Keep that base, the TKTS stairs, and the Empire State landmark.
 BUILT={1024714,1022624,1022610,1024706,1024686,1076844,1024727,1022581,
-       1085637,1024757,1015862}
+       1085637,1024757,1015862,3413769}  # Jane's Carousel has a moving model.
 FEET=1200/3937
 EDGE=2*math.pi*6378137
 SIDE=EDGE/32768
@@ -45,12 +46,12 @@ MAGIC=b'NYC1'
 Q=32
 
 
-def rows(archive):
-    """Stream only the Manhattan ZIP member. Check the source CRC before
-    committing any output. Never materialise the 600 MB XML tree."""
+def rows(archive,area):
+    """Stream selected ZIP members. Check each source CRC before
+    committing any output. Never materialise a whole XML document."""
     with archive.open('rb') as file:
         header=file.read(71)
-        if header[:4]!=b'PK\x03\x04' or not header[30:].startswith(b'DA_WISE_GMLs/DA12_'):
+        if header[:4]!=b'PK\x03\x04' or not header[30:].startswith(f'DA_WISE_GMLs/DA{area}_'.encode()):
             raise ValueError('Unexpected delivery area, refresh the ZIP range')
         crc=0
         decoder=zlib.decompressobj(-15)
@@ -76,6 +77,7 @@ def inventory(cache,place):
             continue
         bid=int(p.get('bin') or 0)
         if not bid or bid in BUILT or bid%1000000==0:continue
+        if bid//1000000!=(3 if place=='dumbo' else 1):continue
         parcel=transform(shape(f['geometry']),lambda xy:np.array(STATE.transform(*xy.T)).T).buffer(0)
         # The numbered building can have several parcels (garages, shared
         # podiums). Separate these with the stable agency identifier.
@@ -258,18 +260,21 @@ def model(key,source,entry,offset):
 
 def build(cache):
     index={place:inventory(cache,place) for place in REGIONS}
-    archive=request(cache,'da12.zipdata',GML,(86275704,130249474))
     keys=set().union(*(set(p) for p in index.values()))
     source={}
-    for row in rows(archive):
-        pair=re.findall(rb'<gen:value>(\d+)</gen:value>',row[:920])[:2]
-        if len(pair)!=2:continue
-        key=tuple(map(int,pair))
-        if key in keys:source[key]=row
+    for area,span in [(12,(86275704,130249474)),(19,(466573181,565460850))]:
+        archive=request(cache,f'da{area}.zipdata',GML,span)
+        for row in rows(archive,area):
+            pair=re.findall(rb'<gen:value>(\d+)</gen:value>',row[:920])[:2]
+            if len(pair)!=2:continue
+            key=tuple(map(int,pair))
+            if key in keys:source[key]=row
     output=Path('src/data/city')
     output.mkdir(parents=True,exist_ok=True)
+    # Both river banks share a compressed district and worker cache.
+    districts=defaultdict(lambda:defaultdict(list))
     for name,items in index.items():
-        result=defaultdict(list)
+        result=districts['downtown' if name=='dumbo' else name]
         offset=register(source,items)
         summary=Counter()
         for key in sorted(items):
@@ -280,13 +285,15 @@ def build(cache):
             summary['walls']+=count
             summary['triangles']+=triangles
             for tile,data in tiles.items():result[tile].append(data)
+        print(name,dict(summary),flush=True)
+    for name,result in districts.items():
         stream=bytearray(MAGIC)
         for tile in sorted(result):
             packet=struct.pack('<H',len(result[tile]))+b''.join(result[tile])
             stream.extend(struct.pack('<HHI',*tile,len(packet)))
             stream.extend(packet)
         packed=gzip.compress(stream,compresslevel=9,mtime=0)
-        print(name,dict(summary),len(result),'tiles',len(stream),'bytes ->',len(packed),flush=True)
+        print(name,sorted(result),len(result),'tiles',len(stream),'bytes ->',len(packed),flush=True)
         (output/(name+'.bin')).write_bytes(packed)
 
 

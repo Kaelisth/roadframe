@@ -59,30 +59,49 @@ function silhouettes(frame,p,src,city,records) {
       if (Math.min(w,d)<2.5 || Math.max(w,d)>300) continue
       const context=['fuji','eiffel','paris'].includes(city.id)
       if (city.id==='fuji' && Math.max(w,d)>77) continue
-      if (city.id!=='fuji' && top<(context?7:18)+Math.max(0,distance-1000)*.009 && w*d<1380) continue
+      if (city.id==='brooklyn'&&top===102&&Math.min(Math.hypot(x-137.5,z+620.5),Math.hypot(x-310.5,z+209))<3) continue
+      const riverbank=city.id==='brooklyn'&&Math.hypot(x/1.07,z+372)<1708
+      if (city.id!=='fuji' && !riverbank && top<(context?7:18)+Math.max(0,distance-1000)*.009 && w*d<1380) continue
       if (city.id==='brooklyn' && Math.hypot(x+259,z+267)<320 && top===83) continue
       if (city.id==='eiffel' && distance<410 && top>75) continue
       if (city.id==='tokyo-tower' && distance<400 && top>100) continue
       const rank=(top*.75+Math.sqrt(w*d)*.25)/(1+Math.abs(distance-1260)*.00041)
-      records.push({x,z,w,d,top,bottom,rank,angle:r.angle})
+      const frontage=riverbank&&bottom<1&&w*d>89?48:0
+      records.push({x,z,w,d,top,bottom,rank:rank+frontage,angle:r.angle})
     }
   }
 }
 
 const extras={
-  brooklyn:[[4823,6159],[4824,6159],[4825,6159],[4825,6160]],
+  brooklyn:[[4825,6161],[4823,6159],[4824,6159],[4825,6159],[4825,6160]],
   'new-york':[[4824,6158],[4825,6158]], eiffel:[[8296,5637],[8297,5636]],
 }
 try {
   for(const city of DEPARTURES) {
-    if(city.id==='gate') continue
+    if(city.id==='gate'||process.argv.length>3&&!process.argv.slice(3).includes(city.id))continue
     const frame=new LocalFrame(city.lon,city.lat),home=frame.tileAt(0,0)
     const tiles=new Map(), records=[]
     const add=(x,y)=>tiles.set(x+','+y,{x,y,z:14})
     for (const dz of [-1,0,1]) for (const dx of [-1,0,1]) add((home.x+dx)>>1,(home.y+dz)>>1)
     for (const [x,y] of extras[city.id]||[]) add(x,y)
     for(const p of tiles.values()) silhouettes(frame,p,await parent(cache,p),city,records)
-    const selected=records.sort((a,b)=>b.rank-a.rank).slice(0,city.id==='brooklyn'?1690:1060)
+    const selected=records.sort((a,b)=>b.rank-a.rank).slice(0,city.id==='brooklyn'?4560:1060)
+    if (city.id==='brooklyn'||city.id==='new-york') {
+      // An OSM building:part may refer to a lower tier omitted from
+      // this ranked extraction. Retain roof height but carry unbacked
+      // envelopes to ground level rather than drawing a floating penthouse.
+      for(const r of selected) {
+        if(r.bottom<=0)continue
+        const supported=selected.some(b=>{
+          if(b.bottom>=r.bottom||b.top<r.bottom-.75)return false
+          const x=r.x-b.x,z=r.z-b.z
+          if(Math.abs(x)+Math.abs(z)>b.w+b.d+4)return false
+          const c=Math.cos(b.angle),s=Math.sin(b.angle)
+          return Math.abs(x*c-z*s)<b.w*.5+.75 && Math.abs(x*s+z*c)<b.d*.5+.75
+        })
+        if(!supported)r.bottom=0
+      }
+    }
     const data=Buffer.alloc(selected.length*14)
     selected.forEach((record,i)=>{
       const {x,z,w,d,angle,bottom,top}=record

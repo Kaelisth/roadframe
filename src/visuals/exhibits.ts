@@ -52,11 +52,14 @@ export class Exhibit {
       return
     }
     this.boats??=flotilla(this.root,this.site.id)
-    if (this.site.id==='tokyo-tower'||this.site.id==='gate') return
+    // The East River uses a tree census and lidar crowns, not a
+    // generated tree belt running across the bare piers.
+    if (this.site.id==='tokyo-tower'||this.site.id==='gate'||this.site.id==='brooklyn') return
     this.banks??=new Banks(scene)
     this.banks.refresh(stream.activeTiles(),frame,revision,this.site.id)
   }
-  update(preset:LightingPreset,weather:WeatherKind,dt=0) {
+  update(preset:LightingPreset,weather:WeatherKind,dt=0,high=true,range=0) {
+    if(this.site.id==='brooklyn')this.parts.reduced(range>1180,!high||range>766)
     this.boats?.update(dt,atmospheres[preset].nightFactor)
     this.relief?.light(preset,weather)
     this.parts.light(atmospheres[preset].nightFactor)

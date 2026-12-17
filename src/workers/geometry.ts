@@ -8,7 +8,7 @@ import { settlement } from './chalets'
 import { lodge } from './lodge'
 import { mansard } from './mansard'
 import { spanInTile } from '../map/sights'
-import { crossingIn, elevated, sampleApproaches, type Crossing } from '../map/eastRiver'
+import { crossingIn, manhattanIn, elevated, sampleApproaches, type Crossing } from '../map/eastRiver'
 import { Basin, dropAt } from './basin'
 import { stationShell } from './transit'
 import type { Portal } from '../map/types'
@@ -225,6 +225,7 @@ export class TileBuilder {
   private grade?:Grade
   private rural?:import('../map/terrainDecode').WildId
   private crossing?:ReturnType<typeof spanInTile>
+  private eastRiver?:ReturnType<typeof manhattanIn>
   private overpass?:ReturnType<typeof crossingIn>
   private readonly verandas:number[]=[]
   private waySequence = 0
@@ -251,6 +252,7 @@ export class TileBuilder {
     if(this.rural==='furka'&&this.grade)this.surveyed=settlement(this.batches.buildings,this.grade,this.span)
     this.crossing=spanInTile(id,this.span)
     this.overpass=crossingIn(id,this.span)
+    this.eastRiver=manhattanIn(id,this.span)
     const drop=dropAt(id,this.span)
     if (drop && !this.planOnly && this.grade?.relief?.id!=='fuji') this.basin=new Basin(this.span,drop)
   }
@@ -465,7 +467,7 @@ export class TileBuilder {
     // OMT omits surveyed widths on these spans. In particular the default
     // 13 m motorway overlaps the opposite carriageway on the Golden Gate.
     // Correct *both* the corridor and the mesh before clipping into tiles.
-    let crossing:ReturnType<NonNullable<typeof this.crossing>>
+    let crossing:ReturnType<NonNullable<typeof this.crossing>>|'manhattan'
     if (this.crossing && options.bridge) {
       for (let i=1;i<input.length;i++) {
         const a=input[i-1],b=input[i]
@@ -481,6 +483,15 @@ export class TileBuilder {
       const approach=this.overpass.axis
       options={...options,approach,width:12.94,lanes:3}
       input=sampleApproaches(input,approach)
+    }
+    if(this.eastRiver&&options.bridge&&options.class==='primary'&&(!options.name||options.name==='Manhattan Bridge')){
+      const approach=this.eastRiver(input,options.layer??0)
+      if(approach){
+        const lower=approach.deck==='lower'
+        options={...options,approach,width:lower?10.56:8.02,lanes:lower?3:2}
+        input=sampleApproaches(input,approach)
+        crossing='manhattan'
+      }
     }
     if(this.cable && options.class==='tertiary' && !options.layer && !options.tunnel && !options.bridge &&
         input.length>1 && this.cable.serves(input[0],input[input.length-1])){

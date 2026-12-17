@@ -23,16 +23,29 @@ python scripts/geodata/frontage.py ../plateau-textured
 
 ## 纽约中城与下曼哈顿
 
-[NYC Open Data](https://www.nyc.gov/opendata/get-started/FAQs) 的 [NYC 3-D Building Model](https://data.cityofnewyork.us/d/tnru-abg2) 和 [Building Footprints](https://data.cityofnewyork.us/d/5zhs-2jue) 来自纽约市技术与创新办公室（OTI）。建筑模型是 2014 年测绘快照。轮廓属于持续更新的数据集，脚本会打印两份输入的 SHA-256。当前中城为 `5a726a69894f820fb64cb15c36171b68de7389e22313fe78a3f81e0271532da6`，下曼哈顿为 `91404624d0260c20e4bc71864662e005d3f29793de49fb2a3c5148024ddcfb3a`。
+[NYC Open Data](https://www.nyc.gov/opendata/get-started/FAQs) 的 [NYC 3-D Building Model](https://data.cityofnewyork.us/d/tnru-abg2) 和 [Building Footprints](https://data.cityofnewyork.us/d/5zhs-2jue) 来自纽约市技术与创新办公室（OTI）。建筑模型是 2014 年测绘快照。轮廓属于持续更新的数据集，脚本会打印各区输入的 SHA-256。另有 DUMBO 的 DA19 数据和 1,145 个用于估计平移的地块。布鲁克林输入的 SHA-256 为 `7c9421efd9fe4f85762e497fc3502141dff41eb300971e82e7256e5d6aa1d740`，当前中城为 `5a726a69894f820fb64cb15c36171b68de7389e22313fe78a3f81e0271532da6`，下曼哈顿为 `91404624d0260c20e4bc71864662e005d3f29793de49fb2a3c5148024ddcfb3a`。
 
 ```sh
 python -m pip install numpy shapely pyproj mapbox-earcut
 python scripts/geodata/manhattan.py ../nyc-cache
 ```
 
-- 通过范围请求读取 CityGML 压缩包中的 DA12 成员，流式解压并校验 CRC。用 BIN 和 DOITT_ID 联合匹配，分别从 2,996 和 2,225 个稳定地块估算两期测量的平移中位数，约向西 0.12 米、向北 0.92 米。先在 EPSG:2263 中完成对齐和美制测量英尺换算，再投影到瓦片。
-- 保留 5,305 个与较新轮廓相符的三维模型，包括斜屋面、孔洞、退台和机房。另有 339 个按较新轮廓重建，其中 `ny_towers.py` 为世贸一号、范德堡一号和西 57 街 111 号补建塔身与冠部。楼高、地块和朝向参考测绘，塔冠、立面及灯光由 Roadframe 设计。保留时代广场已按 OSM 墙面安装的大屏和独立的帝国大厦模型。
-- `src/data/city` 两个 gzip 文件按区加载。`NYC1` 先索引 Z15 小瓦片，再以 1/32 米的本地坐标记录每栋楼。跨界楼保留整栋后在工作线程裁切。较高的 1,026 栋按原始模型生成共享顶点的远景，并抑制对应 OSM 简模。缺少数据时继续使用原本的 OSM 建筑与道路。
+- 通过范围请求读取 CityGML 压缩包中的 DA12 和 DA19 成员，流式解压并校验 CRC。用 BIN 和 DOITT_ID 联合匹配，分别从 2,996 和 2,225 个稳定地块估算两期测量的平移中位数，约向西 0.12 米、向北 0.92 米。先在 EPSG:2263 中完成对齐和美制测量英尺换算，再投影到瓦片。
+- 保留 6,466 个与较新轮廓相符的三维模型，包括斜屋面、孔洞、退台和机房。另有 425 个按较新轮廓重建，其中 `ny_towers.py` 为世贸一号、范德堡一号和西 57 街 111 号补建塔身与冠部。楼高、地块和朝向参考测绘，塔冠、立面及灯光由 Roadframe 设计。保留时代广场已按 OSM 墙面安装的大屏和独立的帝国大厦模型。
+- `src/data/city` 两个 gzip 文件按区加载。`NYC1` 先索引 Z15 小瓦片，再以 1/32 米的本地坐标记录每栋楼。跨界楼保留整栋后在工作线程裁切。较高的 1,209 栋（曼哈顿 52 米以上，布鲁克林 26 米以上）按原始模型生成共享顶点的远景，并抑制对应 OSM 简模。缺少数据时继续使用原本的 OSM 建筑与道路。
+
+## 东河与纽约行道树
+
+```sh
+python -m pip install numpy 'shapely>=2.1' pyproj scipy Pillow laspy lazrs
+node scripts/geodata/plan.mjs ../nyc-cache brooklyn new-york
+node scripts/geodata/quays.mjs ../osm-cache ../nyc-cache
+python scripts/geodata/east_river.py ../nyc-cache
+```
+
+- [USGS 3DEP 的 NY_NewYorkCity 点云](https://s3-us-west-2.amazonaws.com/usgs-lidar-public/NY_NewYorkCity/ept.json) 提供桥面主跨、树冠与水面样本。桥面用轴向每 10 米分箱的众数附近中值拟合二次曲线，排除缆索、上层行人步道和列车等回波。`river.json` 保存每 100 米的二次项和中心高度。±220 米内的三个桥面各有 45 个分箱，三条曲线样本内绝对残差的中位数为 0.06–0.12 米。引桥采用斜率连续的曲线接回游戏街道，纽约的街道按平地处理。这些数值不能用于工程或导航。
+- [NYC Parks · Forestry Tree Points](https://data.cityofnewyork.us/d/hn5i-inap) 提供位置、树种、胸径与状态。剔除失效记录和与道路、建筑冲突的位置后，中城保留 1,473 株，东河保留 4,793 株。高度按胸径推算。东河用 3DEP 和 [USGS、USDA NAIP 航拍影像](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer) 的绿度与树冠回波修正部分树高，并估计另外 618 个树位。树种造型、枝叶和叶色变化属于游戏美术。输入会更新，可保留 `mid-trees.json`、`river-trees.json`、`riverA.jpg` 和 `ept/` 以重复本地构建。
+- `src/data/city/quays.bin` 来自 © OpenStreetMap contributors，经 OpenFreeMap / OpenMapTiles 提取，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 分发。以布鲁克林大桥轴线为局部坐标，单位为分米。前九组为草地、岩滩、球场、码头、铺地、步道、自行车道、远岸陆地、水域。各组由有符号环长和 16 位整型点对组成，负长度表示内孔，0 表示分组结束。末组记录约 5.66 公里岸线，以折线点数和点对表示。两条地铁、灯船 Ambrose、帆船 Wavertree、Jane’s Carousel 的模型、细节和运动均为独立创作。
 
 ## 离线出发区与远景
 

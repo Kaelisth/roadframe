@@ -3,6 +3,7 @@ import {
   InstancedMesh, Matrix4, MeshLambertMaterial,
 } from 'three'
 import type { Point3 } from './structure'
+import { promenade,waterline } from '../map/eastRiver'
 import type { Sight } from '../map/sights'
 
 // Centres and safe turning radii in metres in the local bridge frames.
@@ -16,7 +17,7 @@ export const waterways:Partial<Record<Sight['id'],{waterline:number;sails:boolea
     [235,390,84,139,1.64,242,1.89],[-221,257,134,109,1.12,332,1.66],
     [355,-28,93,121,.71,234,1.68],[-309,583,144,148,2.05,314,1.93],
   ]},
-  brooklyn:{waterline:-34,sails:false,paths:[
+  brooklyn:{waterline:waterline-promenade,sails:false,paths:[
     [227,46,138,60,3.84,143,1.66],[-216,-96,105,53,2.08,132,1.95],
     [194,-175,133,36,1.02,167,1.35],
   ]},

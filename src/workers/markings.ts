@@ -8,7 +8,7 @@ export type Section = {
   distance: number; length: number; curb: boolean; rail: boolean; sidewalk: boolean
   approach?:import('../map/eastRiver').Crossing
   country?:'alpine'|'coast'|'pass'|'desert'|'road'; winding?:boolean
-  paint: boolean; cable?:boolean; span?: 'gate'|'brooklyn'|'fuji'|'eiffel'|'tokyo-tower'
+  paint: boolean; cable?:boolean; span?: 'gate'|'brooklyn'|'manhattan'|'fuji'|'eiffel'|'tokyo-tower'
 }
 export interface RoadBatch extends FacetBatch {
   approach?:import('../map/eastRiver').Crossing

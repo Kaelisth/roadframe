@@ -6,12 +6,14 @@ const steel=0x555d68, iron=0x423f3c, bronze=0x766551, tungsten=0xffcb82
 
 function roadLight(m:Structure,x:number,z:number,y:number,shade:number,warm=true) {
   const side=Math.sign(x),end=x-1.68*side
-  m.post(x,y+.6,z,.27,1.5,shade)
-  m.post(x,y+4.37,z,.14,7.2,shade)
-  m.rod([x,y+7.16,z],[x-.48*side,y+7.9,z],.13,shade)
-  m.rod([x,y+7.87,z],[end,y+8.07,z],.13,shade)
-  m.box(end,y+8,z,.95,.22,.43,shade)
-  m.box(end,y+7.86,z,.81,.12,.36,warm?0xffc183:0xe4f7ff,6)
+  m.fixture(()=>{
+    m.post(x,y+.6,z,.27,1.5,shade)
+    m.post(x,y+4.37,z,.14,7.2,shade)
+    m.rod([x,y+7.16,z],[x-.48*side,y+7.9,z],.13,shade)
+    m.rod([x,y+7.87,z],[end,y+8.07,z],.13,shade)
+    m.box(end,y+8,z,.95,.22,.43,shade)
+    m.box(end,y+7.86,z,.81,.12,.36,warm?0xffc183:0xe4f7ff,6)
+  })
 }
 
 function railing(m:Structure, x:number,z0:number,z1:number,y:number,color:number,step=3.25) {
@@ -132,6 +134,7 @@ function flag(m:Structure,z:number) {
 
 export function brooklynBridge(m:Structure) {
   m.mirrorCutoff=4.6
+  m.mirrorArea=5.1
   const span=243.4
   for (const d of signs) {
     const z=span*d
@@ -220,9 +223,11 @@ export function brooklynBridge(m:Structure) {
       const z=j*25
       if (Math.abs(Math.abs(z)-span)<9) continue
       roadLight(m,s*15.57,z,.5,bronze)
-      m.post(s*1.5,3.55,z,.125,4.18,0x453439)
-      m.post(s*1.5,5.75,z,.53,.76,tungsten,4.7)
-      m.post(s*1.5,6.2,z,.72,.19,iron)
+      m.fixture(()=>{
+        m.post(s*1.5,3.55,z,.125,4.18,0x453439)
+        m.post(s*1.5,5.75,z,.53,.76,tungsten,4.7)
+        m.post(s*1.5,6.2,z,.72,.19,iron)
+      })
     }
   }
   brooklynViaduct(m)

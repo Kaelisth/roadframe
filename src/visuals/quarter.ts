@@ -3,9 +3,11 @@ import { WORLD_SIZE, type LocalFrame } from '../core/geo'
 import { precincts } from '../map/woodland'
 import { SPAWN } from '../core/geo'
 import { EXCURSIONS,ROAD_TRIPS } from '../core/cities'
+import { sights } from '../map/sights'
 import { midtown } from '../map/avenues'
 
 interface Stage {
+  baseMapRadius?:number
   auxiliary?:import('./secondary').AuxRender
   root:Group
   field?:import('./groundLight').LampField
@@ -25,7 +27,8 @@ const places=[
     load:()=>import('./boulevards').then(m=>()=>m.boulevards(id)),
   })),
   {...SPAWN,range:355,load:()=>import('./hachikoShops').then(m=>m.hachikoShops)},
-  {...midtown,range:545,load:()=>import('./broadway').then(m=>m.broadway)},
+  {...sights[1],range:1890,load:()=>import('./harbour').then(m=>m.harbour)},
+  {...midtown,range:1170,load:()=>import('./broadway').then(m=>m.broadway)},
 ]
 
 /** One high-detail city precinct in memory. A dynamic import caches code
@@ -76,6 +79,10 @@ export class Quarter {
     const a=this.anchors[next]
     this.stage.update(dt,night,rain,high,(x-a.x)/a.scale,(z-a.z)/a.scale)
   }
+  get baseMap(){
+    if(this.stage?.baseMapRadius)return this.stage.root
+  }
+  get baseMapRadius(){return this.stage?.baseMapRadius??0}
   get auxiliary(){return this.stage?.auxiliary}
   get field(){return this.stage?.field}
   castShadows(field:import('./travellingShade').TravellingShade){this.stage?.castShadows?.(field)}

@@ -17,6 +17,7 @@ const viewpoints:Record<string,{fov:number;eye:number;side:number;lead:number;ri
   bixby:{fov:55,eye:3.28,side:-4.91,lead:.64,rise:-1.38,back:6.13},
   iroha:{fov:57,eye:2.17,side:1.53,lead:.8,rise:-.58,back:6.97},
   gate:{fov:62,eye:1.77,side:-1.48,lead:.87,rise:.57,back:6.77},
+  'manhattan-bridge':{fov:56,eye:1.98,side:1.42,lead:.72,rise:-.21,back:7.39},
   brooklyn:{fov:60,eye:1.76,side:-1.57,lead:.84,rise:.21,back:6.52},
   fuji:{fov:49,eye:2.36,side:2.46,lead:.52,rise:-.56,back:7.35},
   eiffel:{fov:82,eye:1.22,side:-1.9,lead:.69,rise:2.17,back:6.36},

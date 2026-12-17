@@ -362,6 +362,12 @@ export class DrivingScene {
     this.applyAtmosphere()
   }
 
+  baseMap(root?:import('three').Group,radius=0) {
+    const p=this.plaza.regional
+    if(!root){p.z=0;return}
+    p.set(root.position.x,root.position.z,(root.scale.x*radius)**2)
+  }
+
   get keyLight(){return this.lightDirection}
   setCameraMode(mode: CameraMode) { this.cameraMode=mode;this.rig.setMode(mode) }
 

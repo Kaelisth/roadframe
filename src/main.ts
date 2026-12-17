@@ -499,7 +499,11 @@ function start(boot: Startup) {
     }
     if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
       !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt,quality==='high')
-    if (view) {view.auxiliary=scenery?.auxiliary;view.lookingGlass=cabin?.auxiliary}
+    if (view) {
+      view.baseMap(scenery?.baseMap,scenery?.baseMapRadius)
+      view.auxiliary=scenery?.auxiliary
+      view.lookingGlass=cabin?.auxiliary
+    }
     if (view?.groundLight.setField(scenery?.field) || (scenery && scenery.revision!==sceneryRevision)) {
       sceneryRevision=scenery?.revision??0
       view?.coach?.probe.invalidate()

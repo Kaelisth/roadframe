@@ -96,11 +96,14 @@ class Outline {
 
 export async function buildBorough(frame:LocalFrame,packets:Survey,uniforms:Record<string,IUniform>,abort:AbortSignal){
   const model=new Outline()
+  // Most of Brooklyn's brick waterfront is well below the skyscrapers
+  // of Manhattan. Keep the former factory roofs above the tree line.
+  const roofLimit=(bin:number)=>bin>=3000000?26:52
   let start=performance.now()
   for(const [key,packet] of packets){
     const id={x:key%32768,y:key>>15,z:15}
     const t=frame.tileTransform(id)
-    for(const house of volumes(packet.slice().buffer,frame.tileGroundSize(id),52)){
+    for(const house of volumes(packet.slice().buffer,frame.tileGroundSize(id),roofLimit)){
       if(abort.aborted)return
       model.add(house,t)
       // Keep camera input responsive while assembling the distant layer.
@@ -174,7 +177,9 @@ const vertexShader=/*glsl*/`
     coord=position*.125;
     eye=cameraPosition-(modelMatrix*vec4(coord,1.)).xyz;
     profile=parcel*vec3(.125,1.,1./4096.);
-    vec3 v=(modelViewMatrix*vec4(coord,1.)).xyz;
+    vec3 footing=coord;
+    if(footing.y<.1)footing.y-=6.1;
+    vec3 v=(modelViewMatrix*vec4(footing,1.)).xyz;
     float d=length(v), r=max(0.,d-560.);
     v*=min(1.,(560.+1000.*r/(r+1200.))/max(.01,d));
     gl_Position=projectionMatrix*vec4(v,1.);

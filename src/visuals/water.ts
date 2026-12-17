@@ -9,10 +9,10 @@ export class WaterFinish {
   private target={value:null as Texture|null}
   private elevation={value:0}
 
-  constructor(surface:MeshLambertMaterial,chart:{value:Vector3},night:{value:number}) {
+  constructor(surface:MeshLambertMaterial,chart:{value:Vector3},night:{value:number},style={value:0}) {
     surface.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,{
-        uWaterTime:this.phase,uCurrentChart:chart,uWaterNight:night,
+        uRiverCity:style,uWaterTime:this.phase,uCurrentChart:chart,uWaterNight:night,
         uRiver:this.target,uRiverMatrix:this.projection,uRiverPlane:this.elevation,
       })
       shader.vertexShader=shader.vertexShader
@@ -26,7 +26,7 @@ export class WaterFinish {
         .replace('#include <common>',`#include <common>
           varying vec3 shore;
           varying float waterType;
-          uniform float uWaterTime, uWaterNight, uRiverPlane;
+          uniform float uWaterTime, uWaterNight, uRiverPlane,uRiverCity;
           uniform vec3 uCurrentChart;
           uniform sampler2D uRiver;
           uniform mat4 uRiverMatrix;
@@ -91,7 +91,12 @@ export class WaterFinish {
         .replace('#include <fog_fragment>',`
           #ifdef USE_FOG
             float factor=waterType<-.5 ? .048 : waterType>.5 && shore.y<-.6 ? .109 : .36;
-            gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-exp(-factor*pow(fogDensity*vFogDepth,2.)));
+            float haze=factor*pow(fogDensity*vFogDepth,2.);
+            if(uRiverCity==3.){
+              float weather=max(0.,fogDensity-.00305);
+              haze=max(0.,vFogDepth)*(.168*fogDensity+.63*weather);
+            }
+            gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-exp(-haze));
           #endif`)
     }
   }

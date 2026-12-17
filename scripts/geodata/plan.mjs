@@ -12,7 +12,7 @@ try {
   const load=name=>server.ssrLoadModule('/src/'+name+'.ts')
   const {LocalFrame}=await load('core/geo')
   const {DEPARTURES}=await load('core/cities')
-  const {unpackDistrict,atlasRadius}=await load('map/archive')
+  const {unpackDistrict,atlasRadius,firstRow,lastColumn}=await load('map/archive')
   const {buildLive}=await load('workers/decode')
   const limit=process.argv.slice(3)
   for(const city of DEPARTURES.filter(c=>(limit.length?limit:['san-francisco','paris','eiffel']).includes(c.id))) {
@@ -21,7 +21,7 @@ try {
     const frame=new LocalFrame(city.lon,city.lat), home=frame.tileAt(0,0)
     const pass=[]
     const water=[],streets=[], blocks=[],runs=[],connections=[],r=atlasRadius(city.id)
-    for(let x=home.x-r;x<=home.x+r;x++)for(let y=home.y-r;y<=home.y+r;y++) {
+    for(let x=home.x-r;x<=home.x+lastColumn(city.id);x++)for(let y=home.y+Math.min(firstRow(city.id),-r);y<=home.y+r;y++) {
       const id={x,y,z:15},sourceId={x:x>>1,y:y>>1,z:14}
       const bytes=db.get((sourceId.y<<14)+sourceId.x)
       const t=frame.tileTransform(id)
@@ -53,7 +53,7 @@ try {
         }
         const points=[]
         for(let i=0;i<line.points.length;i+=2)points.push(p(line.points[i],line.points[i+1]))
-        if(r>1)runs.push({points,width:line.width,kind:line.roadClass,brunnel:line.brunnel,level:line.layer,oneWay:line.oneWay})
+        if(r>1||city.id==='brooklyn')runs.push({points,width:line.width,kind:line.roadClass,brunnel:line.brunnel,level:line.layer,oneWay:line.oneWay})
         if(line.brunnel==='tunnel' || line.layer<0) continue
         streets.push([line.width,...points])
       }
@@ -61,7 +61,7 @@ try {
         const n=plan[i++],height=plan[i++]
         const ring=[]
         for(let j=0;j<Math.abs(n);j++)ring.push(p(plan[i++]/8,plan[i++]/8))
-        if(city.id==='fuji'&&height===-1) {
+        if((city.id==='fuji'||city.id==='brooklyn')&&height===-1) {
           if(n>0)water.push([ring])
           else if(water.length)water.at(-1).push(ring)
         }

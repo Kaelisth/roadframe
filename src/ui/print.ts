@@ -18,7 +18,8 @@ export function letterPrint(canvas:HTMLCanvasElement,state:HudState,caption:bool
   const credits=['© OpenStreetMap contributors · ODbL','OpenMapTiles · OpenFreeMap']
   if (state.city.id==='tokyo' && state.source!=='Mock Fallback') credits.push('MLIT PLATEAU · CC BY 4.0')
   if (state.city.id==='fuji'||state.city.id==='gate') credits.push('Mapzen · USGS')
-  if (state.city.id==='new-york'||state.city.id==='brooklyn') credits.push('NYC Open Data · NYC OTI')
+  if (state.city.id==='new-york'||state.city.id==='brooklyn') credits.push('NYC Open Data · NYC OTI · NYC Parks')
+  if (state.city.id==='brooklyn') credits.push('USGS 3DEP · USDA NAIP')
   if (state.city.id==='paris'||state.city.id==='eiffel') credits.push('© Ville de Paris · ODbL')
   if (state.city.id==='san-francisco') credits.push('Mapzen · USGS','SF Public Works · PDDL')
   if(state.city.id==='bixby')credits.push('USGS 3DEP · USDA NAIP','Contains modified Copernicus Sentinel data 2025')

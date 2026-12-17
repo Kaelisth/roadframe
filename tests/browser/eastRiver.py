@@ -1,4 +1,4 @@
-"""Drive over the real Brooklyn Bridge carriageway to street datum.
+"""Drive over the Brooklyn or Manhattan Bridge carriageway to street datum.
 The game owns the steering, movement, tiles, altitude and camera throughout.
 The test holds the normal high-speed controls and samples the rendered scene.
 """
@@ -23,7 +23,9 @@ def check(opts):
                 page.add_init_script(path=HERE/name)
             page.add_init_script(CLOCK)
             page.route("https://tiles.openfreemap.org/**",lambda r:r.fulfill(json={"tiles":[]}))
-            page.goto(opts.url+'?city=brooklyn&source=atlas&car=r4&wet=1&time=dusk&lang=en',
+            manhattan=opts.span=='manhattan'
+            city='manhattan-bridge' if manhattan else 'brooklyn'
+            page.goto(opts.url+'?city='+city+'&source=atlas&car=r4&wet=1&time=dusk&lang=en',
                       wait_until='domcontentloaded')
             page.wait_for_function('runDrive.ready')
             page.evaluate("""()=>{
@@ -53,7 +55,9 @@ def check(opts):
                 if opts.output:
                     page.screenshot(path=opts.output/(label+'.jpg'),quality=96,animations='disabled')
             settle()
-            assert page.evaluate('eastRiver.bridge().position.y')==29
+            assert abs(page.evaluate('eastRiver.bridge().position.y')-36.475)<.01
+            if manhattan:
+                assert page.evaluate("!!cityProbe.scene.getObjectByName('Manhattan Bridge · 1909')")
             snap('brooklyn')
             page.evaluate("""()=>{
               runDrive.tracking=true
@@ -61,7 +65,7 @@ def check(opts):
             }""")
             page.keyboard.down('Shift')
             page.keyboard.down('w')
-            for count in range(49):
+            for count in range(67 if manhattan else 49):
                 stats=page.evaluate("""()=>{
                   for(let i=0;i<18;i++){
                     runDrive.advance(1)
@@ -74,7 +78,7 @@ def check(opts):
                     page.keyboard.press('c')
                 if count in (6,19,30):
                     snap('crossing-'+str(count))
-                if stats['metres']>1215:
+                if stats['metres']>(1570 if manhattan else 1215):
                     break
             page.keyboard.up('w')
             page.keyboard.up('Shift')
@@ -87,7 +91,12 @@ def check(opts):
                 maxStep:Math.max(...y.slice(1).map((h,i)=>Math.abs(h-y[i])))}
             }""")
             print('Trajectory',profile,stats)
-            assert 19<profile['start']<27 and 29<profile['high']<30 and profile['end']<1.6,profile
+            if manhattan:
+                assert 10<profile['start']<32 and 46<profile['high']<46.7,profile
+                assert stats['metres']>1540
+            else:
+                assert 19<profile['start']<27 and 36.8<profile['high']<37.2,profile
+            assert profile['end']<1.6,profile
             assert profile['maxStep']<.26 and stats['top']>115 and stats['maxStep']<1.7
             assert stats['metres']>1200 and len(stats['address'])>=2
             page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false}))")
@@ -107,6 +116,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('url',nargs='?',default='http://127.0.0.1:3000/')
     parser.add_argument('--output',type=Path)
+    parser.add_argument('--span',choices=['brooklyn','manhattan'],default='brooklyn')
     opts=parser.parse_args()
     if opts.output:
         opts.output.mkdir(parents=True,exist_ok=True)

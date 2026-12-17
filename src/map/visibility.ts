@@ -21,6 +21,7 @@ export class StreetView {
   private lastAspect = 0
   private lastFov = 0
   private pitch = 0
+  private roll = 0
 
   invalidate() { this.last.x = Infinity }
 
@@ -32,8 +33,9 @@ export class StreetView {
     const elevated = height > 340
     if (camera.position.distanceToSquared(this.last) < 36 && dx*this.forwardX+dz*this.forwardZ > .999 &&
         Math.abs(camera.fov-this.lastFov) < 2 && camera.aspect === this.lastAspect &&
-        this.range === range && Math.abs(this.direction.y-this.pitch)<.025 && elevated === this.elevated) return false
+        this.range === range && Math.abs(this.direction.y-this.pitch)<.025 && Math.abs(camera.matrixWorld.elements[1]-this.roll)<.023 && elevated === this.elevated) return false
     this.pitch = this.direction.y
+    this.roll = camera.matrixWorld.elements[1]
     this.last.copy(camera.position)
     this.lastAspect = camera.aspect
     this.lastFov = camera.fov
@@ -43,7 +45,10 @@ export class StreetView {
     this.elevated = elevated
     const half = Math.tan(camera.fov * Math.PI / 360)
     const depth = horizontal - half * Math.abs(this.direction.y)
-    this.wide = depth < .25 || height > 40
+    // The X/Z projection of a horizontal frustum does not widen when
+    // crossing a bridge. Keep the full circle only when looking steeply
+    // up or down or when the camera is rolled (e.g. tilted photo shots).
+    this.wide = depth < .25 || Math.abs(this.roll) > .05
     this.slope = half * camera.aspect / Math.max(.25,depth) * 1.17 + .1
     return true
   }

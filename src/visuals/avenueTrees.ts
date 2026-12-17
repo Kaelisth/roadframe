@@ -19,10 +19,11 @@ const palettes=[0x719447,0x8ead52,0x638843,0x426749,0x80a054,0x95b440,0x52874d]
 const spreads=[.342,.405,.409,.266,.377,.308,.329]
 /** Parse only the current precinct. No scene nodes, per-tree matrices or
  * copies of unused inventory files in GPU memory. */
-export function inventory(id:TreeChart){
-  const source=precincts.find(p=>p.id===id)!.site
+type Inventory={data:string;lon:number;lat:number;distant?:boolean}
+export function inventory(id:TreeChart|Inventory){
+  const source=typeof id==='string'?precincts.find(p=>p.id===id)!.site:id
   const grade=Grade.at(new LocalFrame(source.lon,source.lat))
-  const data=new Sections(files[id])
+  const data=new Sections(typeof id==='string'?files[id]:id.data)
   const trees=[]
   while(!data.done) {
     const x=data.read()*.1,z=data.read()*.1,height=data.read()*.1,d=data.read()*.001,species=data.read()
@@ -47,10 +48,21 @@ export class AvenueTrees {
   private x=Infinity
   private z=Infinity
   private high=true
-  constructor(private parent:Group,id:TreeChart) {
+  private distant:boolean
+  constructor(private parent:Group,id:TreeChart|Inventory) {
+    this.distant=typeof id!=='string'&&!!id.distant
     this.trees=inventory(id)
     this.material.name='Plane, lime and cherry · measured canopy'
-    this.material.onBeforeCompile=shader=>trainCrown(shader,this.wind,this.bark)
+    this.material.onBeforeCompile=shader=>{
+      trainCrown(shader,this.wind,this.bark)
+      if(this.distant)shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
+        #ifdef USE_FOG
+          float distanceToTree=length(vViewPosition);
+          float band=1.-exp(-.163*pow(fogDensity*distanceToTree,2.));
+          gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,band);
+        #endif`)
+    }
+    this.material.customProgramCacheKey=()=>this.distant?'river-woods':'street-woods'
     this.depth.onBeforeCompile=shader=>trainCrown(shader,this.wind)
     this.bands=([0,1,2,3] as const).map(k=>swath(parent,this.material,this.depth,k,k===3?26:this.trees.length))
   }
@@ -68,7 +80,7 @@ export class AvenueTrees {
     if((x-this.x)**2+(z-this.z)**2<4)return
     this.x=x;this.z=z
     for(const band of this.bands)band.mesh.count=0
-    const middle=(this.high?170:64)**2,limit=(this.high?397:268)**2
+    const middle=(this.high?170:64)**2,limit=this.distant?(this.high?723:510)**2:(this.high?397:268)**2
     for(const tree of this.trees) {
       const dx=tree.x-x,dz=tree.z-z,range=dx*dx+dz*dz
       if(range>=limit)continue

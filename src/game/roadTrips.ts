@@ -82,6 +82,14 @@ export function stageAt(frame:LocalFrame,driver:Point) {
         pt(-119,985,'Town centre'),pt(193,1014,'The promenade')],
       end:pt(417.52,1054.1),
     } satisfies Rally
+    if(city.id==='brooklyn'&&near(pt(471,141),32)){
+      const at=(u:number,label='')=>pt(235.34+.3881*u,-419.72+.9216*u,label)
+      return {
+        name:'Blue steel',note:'Take the upper deck across the East River and descend into Chinatown.',
+        checks:[at(420,'The approach'),at(223,'Brooklyn tower'),at(0,'Midspan'),
+          at(-223,'Manhattan tower'),at(-510,'Canal Street')],end:at(-735),
+      } satisfies Rally
+    }
     if(near(a,52)&&city.heading){
       const onAxis=(d:number,label='')=>pt(d*Math.sin(city.heading!),-d*Math.cos(city.heading!),label)
       // Mid-span starts on the OSM motorways may be miles from a junction.

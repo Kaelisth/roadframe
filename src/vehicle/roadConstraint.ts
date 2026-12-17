@@ -281,9 +281,10 @@ export class RoadConstraint {
       if (!this.spawned) this.departure = {x:m.x,z:m.z,heading:m.heading}
       const heading = !requested && this.departure
         ? this.spawnHeading(nearest,this.departure.heading) : centerHeading(nearest,m.heading)
-      // The surveyed two-way scenic departure has a solid yellow divider.
-      // Start in its travel lane. Explicit recentering still targets the axis.
-      const offset=!requested&&!this.driven&&nearest.source!=='mock'&&!nearest.line.oneWay ?
+      // A signed departure bias puts us in a lane, clear of a divider
+      // or a two-lane one-way bridge's dashed centre. R targets the axis.
+      const useLane=!nearest.line.oneWay||!!nearest.crossing?.deck
+      const offset=!requested&&!this.driven&&nearest.source!=='mock'&&useLane ?
         Math.sign(this.bias)*Math.min(Math.abs(this.bias),Math.max(0,nearest.width*.5-this.halfCar)) : 0
       if (!this.spawned) {
         this.spawned = true

@@ -108,7 +108,7 @@ function course(code,model,t){
 
 for(const [code,model,length,gates] of [
   ['monument','s72',4831,7],['iroha','apex',4433,29],['bixby','spyder',1528,4],['rocky-creek','gt',1610,5],
-  ['tenjo','r4',4624,12],['brooklyn','gt',706,4],['gate','apex',1190,4],['fuji','spyder',962,4],
+  ['tenjo','r4',4624,12],['brooklyn','gt',706,4],['manhattan-bridge','r4',1343,6],['gate','apex',1190,4],['fuji','spyder',962,4],
 ]) test(`${code} · drive the real road graph on analog inputs, cross every control and brake to rest`,t=>{
   const {car,advance,terrain,constraint,origin,state,route,runs,trip}=course(code,model,t)
   assert.ok(Math.abs(route.length-length)<6,route.length+' m')

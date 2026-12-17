@@ -103,7 +103,7 @@ function projectSegment(tile: IndexedTile, s: Segment, pose: TilePose, qx: numbe
   const axis=s.line.crossing
   return {
     key: s.key, line: s.line, tile: tile.id, source: tile.source,
-    ...(axis && {crossing:{
+    ...(axis && {crossing:{...axis,
       offset:axis.offset-(axis.east*pose.x+axis.south*pose.z)/pose.scale,
       east:axis.east/pose.scale,south:axis.south/pose.scale,
     }}),

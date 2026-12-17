@@ -33,6 +33,12 @@ export function skylineMesh(key:string) {
         phase=fract(dot(instanceMatrix[3].xz,vec2(.123,.2593)));
         level=position.y+.5;
         vec3 p=position;
+        #ifdef EAST_RIVER
+          // Close the gap below the folded skyline. The real East
+          // River lies five metres below the street datum.
+          if(position.y<0. && instanceMatrix[3].y-dim.y*.5<.2)
+            p.y-=6.1/max(1.,dim.y);
+        #endif
         #ifdef KAWAGUCHI
           if(position.y>.0 && dim.y<18.){
             float narrow=dim.x<dim.z?abs(position.x):abs(position.z);
@@ -91,7 +97,8 @@ export function skylineMesh(key:string) {
         float haze=(1.-exp(-.000365*d))*(1.-.21*level);
         float blend=(1.-haze)*smoothstep(410.,630.,d)*(1.-storm);
         #ifdef EAST_RIVER
-          blend*=.62+.38*smoothstep(.01,.37,level);
+          blend=(1.-haze)*smoothstep(306.,549.,d)*(1.-storm);
+          blend*=.79+.21*smoothstep(.01,.37,level);
         #else
           blend*=.07+.93*smoothstep(.01,.37,level);
         #endif

@@ -92,7 +92,7 @@ export class TileMaterials {
   readonly rural = {value:false}
   readonly desert = {value:false}
   private readonly roadChart = { value: new Vector3(0, 0, 1) }
-  readonly water = new WaterFinish(this.surfaces,this.roadChart,this.night)
+  readonly water = new WaterFinish(this.surfaces,this.roadChart,this.night,this.cityStyle)
   private readonly reflection = { value: null as Texture | null }
   private readonly projection = { value: new Matrix4() }
   private readonly hasMirror = { value: false }
@@ -125,6 +125,12 @@ export class TileMaterials {
       shader.fragmentShader='uniform bool uRural;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
         if(uRural){
           ${hazeOnPass('.142')}
+        } else if(uCityStyle==3.) {
+          #ifdef USE_FOG
+            float attenuation=1.-exp(-.514*pow(max(0.,fogDensity*vFogDepth),2.));
+            float fade=smoothstep(380.,534.,vFogDepth);
+            gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,mix(attenuation,1.,fade));
+          #endif
         } else {
           #include <fog_fragment>
         }`)

@@ -50,6 +50,8 @@ const zh: Record<string, string> = {
   'Steer or brake to take over':'转向或踩踏板接管',
   'Scenic cruise · steer or brake to take over':'观光巡航 · 转向、加速或刹车即可接管',
   'Steer, brake or accelerate to take over. No scores on a cruise.':'转向、刹车或加速即可接管。巡航不计成绩和里程。',
+  'Manhattan Bridge':'曼哈顿大桥','Blue steel':'蓝色钢桥','The approach':'引桥','Canal Street':'坚尼街',
+  'Take the upper deck across the East River and descend into Chinatown.':'从上层桥面跨越东河，沿引桥驶向唐人街。',
   'Tenjō waterfront':'天上山湖滨','The eastern basin':'东湖环线',
   'Circle the inlet from the pier and return across Kawaguchi Bridge.':'从游船码头出发，绕过湖湾，经河口湖大桥返回。',
   'Ropeway':'观光缆车','Hillside':'山脚','Lake road':'湖滨公路','The inlet':'湖湾',

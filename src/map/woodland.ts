@@ -1,3 +1,4 @@
+import { sights } from './sights'
 import { DEPARTURES } from '../core/cities'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
 import type { TileId } from './types'
@@ -11,14 +12,21 @@ export const precincts=treeCharts.map(id=>{
   return {id,site,lon,lat,radius}
 })
 
+// The two New York charts already have their own landmark stages.
+export const boroughWoods=[
+  {...sights[1],radius:1270},
+  {...DEPARTURES.find(d=>d.id==='new-york')!,radius:835},
+]
+const inventories=[...precincts,...boroughWoods]
+
 /** Remove procedural trees only inside the actual inventory circles. The
  * Eiffel chart has its origin at the bridge, but is surveyed around the tower. */
 export function offChart(values:Float32Array,frame:LocalFrame,tile:TileId,lights=false) {
   if (!values.length) return values
   const t=frame.tileTransform(tile),span=frame.tileGroundSize(tile)
-  for(const area of precincts) {
+  for(const area of inventories) {
     const {id,lon,lat}=area
-    if(lights&&id==='san-francisco')continue
+    if(lights&&id!=='paris'&&id!=='eiffel')continue
     const radius=lights?(id==='paris'?406:551):area.radius
     const p=frame.toLocal(lon,lat)
     const x=(p.x-t.x)/t.scale,z=(p.z-t.z)/t.scale

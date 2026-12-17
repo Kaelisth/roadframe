@@ -20,7 +20,7 @@ export interface Building {
 /** NYC1. Local X,Z relative to the tile centre, then height above the
  * surveyed ground. All positions are in 1/32 m. The real roof and cutouts
  * are triangulated offline. Most vertical faces need only two corners. */
-export function* volumes(packet:ArrayBuffer,span:number,minimum=0):Generator<Building> {
+export function* volumes(packet:ArrayBuffer,span:number,threshold:number|((bin:number)=>number)=0):Generator<Building> {
   const words=new Uint16Array(packet)
   const ints=new Int16Array(packet)
   let k=0
@@ -32,6 +32,7 @@ export function* volumes(packet:ArrayBuffer,span:number,minimum=0):Generator<Bui
     const measured=kind===1,modelled=kind===2
     if(!(kind<=2))throw Error('Unknown building kind')
     if(!count||!top||!limit||k+count*3+limit+walls*2+tris*3>words.length)throw Error('Broken city volume')
+    const minimum=typeof threshold==='function'?threshold(bin):threshold
     if(top<minimum||minimum>0&&kind===0){
       k+=count*3+limit+walls*2+tris*3
       continue

@@ -8,7 +8,7 @@ const key=(x:number,y:number)=>y*32768+x
 export function districtOf({x,y,z}:TileId){
   if(z!==15)return
   if(y>=12313&&y<=12315&&x>=9648&&x<=9650)return 'midtown'
-  if(y>=12319&&y<=12321&&x>=9646&&x<=9649)return 'downtown'
+  if(y>=12319&&y<=12322&&x>=9646&&x<=9650)return 'downtown'
 }
 
 /** Ranges within one decompressed survey, indexed by the original OSM

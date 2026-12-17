@@ -176,10 +176,11 @@ export class CitySky {
 /** Paved plazas and side streets between the metric road strips. */
 export function groundFinish(light: GroundLight) {
   const material = new MeshLambertMaterial()
-  const offset = new Vector2(), basin = new Vector4()
+  const offset = new Vector2(), basin = new Vector4(), regional=new Vector3()
   material.onBeforeCompile = shader => {
     shader.uniforms.uFloorOffset = {value:offset}
     shader.uniforms.uBasin = {value:basin}
+    shader.uniforms.uBaseMap={value:regional}
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vPaving; uniform vec2 uFloorOffset;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -189,8 +190,13 @@ export function groundFinish(light: GroundLight) {
         varying vec2 vPaving;
         uniform vec2 uFloorOffset;
         uniform vec4 uBasin;
+        uniform vec3 uBaseMap;
         ${noise}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        // Beyond the active basins a coarse, georeferenced apron can
+        // supply both land and open water under the distant buildings.
+        vec2 rel=vPaving-uFloorOffset-uBaseMap.xy;
+        if(uBaseMap.z>0. && dot(rel,rel)<uBaseMap.z && distance(vPaving-uFloorOffset,cameraPosition.xz)>396.)discard;
         if (uBasin.w>.5) {
           ivec2 tileId=ivec2(floor((vPaving-uFloorOffset-uBasin.xy)*uBasin.z));
           if (all(greaterThanEqual(tileId,ivec2(0))) && all(lessThan(tileId,ivec2(3)))) {
@@ -209,5 +215,5 @@ export function groundFinish(light: GroundLight) {
         diffuseColor.rgb *= mix(1.,paver,detail) * variation;`)
     light.apply(shader,'1.')
   }
-  return {material, offset, basin}
+  return {material, offset, basin,regional}
 }

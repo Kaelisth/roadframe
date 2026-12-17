@@ -18,7 +18,7 @@ const app=await createServer({appType:'custom',server:{middlewareMode:true,hmr:f
   optimizeDeps:{noDiscovery:true,include:[]}})
 const {DEPARTURES}=await app.ssrLoadModule('/src/core/cities.ts')
 const {LocalFrame}=await app.ssrLoadModule('/src/core/geo.ts')
-const {firstRow,atlasRadius}=await app.ssrLoadModule('/src/map/archive.ts')
+const {firstRow,atlasRadius,lastColumn}=await app.ssrLoadModule('/src/map/archive.ts')
 const {roadClasses}=await app.ssrLoadModule('/src/map/types.ts')
 const props={
   building:['render_height','height','render_min_height','min_height','hide_3d'],
@@ -74,7 +74,7 @@ function layer(data,writer) {
   writer.writeVarintField(5,extent)
 }
 
-function derive(bytes,frame,p,home,first,radiusTiles) {
+function derive(bytes,frame,p,home,first,radiusTiles,east,city) {
   const tile=new VectorTile(new Pbf(bytes)), writer=new Pbf()
   const pose=frame.tilePosition(p)
   const span=frame.tileSize(14)
@@ -91,8 +91,11 @@ function derive(bytes,frame,p,home,first,radiusTiles) {
       if (name==='building' && attributes.hide_3d) continue
       const [l,u,r,d]=f.bbox()
       const x0=pose.x+l*m, x1=pose.x+r*m, z0=pose.z+u*m, z1=pose.z+d*m
-      if (x0>corner.x+(1+radiusTiles)*side+9 || z0>corner.z+(1+radiusTiles)*side+9 || x1<corner.x-radiusTiles*side-9 || z1<corner.z+first*side-9) continue
-      const radius=Math.hypot(Math.max(x0,0,-x1),Math.max(z0,0,-z1))
+      if (x0>corner.x+(1+east)*side+9 || z0>corner.z+(1+radiusTiles)*side+9 || x1<corner.x-radiusTiles*side-9 || z1<corner.z+first*side-9) continue
+      // Include the Manhattan landing as well as DUMBO, keeping fine
+      // building detail concentrated at the two ends of the river spans.
+      const distance=(x,z)=>Math.hypot(Math.max(x0-x,0,x-x1),Math.max(z0-z,0,z-z1))
+      const radius=city==='brooklyn'?Math.min(distance(0,0),distance(378,28),distance(-177,-882)):distance(0,0)
       if (name==='poi' && radius>855 && radiusTiles===1) continue
       if (radiusTiles===1 && name==='building' && radius>690 && Math.max(x1-x0,z1-z0)<(radius>1120?85:30)
         && (attributes.render_height||0)<(radius>1120?65:27)) continue
@@ -119,12 +122,12 @@ try {
     const frame=new LocalFrame(city.lon,city.lat),home=frame.tileAt(0,0)
     const tiles=new Map(), parts=[]
     const r=atlasRadius(city.id),first=Math.min(-r,firstRow(city.id))
-    for (let dz=first;dz<=r;dz++) for (let dx=-r;dx<=r;dx++) {
+    for (let dz=first;dz<=r;dz++) for (let dx=-r;dx<=lastColumn(city.id);dx++) {
       const x=(home.x+dx)>>1,y=(home.y+dz)>>1
       tiles.set(x+','+y,{x,y,z:14})
     }
     for (const p of tiles.values()) {
-      const mvt=derive(await parent(cache,p),frame,p,home,first,r)
+      const mvt=derive(await parent(cache,p),frame,p,home,first,r,lastColumn(city.id),city.id)
       const head=Buffer.alloc(8)
       head.writeUInt16LE(p.x,0);head.writeUInt16LE(p.y,2);head.writeUInt32LE(mvt.length,4)
       parts.push(head,mvt)

@@ -17,9 +17,27 @@ export const sights=[
 ] as const
 export type Sight=typeof sights[number]
 export const iena={lat:48.85981551,lon:2.29207907,yaw:.802}
-export const structureMasks=sights.flatMap(site=>site.footprints.map(([along,width,depth])=>({
+// In metres relative to the Brooklyn Bridge axis, from z14 OSM
+// footprints of the two suspension piers and the museum fleet.
+export const manhattanSpan={x:457.39,z:239.6114,yaw:-.36275,tower:223.23}
+export const waterfront={
+  wavertree:{x:-441.55,z:-354.5,yaw:-.062,w:13.9,d:84.5},
+  ambrose:{x:-402.5,z:-326.2,yaw:-.064,w:8,d:40},
+  carousel:{x:145.5,z:331.6,yaw:-.771,w:20.8,d:20.8},
+}
+const base=sights[1]
+function harbourMask({x,z,yaw,w:width,d:depth}:typeof waterfront.ambrose){
+  return {...base,yaw:base.yaw+yaw,width,depth,
+    east:x*Math.cos(base.yaw)+z*Math.sin(base.yaw),south:z*Math.cos(base.yaw)-x*Math.sin(base.yaw)}
+}
+const {x,z,yaw,tower}=manhattanSpan
+export const structureMasks=[
+  ...Object.values(waterfront).map(harbourMask),
+  ...[-tower,tower].map(u=>harbourMask({x:x+u*Math.sin(yaw),z:z+u*Math.cos(yaw),yaw,w:36,d:14})),
+  ...sights.flatMap(site=>site.footprints.map(([along,width,depth])=>({
   ...site,width,depth,east:Math.sin(site.yaw)*along,south:Math.cos(site.yaw)*along,
-})))
+}))),
+]
 
 const spans=[
   {...sights[0],length:1960,width:25},

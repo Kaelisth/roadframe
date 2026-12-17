@@ -1,8 +1,10 @@
+import woods from '../data/atlas/canopy/new-york.bin?url&inline'
+import { AvenueTrees } from './avenueTrees'
 import { bistro, snackCart } from './streetMarket'
 import { Fabric } from './fabric'
 import { Strollers } from './strollers'
 import { Group, type Camera } from 'three'
-import { walls, monuments } from '../map/avenues'
+import { midtown,walls, monuments } from '../map/avenues'
 import { frontage, Marquee } from './marquee'
 import { Structure, type Point3 } from './structure'
 
@@ -233,6 +235,7 @@ export function broadway() {
   const m=new Structure(),led=new Marquee(m)
   const root=new Group()
   root.name='Seventh Avenue · Broadway'
+  const trees=new AvenueTrees(root,{...midtown,data:woods})
   const visitors=new Strollers(root)
   const cloth=new Fabric()
   pedestrianMall(m,visitors,cloth)
@@ -244,15 +247,16 @@ export function broadway() {
   oneTimes(m,led)
   const steel=m.join(root),art=led.build(root)
   return {
-    root,
+    root,field:{root,trees:trees.trees},
     castShadows(shadow:import('./travellingShade').TravellingShade){visitors.castShadows(shadow)},
-    prepareView(camera:Camera) {visitors.prepareView(camera)},
+    prepareView(camera:Camera) {visitors.prepareView(camera);trees.prepareView(camera)},
     update(dt:number,night:number,rain:boolean,high:boolean) {
       steel.light(.14+.86*night)
+      trees.update(dt,high)
       art.update(dt,night)
       visitors.update(dt,rain,high)
       woven.update(dt)
     },
-    dispose() { visitors.dispose();woven.dispose();steel.dispose();art.dispose();root.removeFromParent() },
+    dispose() { trees.dispose();visitors.dispose();woven.dispose();steel.dispose();art.dispose();root.removeFromParent() },
   }
 }

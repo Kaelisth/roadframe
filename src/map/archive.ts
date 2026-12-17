@@ -11,7 +11,9 @@ export function preferArchive(city:string,mode:SourceMode) {
 
 /** Golden Gate's north anchorage lies outside the initial 3x3. Keep a
  * further pair of rows in the file, independent of the streaming window. */
-export function firstRow(city:string) { return city==='gate'?-3:-1 }
+export function firstRow(city:string) { return city==='gate'?-3:city==='brooklyn'?-2:-1 }
+
+export function lastColumn(city:string) { return city==='brooklyn'?2:atlasRadius(city) }
 
 /** Keep more offline road coverage for longer routes and the desert sprint.
  * The renderer still holds only the nine immediate tiles. */

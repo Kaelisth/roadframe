@@ -45,6 +45,8 @@ export class Scenery {
     this.current.root.scale.set(anchor.scale,1,anchor.scale)
     this.current.rebase(this.frame)
   }
+  get baseMap(){return this.quarter.baseMap}
+  get baseMapRadius(){return this.quarter.baseMapRadius}
   get auxiliary(){return this.quarter.auxiliary}
   get revision(){return this.quarter.revision}
   get field(){return this.quarter.field}
@@ -69,8 +71,8 @@ export class Scenery {
     }
     if (!point||!this.current) return 0
     this.current.riverside(this.scene,this.stream,this.frame,revision)
-    this.current.update(preset,weather,dt)
     const range=Math.hypot(x-point.x,z-point.z)
+    this.current.update(preset,weather,dt,high,range)
     return point.site.clarity*Math.min(1,Math.max(0,(point.site.radius-range)/370))
   }
   dispose() {

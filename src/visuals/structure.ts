@@ -15,11 +15,15 @@ class Members {
   matrix:number[]=[]
   color:number[]=[]
   finish:number[]=[]
+  private readonly essential=new Set<number>()
+  mark(from:number) {
+    for(let i=from;i<this.matrix.length/16;i++)this.essential.add(i)
+  }
   add(tint:number,emission:number,stone:number) {
     this.color.push(...rgb.setHex(tint).toArray())
     this.finish.push(emission,stone)
   }
-  build(group:Group,material:MeshStandardMaterial,depth:MeshDepthMaterial,round:boolean,coarse:number) {
+  build(group:Group,material:MeshStandardMaterial,depth:MeshDepthMaterial,round:boolean,coarse:number,area:number) {
     if (!this.matrix.length) return
     const geometry=round?new CylinderGeometry(.5,.5,1,8):new BoxGeometry()
     const mesh=new InstancedMesh(geometry,material,this.matrix.length/16)
@@ -29,24 +33,45 @@ class Members {
       // Long beams first. Tiny fasteners never enter a planar reflection,
       // while the driving pass retains every instance and a single draw.
       const m=this.matrix,limit=coarse*coarse
-      let n=0
+      const tier=new Uint8Array(mesh.count)
       for(let i=0;i<mesh.count;i++){
-        let keep=this.finish[2*i]>1.76
+        const glow=this.finish[2*i]>1.76
+        let longest=0,second=0
         for(let j=16*i;j<16*i+12;j+=4){
-          if(m[j]*m[j]+m[j+1]*m[j+1]+m[j+2]*m[j+2]>limit)keep=true
+          const q=m[j]*m[j]+m[j+1]*m[j+1]+m[j+2]*m[j+2]
+          second=Math.max(second,Math.min(q,longest))
+          longest=Math.max(longest,q)
         }
-        if(!keep)continue
-        if(i!==n)for(const [a,stride] of [[m,16],[this.color,3],[this.finish,2]] as const){
-          for(let k=0;k<stride;k++){
-            const u=i*stride+k,v=n*stride+k
-            const temp=a[u];a[u]=a[v];a[v]=temp
-          }
-        }
-        n++
+        // Surface area matters on kilometre-long spans. A thin hanger
+        // may be very long but subpixel in the 128 px car reflection.
+        const footprint=longest*second
+        const broad=longest>limit&&footprint>=area*area
+        // The light's orthographic pass needs the main shape, not
+        // every bracket. Do retain long cables for the driving view.
+        const medium=(area>3&&longest>3.5&&footprint>1.41)||this.finish[i*2+1]>.5
+        tier[i]=glow||broad||this.essential.has(i)?0:medium?1:2
       }
-      const all=mesh.count
-      mesh.onBeforeRender=(_,__,cam)=>{mesh.count=cam.layers.isEnabled(0)?all:n}
-      mesh.onAfterRender=()=>{mesh.count=all}
+      let n=0
+      const keep=(level:number)=>{
+        for(let i=n;i<mesh.count;i++){
+          if(tier[i]!==level)continue
+          tier[i]=tier[n]
+          if(i!==n)for(const [a,stride] of [[m,16],[this.color,3],[this.finish,2]] as const){
+            for(let k=0;k<stride;k++){
+              const u=i*stride+k,v=n*stride+k
+              const temp=a[u];a[u]=a[v];a[v]=temp
+            }
+          }
+          n++
+        }
+        return n
+      }
+      const low=keep(0),middle=keep(1),all=mesh.count
+      mesh.onBeforeRender=(_,__,cam)=>{
+        mesh.count=!cam.layers.isEnabled(0)||mesh.userData.coarse?low:mesh.userData.medium?middle:all
+      }
+      mesh.onBeforeShadow=()=>{mesh.count=middle}
+      mesh.onAfterShadow=mesh.onAfterRender=()=>{mesh.count=all}
     }
     mesh.instanceMatrix.array.set(this.matrix)
     mesh.instanceColor=new InstancedBufferAttribute(new Float32Array(this.color),3)
@@ -64,11 +89,20 @@ const rgb=new Color()
  * instance buffers. No scene node, geometry or draw per girder or lamp. */
 export class Structure {
   mirrorCutoff=0
+  mirrorArea=0
   private prism=new Members()
   private pipe=new Members()
   private ox=0
   private oz=0
   offset(x:number,z:number) {this.ox=x;this.oz=z}
+  /** A light cannot lose its arm and post when dropping small members.
+   * Retain each fixture as a unit, even across the two primitive batches. */
+  fixture(emit:()=>void) {
+    const a=this.prism.matrix.length/16,b=this.pipe.matrix.length/16
+    emit()
+    this.prism.mark(a)
+    this.pipe.mark(b)
+  }
 
   box(x:number,y:number,z:number,w:number,h:number,d:number,color:number,glow=0,stone=0,yaw=0) {
     const c=Math.cos(yaw),s=Math.sin(yaw)
@@ -167,14 +201,20 @@ export class Structure {
           totalEmissiveRadiance+=vFinish.x*diffuseColor.rgb*uFloodlights;`)
         .replace('#include <fog_fragment>',canyon?mountainHaze:`
           #ifdef USE_FOG
-            float haze=1.-exp(-.19*pow(fogDensity*vFogDepth,2.));
+            float haze=1.-exp(-.19*pow(max(0.,fogDensity*vFogDepth),2.));
             gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,haze);
           #endif`)
       decorate?.(shader)
     }
-    const beams=[this.prism.build(group,material,depth,false,this.mirrorCutoff),this.pipe.build(group,material,depth,true,this.mirrorCutoff)]
+    const beams=[this.prism.build(group,material,depth,false,this.mirrorCutoff,this.mirrorArea),this.pipe.build(group,material,depth,true,this.mirrorCutoff,this.mirrorArea)]
     return {
       light(factor:number) { night.value=factor },
+      reduced(coarse:boolean,medium=false) {
+        for(const mesh of beams)if(mesh){
+          mesh.userData.coarse=coarse
+          mesh.userData.medium=medium
+        }
+      },
       dispose() {
         for (const mesh of beams) if (mesh) {
           mesh.removeFromParent()

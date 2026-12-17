@@ -88,7 +88,7 @@ export function railcar(capacity:number) {
       .replace('#include <common>',`#include <common>
         uniform float uRailNight; ${vary}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
-        if(vPart==1.) diffuseColor.rgb=vCoach.x<.5 ? vec3(.315,.751,.056) : vec3(.016,.326,.625);
+        if(vPart==1.) diffuseColor.rgb=vCoach.x>1.5 ? vec3(.221,.253,.29) : vCoach.x<.5 ? vec3(.315,.751,.056) : vec3(.016,.326,.625);
         if(vPart==5.) {
           vec2 p=vCarriage.zy;
           float lamp=step(3.08,p.y)*.49;

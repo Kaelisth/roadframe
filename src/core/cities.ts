@@ -67,6 +67,7 @@ export const STREET_STARTS:readonly Destination[]=[
   {...ROAD_TRIPS[3],stop:'belvedere',district:'Glacier terrace',lat:46.57718055,lon:8.3878588,heading:2.409,laneOffset:0},
   {...ROAD_TRIPS[3],stop:'gletsch',district:'Gletsch',lat:46.56229392,lon:8.36160655,heading:1.0601},
   {...EXCURSIONS[1],stop:'tenjo',district:'Tenjō waterfront',lat:35.5034666,lon:138.77023246,heading:.98757,laneOffset:1.82},
+  {...EXCURSIONS[3],stop:'manhattan-bridge',district:'Manhattan Bridge',lat:40.70197181,lon:-73.98753402,heading:-.39865,laneOffset:-1.74},
   {...DESTINATIONS[1],stop:'nob-hill',district:'Nob Hill',lat:37.79212018,lon:-122.40861746,heading:1.4117,laneOffset:-4.96},
 ]
 

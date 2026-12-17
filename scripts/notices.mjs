@@ -10,8 +10,11 @@ export async function notices() {
     'https://www.mlit.go.jp/plateau/open-data/ · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/\n' +
     'Converted from LoD2 buildings, aggregate floor colours and LoD3 transport geometry, simplified, clipped, reprojected and styled.',
     'New York · City of New York · Office of Technology and Innovation · NYC Open Data\n' +
-    'NYC 3-D Building Model · https://data.cityofnewyork.us/d/tnru-abg2 · DA12 (2014 survey)\n' +
+    'NYC 3-D Building Model · https://data.cityofnewyork.us/d/tnru-abg2 · DA12 + DA19 (2014 survey)\n' +
     'Building Footprints · https://data.cityofnewyork.us/d/5zhs-2jue\n' +
+    'NYC Parks · Forestry Tree Points · https://data.cityofnewyork.us/d/hn5i-inap\n' +
+    'East River · USGS 3DEP NY_NewYorkCity, USGS and USDA NAIP, The National Map\n' +
+    'OpenStreetMap contributors · East River shoreline, parks and piers (ODbL 1.0)\n' +
     'Realigned, checked for changes, clipped, triangulated, quantised and styled by Roadframe.\n' +
     'Architectural facades, lighting, new tower crowns and updated extrusions are interpretations.',
     'Paris · © Ville de Paris · https://opendata.paris.fr/ · ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +
