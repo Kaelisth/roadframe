@@ -1,3 +1,4 @@
+import { journalMarkup } from './journal'
 import { studioMarkup } from './studio'
 import { runsMarkup } from './runPanel'
 import { atlasMarkup } from './atlas'
@@ -117,6 +118,7 @@ function help() {
       <div class="rf-orbit-key"><dt>Orbit while parked</dt><dd>Drag the scene</dd></div>
       <div><dt>Mute / unmute</dt><dd><kbd>M</kbd></dd></div>
       <div><dt>City drives</dt><dd><kbd>J</kbd></dd></div>
+      <div><dt>Travel book</dt><dd><kbd>L</kbd></dd></div>
       <div><dt>City map</dt><dd><kbd>G</kbd></dd></div>
       <div><dt>Toggle telemetry</dt><dd><kbd>H</kbd></dd></div>
       <div><dt>Cycle lighting</dt><dd><kbd>T</kbd></dd></div>
@@ -171,5 +173,6 @@ export function layout() {
     <span class="rf-map-notice" role="status" hidden>Map mode · WebGL 2 unavailable</span>
     ${help()}
     ${atlasMarkup}
+    ${journalMarkup}
     ${studioMarkup}`
 }

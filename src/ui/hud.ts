@@ -7,6 +7,7 @@ import { bindStudio, type StudioActions } from './studio'
 import { bindDrivingDialog } from './drivingDialog'
 import { hasDistrict } from '../map/archive'
 import type { CityRuns } from '../game/runs'
+import { bindJournal } from './journal'
 import { bindRuns } from './runPanel'
 import { bindAtlas } from './atlas'
 import type { AtlasPaint } from './atlasPaint'
@@ -167,9 +168,19 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     releaseAll()
     trips.toggle(paused)
   }
+  const journal=bindJournal(root,actions,signal,t)
+  function showBook() {
+    if (!lastState || studio.open || atlas.open || dialog.open || trips.open) return
+    settings.close()
+    photoMode(false)
+    toggleTelemetry(false)
+    releaseAll()
+    journal.toggle(paused,lastState.city.id,lastState.mode==='mock')
+  }
+  onClick('journal',showBook)
   const studio=bindStudio(root,actions,signal,t,()=>lastState)
   function openStudio() {
-    if(mapOnly || studio.open || trips.open || atlas.open || dialog.open) return
+    if(mapOnly || journal.open || studio.open || trips.open || atlas.open || dialog.open) return
     settings.close()
     photoMode(false)
     toggleTelemetry(false)
@@ -194,11 +205,12 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   }, { signal })
   window.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || dialog.open || studio.open) return
+    if (journal.open && event.code!=='KeyL') return
     if (trips.open && event.code!=='KeyJ') return
     if (atlas.open && event.code !== 'KeyG') return
     if (event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return
-    if (!['KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','KeyJ','KeyK','Escape','Slash'].includes(event.code)) return
+    if (!['KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','KeyJ','KeyK','KeyL','Escape','Slash'].includes(event.code)) return
     event.preventDefault()
     switch (event.code) {
       case 'KeyB': actions.onToggleBoundaries(); break
@@ -207,6 +219,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
       case 'KeyH': photoMode(false); toggleTelemetry(); break
       case 'KeyC': if (!mapOnly) settings.cycleCamera(); break
       case 'KeyJ': showRuns(); break
+      case 'KeyL': showBook(); break
       case 'KeyK': openStudio(); break
       case 'KeyG': showMap(); break
       case 'KeyP': photoMode(); break
@@ -285,7 +298,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   const hud = {
     clearMap: atlas.clear,
     get allowGamepad() {
-      return !studio.open && !dialog.open && !atlas.open && !trips.open && !root.classList.contains('rf-configuring')
+      return !journal.open && !studio.open && !dialog.open && !atlas.open && !trips.open && !root.classList.contains('rf-configuring')
     },
     gamepad(command: PadCommand) {
       if (command === 'pause') actions.onPause()
@@ -300,6 +313,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     update(state: HudState, translated = false) {
       lastState = state
       if(studio.open) studio.update()
+      journal.update(studio.open || trips.open || journal.open || atlas.open,notify)
       atlas.style(state)
       trips.street(state.road?.name,state.road?.nameEn)
       if (translated) {

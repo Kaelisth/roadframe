@@ -1,3 +1,4 @@
+import { Passport } from './game/passport'
 import { CityRuns } from './game/runs'
 import { Guidance } from './visuals/guidance'
 import { Scene, Vector3 } from 'three'
@@ -62,7 +63,8 @@ function start(boot: Startup) {
   const touch: Record<string, DriveAction> = {
     KeyW: 'forward', KeyS: 'backward', KeyA: 'left', KeyD: 'right', ShiftLeft: 'boost', Space: 'handbrake',
   }
-  let finish: Finish = launch.finish
+  const passport=new Passport()
+  let finish: Finish = passport.canUse(launch.finish) ? launch.finish : 'ember'
   let model:VehicleModel=launch.model
   const tailLeft = new Vector3(), tailRight = new Vector3()
   let preset: LightingPreset = launch.preset
@@ -103,7 +105,9 @@ function start(boot: Startup) {
     landmarks?.setEnabled(state.status !== 'ready')
   })
   const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
+    passport,
     onTeleport: teleport,
+    photoReady() { passport.mark(city.id,'photo',constraint.road?.source) },
     beginPhoto() {
       if (!view) return
       photo=view.beginPhoto(car.position,car.heading)
@@ -139,6 +143,7 @@ function start(boot: Startup) {
       drawHud()
     },
     onFinish(next) {
+      if (!passport.canUse(next)) return
       finish = next
       car.setFinish(next)
       view?.refreshScenery()
@@ -230,6 +235,7 @@ function start(boot: Startup) {
   }, index, frame, atlasPaint, runs, view ? undefined : canvas)
 
   function teleport(destination: Destination) {
+    passport.flush()
     const refreshWeather = weatherSync !== 'manual'
     ++weatherRevision
     liveWeather.cancel()
@@ -247,7 +253,7 @@ function start(boot: Startup) {
     car.reset(city.heading)
     view?.arrive(city.id)
     landmarks?.update(car.position.x, car.position.z)
-    constraint.reset(city.id==='fuji'?1.84:0)
+    constraint.reset(city.id==='fuji'?1.84:0,city.id==='san-francisco')
     debug.invalidate()
     debug.update(0, 0)
     traffic.reset()
@@ -325,7 +331,12 @@ function start(boot: Startup) {
     const gamepad = controls.read(hud.allowGamepad && !document.hidden && document.hasFocus(), hud.gamepad)
     car.setAnalog(paused ? undefined : gamepad)
     const wasPlaced = !!constraint.road
+    const x=car.position.x,z=car.position.z
+    const driving=wasPlaced && !paused && !document.hidden && !constraint.recovering
     car.update(paused ? 0 : dt, constraint)
+    if (driving && constraint.road && !constraint.recovering && Math.abs(car.speed)>.05) {
+      passport.travel(city.id,constraint.road.source,Math.hypot(car.position.x-x,car.position.z-z),dt)
+    }
     car.position.z = frame.clampLocalZ(car.position.z)
     const delta = frame.rebaseIfNeeded(car.position.x, car.position.z)
     if (delta) {
@@ -351,6 +362,7 @@ function start(boot: Startup) {
       x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
       speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
     } : undefined)
+    if (runs.active?.result) passport.mark(city.id,'trip',runs.active.source)
     guidance?.update(movingDt,photo?undefined:runs.guiding,runs.active?.trip.mode==='delivery')
     stream.advanceStreetLife(movingDt, weather === 'rain')
     traffic.advance(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
@@ -384,7 +396,7 @@ function start(boot: Startup) {
 
   function onVisibility() {
     if (!document.hidden) { lastTime = 0; elapsed = 0; frames = 0 }
-    else audio.update(0, 0, false, false, true)
+    else { passport.flush(); audio.update(0, 0, false, false, true) }
   }
   function onFocus(event: FocusEvent) {
     if (event.target instanceof HTMLElement && event.target.closest('input, select, textarea, [contenteditable="true"]')) {
@@ -425,7 +437,7 @@ function start(boot: Startup) {
   car.reset(city.heading)
   traffic.setDriveSide(city.driveSide)
   traffic.setDistrict(city.id)
-  constraint.reset(city.id==='fuji'?1.84:0)
+  constraint.reset(city.id==='fuji'?1.84:0,city.id==='san-francisco')
   view?.arrive(city.id)
   stream.setQuality(quality)
   view?.setQuality(quality)
@@ -438,6 +450,7 @@ function start(boot: Startup) {
   return (releaseContext: boolean) => {
     if (disposed) return
     disposed = true
+    passport.flush()
     canvas.removeEventListener('webglcontextlost', onGraphicsLost)
     canvas.removeEventListener('webglcontextrestored', onGraphicsRestored)
     boot.dispose()

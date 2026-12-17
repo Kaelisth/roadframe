@@ -340,3 +340,20 @@ test('auto can bootstrap each named departure from disk and launch options are w
   const malformed=departure('?city=__proto__&quality=b&car=constructor&audio=on&key=secret&fm=on&source=invalid')
   assert.deepEqual(malformed,blank)
 })
+
+test('Financial District selects the through street only for its curated departure',()=>{
+  const {roads}=streets(DEPARTURES.find(d=>d.id==='san-francisco'))
+  const r=new RoadConstraint(roads,.92)
+  const at={x:0,z:0,vx:0,vz:0,heading:0}
+  r.reset()
+  r.step(at,0)
+  assert.equal(r.road.line.name,'Treasury Place')
+  r.reset(0,true)
+  const motion=r.step(at,0)
+  assert.equal(r.road.line.name,'Bush Street')
+  assert.ok(Math.hypot(motion.x,motion.z)<25)
+  r.recenter()
+  r.step(motion,0)
+  assert.equal(r.road.line.name,'Bush Street')
+  roads.dispose()
+})

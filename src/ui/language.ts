@@ -4,6 +4,12 @@ export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  'Travel book':'旅行护照','Travel book (L)':'旅行护照 (L)','Close travel book':'关闭旅行护照',
+  'Finish a drive':'完成城市任务','Mileage':'累计里程','Special paint':'限定车漆',
+  'stamps':'枚印章', 'Match lighting':'匹配画面时段','Here':'当前',
+  'Choose a picture to depart.':'选择一张照片，从这里出发。','Choose a place to drive on offline streets.':'选择地点后，将切换到离线实景路网。',
+  'Drive completed':'任务完成','Photo collected':'摄影留念', 'Unlocked':'已解锁',
+  iris:'鸢尾幻紫',jade:'翡翠碧绿',aurum:'日曜金',
   'Photo mode':'摄影模式','Photo mode (K)':'摄影模式 (K)','Exit photo mode':'退出摄影','Photo tools':'摄影工具',
   'Thirds grid':'九宫格','Show car':'显示车辆','Location stamp':'地点印记','Reset camera':'重置镜头',
   'Drag to orbit. Pinch or scroll to zoom.':'拖动环绕，双指捏合或滚轮变焦','Take photo':'拍照',

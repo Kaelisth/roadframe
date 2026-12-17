@@ -7,6 +7,7 @@ import type { Quality } from '../visuals/quality'
 import { garage, type VehicleModel } from '../vehicle/garage'
 import { garageOptions } from './vehicles'
 import { finishes, type Finish } from '../vehicle/coupe'
+import { rewards, type Reward, type Passport } from '../game/passport'
 import { icon } from './icons'
 
 export interface DriveSettingsState {
@@ -24,6 +25,7 @@ export interface DriveSettingsState {
 }
 
 export interface DriveSettingsActions {
+  passport:Passport
   onModel(model:VehicleModel):void
   onFinish(finish: Finish): void
   onCamera(mode: CameraMode): void
@@ -51,7 +53,11 @@ export function driveSettingsMarkup() {
     </header>
     <div class="rf-sections">
     <form class="rf-destination rf-panel-section" data-location-form>
-      <label for="rf-destination">Destination</label>
+      <div class="rf-panel-heading"><label for="rf-destination">Destination</label>
+        <button type="button" class="rf-live" data-action="journal" aria-haspopup="dialog" aria-keyshortcuts="L" title="Travel book (L)">
+          ${icon('book',17)}<span>Travel book</span><small data-stamp-total></small><kbd>L</kbd>
+        </button>
+      </div>
       <div class="rf-destination-controls"><select name="destination" id="rf-destination">
         ${DESTINATIONS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
         <optgroup label="Scenic drives">
@@ -70,7 +76,7 @@ export function driveSettingsMarkup() {
     <section class="rf-panel-section rf-paint">
       <div class="rf-panel-heading"><h3>Paint finish</h3><span data-field="finish">Ember</span></div>
       <div class="rf-colours" role="group" aria-label="Paint finish">
-        ${Object.entries(finishes).map(([name,color]) => `<button type="button" data-finish="${name}" title="${name[0].toUpperCase()+name.slice(1)}" aria-label="${name}" aria-pressed="${name === 'ember'}" style="--paint:${color}"><i></i></button>`).join('')}
+        ${Object.entries(finishes).map(([name,color]) => `<button type="button" data-finish="${name}" title="${name[0].toUpperCase()+name.slice(1)}" aria-label="${name}" aria-pressed="${name === 'ember'}" style="--paint:${color}"><i></i>${Object.hasOwn(rewards,name)?`<small>${rewards[name as Reward]}</small>`:''}</button>`).join('')}
       </div>
     </section>
     <div class="rf-panel-section rf-camera-options"><div class="rf-panel-heading"><h3 id="rf-camera-heading">Camera</h3><button type="button" class="rf-live" data-action="shoot">${icon('aperture',15)}Photo mode <kbd>K</kbd></button></div>
@@ -254,6 +260,17 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
       for (const choice of choices) {
         const active=String(choice.dataset.model===state.model)
         if (choice.getAttribute('aria-pressed')!==active) choice.setAttribute('aria-pressed',active)
+      }
+      if(translated || panel.dataset.stamps!==String(actions.passport.count)) {
+        panel.dataset.stamps=String(actions.passport.count)
+        for(const el of paints) {
+          const name=el.dataset.finish!
+          el.disabled=!actions.passport.canUse(name)
+          const label=t(name[0].toUpperCase()+name.slice(1))+
+            (el.disabled?` · ${rewards[name as Reward]} ${t('stamps')}`:'')
+          el.title=label
+          el.setAttribute('aria-label',label)
+        }
       }
       if (finish.textContent !== t(state.finish)) {
         finish.textContent = t(state.finish)

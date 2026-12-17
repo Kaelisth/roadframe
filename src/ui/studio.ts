@@ -6,6 +6,7 @@ import { letterPrint, encodePrint } from './print'
 import './studio.css'
 
 export interface StudioActions {
+  photoReady():void
   beginPhoto():PhotoLens|undefined
   showPhotoCar():void
   endPhoto():void
@@ -156,6 +157,7 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
       url=URL.createObjectURL(png)
       link.download=`roadframe-${details.city.id}-${details.model}-${Date.now()}.png`
       link.href=image.src=url
+      actions.photoReady()
       get('[data-print-size]').textContent=dimensions
       preview.hidden=false
       dialog.classList.add('rf-review')

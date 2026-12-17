@@ -92,6 +92,7 @@ export class RoadConstraint {
   private spawned = false
   private driven = false
   private bias=0
+  private preferStreet=false
   private emptyRevision = -1
   private deck = roadSurfaceY('minor', 0)
 
@@ -99,8 +100,9 @@ export class RoadConstraint {
   get currentLayer() { return this.road?.line.layer ?? 0 }
   get recovering() { return !!this.recovery }
 
-  reset(departureOffset=0) {
+  reset(departureOffset=0,preferStreet=false) {
     this.bias=departureOffset
+    this.preferStreet=preferStreet
     this.road = null
     this.sliding = this.requested = this.spawned = this.driven = false
     this.departure = undefined
@@ -142,7 +144,18 @@ export class RoadConstraint {
     // A bootstrap grid can be up to half a block away from the requested
     // location. Do not carry this offset into the first live street selection.
     const origin = !this.requested && this.departure ? this.departure : m
-    const hit = this.index.nearest(origin.x, origin.z)
+    let hit = this.index.nearest(origin.x, origin.z)
+    // The Financial District pin falls between a four-metre loading alley
+    // and Bush St. Prefer an equally close through street for this departure
+    // only. Ordinary searches, emergency respawns and manual R stay exact.
+    if (this.preferStreet && !this.requested && !this.driven && hit?.source!=='mock' &&
+        hit?.line.roadClass==='service' && hit.distance<30) {
+      const reach=hit.distance+6
+      const through=this.index.query(origin.x,origin.z,reach).filter(h=>
+        h.distance<=reach && h.source===hit!.source && h.width>=7 && h.line.layer===0 &&
+        !h.line.brunnel && h.line.roadClass!=='service')
+      hit=through.sort((a,b)=>a.distance-b.distance)[0]??hit
+    }
     if (!hit) {
       this.emptyRevision = this.index.revision
       return

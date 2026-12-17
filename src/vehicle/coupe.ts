@@ -10,6 +10,7 @@ export { WHEEL_RADIUS } from './coachwork'
 
 export const finishes = {
   ember: '#ff590f', alpine: '#c4d3df', riviera: '#00a5ad', garnet: '#b61936', graphite: '#434d5d',
+  iris:'#7957e3',jade:'#047b58',aurum:'#e9912b',
 }
 export type Finish = keyof typeof finishes
 
@@ -25,7 +26,7 @@ function panels(...parts: BufferGeometry[]) {
 
 // Fine shop lights would disappear in the low-frequency PMREM used by the city.
 // Sample a higher-frequency strip of window and luminaire reflections in the clear coat.
-function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number},style:{value:number}) {
+function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number},style:{value:number},pearl:{value:Color}) {
   const material = new MeshPhysicalMaterial({
     side: DoubleSide, vertexColors: true, color: finishes.ember,
     metalness: .53, roughness: .25,
@@ -39,6 +40,7 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
   material.depthWrite=true
   material.name = 'Pearlescent enamel and smoked glass'
   material.onBeforeCompile = shader => {
+    shader.uniforms.uPearl=pearl
     shader.uniforms.uCarStyle=style
     shader.uniforms.uCarNight = night
     shader.uniforms.uTravel = travel
@@ -51,12 +53,19 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
         varying vec3 vPanel;
         varying float vGlass;
         uniform float uCarNight, uTravel, uCarStyle;
-        uniform vec3 uGlazing;
+        uniform vec3 uGlazing, uPearl;
         float stripLight(float a, float centre, float spread) {
           float d = (a - centre) / spread;
           return exp2(-d*d);
         }`)
       .replace('#include <color_fragment>', `
+        // Angle-dependent interference layer. Preserve dark trim and the
+        // original GT/R stripes by applying it before the livery.
+        if (uPearl.g>0. && vGlass<.5) {
+          float angle=abs(dot(normalize(vNormal),normalize(vViewPosition)));
+          float hue=.84*(1.-smoothstep(.05,.90,angle));
+          diffuseColor.rgb=mix(diffuseColor.rgb,uPearl,hue);
+        }
         if (uCarStyle>.5 && uCarStyle<1.5 && vGlass<.5) {
           float stripe=abs(vPanel.x+.224);
           float belt=abs(vPanel.z+vPanel.y*.69-.39);
@@ -158,7 +167,8 @@ export class Coupe {
   private readonly shell:Mesh
   private readonly fittings:Mesh
   readonly strip = new CityStrip()
-  private readonly paint = lacquer(this.strip,this.night,this.travel,this.style)
+  private readonly pearl={value:new Color(0)}
+  private readonly paint = lacquer(this.strip,this.night,this.travel,this.style,this.pearl)
   private readonly head = new Color()
   private readonly tail = new Color()
   private readonly wheelFinish = new MeshStandardMaterial({ side: DoubleSide, vertexColors:true, roughness:.46, metalness:.31 })
@@ -252,7 +262,12 @@ export class Coupe {
     }
   }
 
-  setFinish(finish: Finish) { this.paint.color.set(finishes[finish]) }
+  setFinish(finish: Finish) {
+    this.paint.color.set(finishes[finish])
+    this.pearl.value.set(finish==='iris'?0x31bdfa:finish==='jade'?0x97e3ae:finish==='aurum'?0xffedd3:0)
+    this.paint.metalness=this.pearl.value.g?.69:.53
+    this.paint.roughness=this.pearl.value.g?.197:.25
+  }
 
   setNightFactor(value: number) {
     const n = this.night.value = Math.min(1,Math.max(0,value))
