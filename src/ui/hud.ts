@@ -3,6 +3,7 @@ import type { RoadLine } from '../map/types'
 import type { LightingPreset } from '../visuals/atmosphere'
 import type { Quality } from '../visuals/quality'
 import { bindDriveSettings, type DriveSettingsState, type DriveSettingsActions } from './driveSettings'
+import { Album } from '../game/album'
 import { bindStudio, type StudioActions } from './studio'
 import { bindDrivingDialog } from './drivingDialog'
 import { hasDistrict } from '../map/archive'
@@ -168,7 +169,12 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     releaseAll()
     trips.toggle(paused)
   }
-  const journal=bindJournal(root,actions,signal,t)
+  const album=new Album()
+  signal.addEventListener('abort',()=>album.dispose(),{once:true})
+  const journal=bindJournal(root,actions,signal,t,album,id=>{
+    studio.arm(id)
+    notify('Open Photo mode to start the challenge')
+  })
   function showBook() {
     if (!lastState || studio.open || atlas.open || dialog.open || trips.open) return
     settings.close()
@@ -178,7 +184,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     journal.toggle(paused,lastState.city.id,lastState.mode==='mock')
   }
   onClick('journal',showBook)
-  const studio=bindStudio(root,actions,signal,t,()=>lastState)
+  const studio=bindStudio(root,actions,signal,t,()=>lastState,album)
   function openStudio() {
     if(mapOnly || journal.open || studio.open || trips.open || atlas.open || dialog.open) return
     settings.close()

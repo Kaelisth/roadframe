@@ -1,4 +1,8 @@
 const paths = {
+  star:'<path d="M12 2.5 15 9l7 .8-5.2 4.9 1.4 7L12 18l-6.2 3.7 1.4-7L2 9.8 9 9Z"/>',
+  center:'<circle cx="12" cy="12" r="6.5"/><path d="M3 12h5m13 0h-5M12 3v5m0 13v-5"/>',
+  album:'<rect x="7" y="3" width="14" height="14" rx="2"/><path d="M3 8v11q0 2 2 2h11M7 14l4-4 3 3 2-2 5 4"/><circle cx="15.5" cy="7" r=".78"/>',
+  trash:'<path d="M3 6h18M5.5 6l1 15h11l1-15M9 6V3h6v3m-4.7 4v7m3.4-7v7"/>',
   book:'<path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM4 19a2 2 0 0 1 2-2h13"/><circle cx="11.5" cy="10" r="4"/><path d="M7.5 10h8M11.5 6q-3 4 0 8q3-4 0-8"/>',
   aperture:'<circle cx="12" cy="12" r="9"/><path d="M14 3.4 20 14M5.2 6.3H16M3.8 15.7 9.4 6.3M10 20.6 4 10M18.8 17.7H8M20.2 8.3l-5.6 9.4"/>',
   grid:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18m6-18v18M3 9h18M3 15h18"/>',

@@ -137,6 +137,10 @@ function start(boot: Startup) {
   const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
     passport,
     onTeleport: teleport,
+    photoPose() {
+      return {altitude:car.position.y,aspect:view?.camera.aspect??1,source:constraint.road?.source,
+        ...frame.toGeo(car.position.x,car.position.z)}
+    },
     photoReady() { passport.mark(city.id,'photo',constraint.road?.source) },
     beginPhoto() {
       if (!view) return

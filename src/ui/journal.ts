@@ -1,4 +1,10 @@
-import { DEPARTURES, type Destination } from '../core/cities'
+import { albumMarkup, bindAlbum } from './album'
+import type { Album } from '../game/album'
+import { flareCost } from '../game/portfolio'
+import { assignments, compositions } from '../game/assignments'
+import { stars } from './shotGuide'
+import type { DriveSettingsActions } from './driveSettings'
+import { departureByName, DEPARTURES, type Destination } from '../core/cities'
 import { type Passport, goals, rewards, totalStamps, type Reward } from '../game/passport'
 import type { LightingPreset } from '../visuals/atmosphere'
 import { finishes } from '../vehicle/coupe'
@@ -22,7 +28,13 @@ export const journalMarkup=`<dialog class="rf-journal" aria-labelledby="rf-log-t
     <span data-odometer></span>
     <button type="button" data-close-journal aria-label="Close travel book" autofocus>${icon('close',18)}</button>
   </header>
+  <nav class="rf-pages" aria-label="Travel book">
+    <button type="button" data-page="stamps" aria-pressed="true">${icon('book')}Departures</button>
+    <button type="button" data-page="shots" aria-pressed="false">${icon('star')}Shot list</button>
+    <button type="button" data-page="album" aria-pressed="false">${icon('album')}Album</button>
+  </nav>
   <div class="rf-log-scroller">
+    <section class="rf-stamps">
     <div class="rf-log-totals">
       <div><b data-tally></b><small>stamps</small></div>
       <div class="rf-log-legend">
@@ -57,6 +69,29 @@ export const journalMarkup=`<dialog class="rf-journal" aria-labelledby="rf-log-t
         <b>${rewards[key]}</b>${icon('check',16)}
       </span>`).join('')}
     </div>
+    </section>
+    <section class="rf-assignments" hidden>
+      <div class="rf-log-totals">
+        <div><b data-points></b><small>stars</small></div>
+        <div class="rf-log-rewards">
+          <span data-reward="flare"><i></i><span>Flare</span><b>${flareCost}★</b>${icon('check',16)}</span>
+        </div>
+      </div>
+      <div class="rf-log-places">
+        ${assignments.map(task=>`<button type="button" class="rf-postcard" data-shot="${task.id}">
+          <img alt="" loading="lazy" decoding="async" width="512" height="290">
+          <span class="rf-log-badges">
+            <span>${icon(task.light,14)}<b>${departureByName(task.start)!.district}</b></span>
+            <span data-stars></span>
+          </span>
+          <span class="rf-log-caption">
+            <strong>${task.title}</strong>
+            <span class="rf-log-row">${compositions[task.style]}${icon('forward',17)}</span>
+          </span>
+        </button>`).join('')}
+      </div>
+    </section>
+    ${albumMarkup}
   </div>
   <footer>
     <span data-log-hint></span>
@@ -64,7 +99,8 @@ export const journalMarkup=`<dialog class="rf-journal" aria-labelledby="rf-log-t
   </footer>
 </dialog>`
 
-interface Actions {
+interface Actions extends Pick<DriveSettingsActions,'onModel'|'onFinish'|'onWeather'> {
+  onWetness():void
   passport:Passport
   onPause():void
   onTeleport(place:Destination):void
@@ -73,15 +109,64 @@ interface Actions {
 }
 
 /** Actual frames from the game. Images are requested only on first open.
- * Choosing a picture starts a new drive but never changes car or weather. */
-export function bindJournal(root:HTMLElement,actions:Actions,signal:AbortSignal,t:(s:string)=>string) {
+ * Revisit also restores the saved light, car, paint, weather and road. */
+export function bindJournal(root:HTMLElement,actions:Actions,signal:AbortSignal,t:(s:string)=>string,
+    album:Album,requestPhoto:(id:string)=>void) {
   const book=actions.passport
   const dialog=root.querySelector<HTMLDialogElement>('.rf-journal')!
-  const open=bindDrivingDialog(dialog,signal,actions.onPause)
   const find=<E extends HTMLElement=HTMLElement>(s:string)=>dialog.querySelector<E>(s)!
   const tally=root.querySelector<HTMLElement>('[data-stamp-total]')!
   const match=find<HTMLInputElement>('[name=postcard-light]')
   let grid=false
+  const gallery=bindAlbum(dialog,album,signal,t,(site,item)=>{
+    dialog.close()
+    if(grid)actions.onSource('atlas')
+    actions.onLighting(item.light)
+    actions.onWeather(item.weather)
+    if((item.weather==='rain')!==item.wet)actions.onWetness()
+    actions.onModel(item.model)
+    if(book.canUse(item.finish))actions.onFinish(item.finish)
+    actions.onTeleport(site)
+  })
+  const open=bindDrivingDialog(dialog,signal,actions.onPause,gallery.reset)
+  const score=book.portfolio
+  const tabs=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-page]'))
+  function show(page:string) {
+    for(const tab of tabs)tab.setAttribute('aria-pressed',String(tab.dataset.page===page))
+    find('.rf-stamps').hidden=page!=='stamps'
+    find('.rf-assignments').hidden=page!=='shots'
+    find('.rf-album').hidden=page!=='album'
+    find('footer label').hidden=page==='album'
+    find('.rf-log-scroller').scrollTop=0
+    if(page==='album')void gallery.show()
+    else gallery.reset()
+    if(page==='shots'){
+      find('[data-points]').textContent=score.stars+' / '+assignments.length*3
+      find('[data-reward=flare]').classList.toggle('earned',book.canUse('flare'))
+      for(const task of assignments){
+        const tile=find(`[data-shot="${task.id}"]`)
+        const img=tile.querySelector('img')!
+        if(!img.hasAttribute('src'))img.src=photos[`../data/postcards/shot-${task.id}.jpg`]??
+          photos[`../data/postcards/${task.id}.jpg`]
+        const n=score.best(task.id)
+        tile.querySelector('[data-stars]')!.textContent=stars(n)
+        tile.setAttribute('aria-label',[t(task.title),t(task.subject),t(task.light),t(compositions[task.style]),n+'/3'].join(' · '))
+      }
+    }
+    find('[data-log-hint]').textContent=t(page==='shots'?'Pick a scene. Open Photo mode to line up your shot.':
+      page==='album'?'Download your favorites before clearing site data.':
+      grid?'Choose a place to drive on offline streets.':'Choose a picture to depart.')
+  }
+  for(const tab of tabs)tab.addEventListener('click',()=>show(tab.dataset.page!),{signal})
+  for(const task of assignments) {
+    find(`[data-shot="${task.id}"]`).addEventListener('click',()=>{
+      dialog.close()
+      if(grid)actions.onSource('atlas')
+      if(match.checked)actions.onLighting(task.light)
+      actions.onTeleport(departureByName(task.start)!)
+      requestPhoto(task.id)
+    },{signal})
+  }
   for(const place of places) {
     const button=find<HTMLButtonElement>(`[data-place="${place.id}"]`)
     button.addEventListener('click',()=>{
@@ -100,7 +185,7 @@ export function bindJournal(root:HTMLElement,actions:Actions,signal:AbortSignal,
   function refresh(id:string) {
     find('[data-tally]').textContent=`${book.count} / ${totalStamps}`
     find('[data-odometer]').textContent=book.distance<1000?`${Math.floor(book.distance)} m`:`${(book.distance/1000).toFixed(2)} km`
-    find('[data-log-hint]').textContent=t(grid?'Choose a place to drive on offline streets.':'Choose a picture to depart.')
+    show('stamps')
     for(const site of places) {
       const {metres,photo,trip}=book.page(site.id)!
       const goal=goals[site.id]

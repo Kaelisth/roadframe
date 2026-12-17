@@ -112,3 +112,57 @@
   .rf-film-dials [role=group] button {height:27px}
   .rf-print {inset-block:calc(var(--rf-above) + 40px) calc(var(--rf-below) + 11px);gap:6px}
 }
+
+/* The shot guide stays independent of the drawing buffer and never covers
+   the shutter, even when the lens dials scroll on very small displays. */
+.rf-shot-guide {
+  position:absolute;top:calc(var(--rf-above) + 55px);left:var(--rf-left);
+  background:#101926e8;border:1px solid #ffffff35;box-shadow:0 5px 22px #04091635;
+  border-radius:17px;backdrop-filter:blur(14px);font-size:12px;max-width:260px
+}
+.rf-shot-guide button {min-height:33px;gap:7px;padding:0 12px;border-radius:16px}
+.rf-shot-guide [data-lens=guide] {width:100%;justify-content:flex-start;line-height:1.3;text-align:left}
+.rf-shot-guide [data-lens=guide] svg,.rf-shot-guide b,.rf-print-info b {color:#ffcb7f}
+.rf-shot-guide [data-lens=guide] svg {fill:#ffcb7f40;flex:none}
+.rf-shot-guide [data-lens=guide] b {margin-left:auto;letter-spacing:.08em}
+.rf-shot-guide [data-lens=guide][aria-expanded=false] b,.rf-print-info :empty {display:none}
+#rf-challenge {padding:2px 12px 10px;line-height:1.55;color:#d9e4f5}
+#rf-challenge div {display:flex;align-items:baseline;gap:7px}
+#rf-challenge div:before {content:"○";text-align:center;min-width:12px;font-size:12px}
+#rf-challenge .earned {color:#71f9d3}
+#rf-challenge .earned:before {content:"✓"}
+#rf-challenge button {background:#ffffff17;margin:7px 0 3px;min-height:31px;font-size:12px;min-width:134px;width:100%}
+#rf-challenge small {display:block;font-size:11px;text-align:center;color:#ffcb88}
+.rf-shot-pin {
+  position:absolute;transform:translate(-50%,-50%) rotate(45deg);
+  width:15px;height:15px;border:2px solid #ffbb7e;border-radius:3px;
+  box-shadow:0 0 0 1px #000a,inset 0 0 0 1px #000a,0 0 12px #1116;pointer-events:none
+}
+.rf-shot-pin.rf-aligned {border-color:#62ffcb}
+.rf-print-info {
+  display:flex;gap:12px;position:absolute;right:0;bottom:calc(100% + 8px);height:36px;align-items:center;
+  font-size:12px;justify-content:flex-end;max-width:calc(100% - 130px);line-height:1.3;text-align:right
+}
+.rf-print-info em {font-style:normal;color:#76f5da}
+.rf-print [data-lens=keep] {background:#ffffff1a}
+.rf-print [data-lens=keep]:disabled {background:#49cbb41c;color:#84efd6}
+@media(max-width:710px){
+  .rf-print-info {gap:4px;flex-direction:column;justify-content:center;align-items:flex-end}
+  .rf-print-info:has(b:not(:empty),em:not(:empty)) small {display:none}
+  .rf-shot-guide {max-width:min(225px,56vw)}
+  .rf-shot-guide [data-lens=guide] {padding:0 10px;gap:4px}
+  .rf-studio .rf-framing-tip {top:calc(var(--rf-above) + 104px)!important}
+}
+@media(max-width:464px) {
+  .rf-print-info {max-width:calc(100% - 54px)}
+  .rf-print :is(a,button) {font-size:12px;padding-inline:8px;gap:4px}
+  .rf-print>div {gap:3px}
+}
+@media(max-width:353px) { .rf-print :is(a,button) svg {display:none} }
+@media(max-height:506px) {
+  .rf-shot-guide {top:calc(var(--rf-above) + 44px);font-size:11px;max-height:calc(100% - var(--rf-below) - var(--rf-above) - 143px);overflow:auto}
+  #rf-challenge {line-height:1.28}
+  #rf-challenge button {min-height:25px}
+  .rf-shot-guide [data-lens=guide] {min-height:29px}
+  .rf-print-info {bottom:calc(100% + 2px)}
+}

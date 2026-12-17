@@ -1,3 +1,7 @@
+import type { Album,ShotInfo } from '../game/album'
+import type { Passport } from '../game/passport'
+import type { Source } from '../map/types'
+import { bindGuide,shotGuide } from './shotGuide'
 import { lensLimits, type LensKey, type PhotoLens } from '../core/photo'
 import type { HudState } from './hud'
 import { bindDrivingDialog } from './drivingDialog'
@@ -6,6 +10,8 @@ import { letterPrint, encodePrint } from './print'
 import './studio.css'
 
 export interface StudioActions {
+  passport:Passport
+  photoPose():{altitude:number;lat:number;lon:number;aspect:number;source?:Source}
   photoReady():void
   beginPhoto():PhotoLens|undefined
   showPhotoCar():void
@@ -38,6 +44,7 @@ export const studioMarkup=`<dialog class="rf-studio" aria-label="Photo mode">
       ${controls.map(([key,glyph,label])=>`<button type="button" data-lens="${key}" aria-label="${label}" title="${label}" ${key==='reset'?'':`aria-pressed="${key==='car'}"`}>${icon(glyph,18)}</button>`).join('')}
     </nav>
   </header>
+  ${shotGuide}
   <small role="status" data-film-hint>Drag to orbit. Pinch or scroll to zoom.</small>
   <div class="rf-film-foot">
     <div class="rf-film-row">
@@ -56,10 +63,11 @@ export const studioMarkup=`<dialog class="rf-studio" aria-label="Photo mode">
     </div>
   </div>
   <section class="rf-print" hidden>
+    <span class="rf-print-info" role="status"><b data-rating></b><small data-print-size></small><em data-kept></em></span>
     <img alt="Captured photograph" draggable="false">
     <div>
       <button type="button" data-lens="back">${icon('reset',16)}Retake</button>
-      <small data-print-size></small>
+      <button type="button" data-lens="keep" title="Keep in local album">${icon('album',16)}<span>Keep</span></button>
       <a download>${icon('save',17)}Save PNG</a>
     </div>
   </section>
@@ -72,7 +80,7 @@ const hint='Drag to orbit. Pinch or scroll to zoom.'
 /** The native dialog owns all gestures, leaving the drive canvas, keys,
  * touch pedals and controller idle until the previous pause state returns. */
 export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSignal,
-  t:(s:string)=>string,state:()=>HudState|undefined) {
+  t:(s:string)=>string,state:()=>HudState|undefined,album:Album) {
   const dialog=root.querySelector<HTMLDialogElement>('.rf-studio')!
   const get=<T extends HTMLElement>(selector:string)=>dialog.querySelector<T>(selector)!
   const button=(key:string)=>get<HTMLButtonElement>(`[data-lens="${key}"]`)
@@ -89,6 +97,43 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   let url=''
   let generation=0
   let lastLight=''
+  let captured:{info:ShotInfo;png:Blob}|undefined
+  const guide=bindGuide(dialog,actions,signal,t,state,()=>lens,()=>{status.textContent=''})
+  const keep=button('keep')
+  const label=keep.querySelector('span')!,receipt=get('[data-kept]')
+
+  async function keepPhoto() {
+    if(!captured || keep.disabled)return
+    keep.disabled=true
+    const ticket=generation,{info,png}=captured
+    try {
+      await image.decode()
+      if(ticket!==generation || signal.aborted)return
+      const small=document.createElement('canvas')
+      const scale=Math.min(1,432/Math.max(info.width,info.height))
+      small.width=Math.round(info.width*scale)
+      small.height=Math.round(info.height*scale)
+      const ctx=small.getContext('2d')!
+      ctx.imageSmoothingQuality='high'
+      ctx.drawImage(image,0,0,small.width,small.height)
+      const thumb=await new Promise<Blob|null>(resolve=>small.toBlob(resolve,'image/jpeg',.86))
+      if(!thumb)throw new Error('No thumbnail')
+      const result=await album.keep(info,thumb,png)
+      if(ticket!==generation || signal.aborted)return
+      if(result==='unavailable')throw new Error('No album')
+      if(result==='full') {
+        receipt.textContent=t('Album full. Save PNG or free up space.')
+        keep.disabled=false
+        return
+      }
+      receipt.textContent=t(result==='session'?'Session only. Save PNG to keep a copy.':'In Travel book · Album')
+      label.textContent=t('Kept')
+    } catch {
+      if(ticket!==generation || signal.aborted)return
+      receipt.textContent=t('Album unavailable. Save PNG instead.')
+      keep.disabled=false
+    }
+  }
 
   function clearPrint() {
     ++generation
@@ -98,6 +143,10 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     link.removeAttribute('href')
     if (url) URL.revokeObjectURL(url)
     url=''
+    captured=undefined
+    receipt.textContent=''
+    keep.disabled=false
+    label.textContent=t('Keep')
     shutter.disabled=false
   }
   function finish() {
@@ -112,6 +161,7 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
 
   function redraw() {
     if (!lens) return
+    if(dialog.open && preview.hidden)guide.update()
     const v=lens[current]
     slider.value=String(v)
     output.value=current==='distance'?v.toFixed(1)+' m':current==='ev'?(v>0?'+':'')+v.toFixed(1)+' EV':
@@ -148,15 +198,21 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     status.classList.remove('rf-framing-tip')
     status.textContent=t('Developing photo…')
     try {
+      const shot=guide.snapshot()
       const print=actions.exposeFrame()
       if (!print) throw new Error('Capture unavailable')
-      const dimensions=print.width+' × '+print.height
+      const {width,height}=print
+      const dimensions=width+' × '+height
       letterPrint(print,details,caption,t,root.querySelector<HTMLImageElement>('.rf-google-credit img')!)
       const png=await encodePrint(print)
       if(ticket!==generation || !dialog.open || signal.aborted) return
       url=URL.createObjectURL(png)
-      link.download=`roadframe-${details.city.id}-${details.model}-${Date.now()}.png`
+      const created=Date.now()
+      const {city,model,finish,weather,preset:light,wet}=details
+      captured={png,info:{created,width,height,place:city.stop??city.id,model,finish,weather,light,wet,stars:shot?.stars??0}}
+      link.download=`roadframe-${city.id}-${model}-${created}.png`
       link.href=image.src=url
+      get('[data-rating]').textContent=guide.commit(shot)
       actions.photoReady()
       get('[data-print-size]').textContent=dimensions
       preview.hidden=false
@@ -183,6 +239,7 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   click('more',()=>adjust(1))
   click('less',()=>adjust(-1))
   click('back',back)
+  click('keep',()=>void keepPhoto())
   click('grid',()=>{
     grid.hidden=!grid.hidden
     button('grid').setAttribute('aria-pressed',String(!grid.hidden))
@@ -219,6 +276,7 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     } else {
       const factor=274/Math.max(468,Math.min(1260,area.clientWidth))
       lens.orbit((last.x-pos.x)*factor,(pos.y-last.y)*factor*.68)
+      guide.update()
     }
     pointers.set(e.pointerId,pos)
   },{signal})
@@ -242,8 +300,10 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     if (e.target===slider || !e.code.startsWith('Arrow')) return
     e.preventDefault()
     lens.orbit(e.code==='ArrowLeft'?-4:e.code==='ArrowRight'?4:0,e.code==='ArrowDown'?-2:e.code==='ArrowUp'?2:0)
+    guide.update()
   },{signal})
   function update() {
+    if(lens && preview.hidden)guide.update()
     const preset=state()?.preset
     if(preset && preset!==lastLight) {
       button('light').innerHTML=icon(preset,19)
@@ -253,6 +313,7 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   return {
     get open() {return dialog.open},
     update,
+    arm:guide.arm,
     openLens(paused:boolean) {
       if(dialog.open) return
       lens=actions.beginPhoto()
@@ -261,7 +322,7 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
         rise:lens.rise,shift:lens.shift,ev:0,roll:0,aperture:0}
       const details=state()
       get('[data-dial=aperture]').hidden=!details?.cinematic || details.quality==='fast'
-      status.textContent=t(hint)
+      status.textContent=guide.begin()?'':t(hint)
       status.classList.add('rf-framing-tip')
       update()
       choose('fov')

@@ -10,7 +10,7 @@ export { WHEEL_RADIUS } from './coachwork'
 
 export const finishes = {
   ember: '#ff590f', alpine: '#c4d3df', riviera: '#00a5ad', garnet: '#b61936', graphite: '#434d5d',
-  iris:'#7957e3',jade:'#047b58',aurum:'#e9912b',
+  iris:'#7957e3',jade:'#047b58',aurum:'#e9912b',flare:'#bb1b46',
 }
 export type Finish = keyof typeof finishes
 
@@ -312,7 +312,7 @@ export class Coupe {
 
   setFinish(finish: Finish) {
     this.paint.color.set(finishes[finish])
-    this.pearl.value.set(finish==='iris'?0x31bdfa:finish==='jade'?0x97e3ae:finish==='aurum'?0xffedd3:0)
+    this.pearl.value.set(finish==='iris'?0x31bdfa:finish==='jade'?0x97e3ae:finish==='aurum'?0xffedd3:finish==='flare'?0xffb831:0)
     this.paint.metalness=this.pearl.value.g?.69:.53
     this.paint.roughness=this.pearl.value.g?.197:.25
   }
