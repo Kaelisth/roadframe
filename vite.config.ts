@@ -15,6 +15,7 @@ export default defineConfig(({ command }) => ({
     rollupOptions: { output: {
       manualChunks(id) {
         if (id.endsWith('/src/renderers/WebGLRenderer.js')) return 'three'
+        if (id.includes('/src/vehicle/')) return 'vehicles'
       },
     } },
   },
