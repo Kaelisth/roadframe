@@ -286,7 +286,7 @@ function start(boot: Startup) {
     stream.reset()
     car.configure(model,city.driveSide)
     car.reset(city.heading)
-    view?.arrive(city.stop??city.id)
+    view?.arrive(city.stop??city.id,city.lat)
     landmarks?.update(car.position.x, car.position.z)
     constraint.reset(city.laneOffset??(city.id==='fuji'?1.84:0),city.id)
     debug.invalidate()
@@ -360,7 +360,7 @@ function start(boot: Startup) {
   function castShadows(){
     if(view&&quality==='high'){
       const shade=view.groundLight.moving
-      shade.begin(car.position.x,car.position.z,preset,weather)
+      shade.begin(car.position.x,car.position.z,preset,weather,view.keyLight)
       if(!photo||photo.showCar)shade.vehicle(car.position.x,car.position.z,car.heading,1,model)
       traffic.castShadows(shade)
       commuters?.castShadows(shade)
@@ -527,7 +527,7 @@ function start(boot: Startup) {
   traffic.setDriveSide(city.driveSide)
   traffic.setDistrict(city.id)
   constraint.reset(city.laneOffset??(city.id==='fuji'?1.84:0),city.id)
-  view?.arrive(city.stop??city.id)
+  view?.arrive(city.stop??city.id,city.lat)
   stream.setQuality(quality)
   view?.setQuality(quality)
   applyLighting(preset)

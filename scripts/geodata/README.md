@@ -131,3 +131,11 @@ python scripts/geodata/canyon.py ../us163 build
 ## 低矮灌木
 
 `node scripts/geodata/sprigs.mjs ../cc0-cache` 读取 Poly Haven 的 [Wild Rooibos Bush](https://polyhaven.com/a/wild_rooibos_bush) 模型（James Ray Cock、Jenelle van Heerden，[CC0](https://creativecommons.org/publicdomain/zero/1.0/)）。同一目录的 `scan.mjs` 也处理 [Sand Rocks Small 01](https://polyhaven.com/a/sand_rocks_small_01)（Rob Tuytel、Rico Cilliers，CC0），以 384 个三角面表现路边小石堆。灌木工具保留主干骨架，按连通性提取 142 个枝叶位置，展宽树冠。`sprigs.ts` 在这些位置生成近景折叶或中景叶簇。此处借用植物的分枝结构表现低矮旱生灌木，不能据此判断当地物种。
+
+## 天空与月面
+
+夜间地平坐标系使用固定恒星时 21.35 小时与各出发区的当地纬度。夏末构图可复现。月相、月亮在画面中的视直径、黄昏方向与星等经过艺术处理，不能用作观测预报。晴朗郊外可看见银河，城区则模拟灯光造成的天空增亮。
+
+- [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/)，NASA Scientific Visualization Studio，Ernie Wright。星图含 Hipparcos-2、Tycho-2 和 Gaia DR2（Gaia team/ESA）数据。使用 ICRF/J2000 天球投影的 4K 线性 EXR。在等效角度邻域中保留 6,822 个亮点，量化像素坐标、强度及偏色，另外积算低频弥散星光。
+- [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720/)，NASA Scientific Visualization Studio，Ernie Wright。Lunar Reconnaissance Orbiter Camera，NASA/GSFC/Arizona State University。由 LROC WAC 全球底色估计可见半球明暗，再在球面上计算光照。
+- 安装 ImageMagick 7，在仓库根目录执行 `node scripts/geodata/observatory.mjs ../svs-cache`。脚本验证输入数据的 SHA-256，构建和游戏本身都无需访问这些服务。署名也保存在下载版的第三方声明中。数据提供方未参与游戏制作。

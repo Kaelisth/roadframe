@@ -111,3 +111,63 @@ test('inline GLSL does not declare future-reserved identifiers',()=>{
     inspect(source)
   }
 })
+
+test('celestial basis maps declination to the local horizon, east to positive X, and preserves catalogue positions',async()=>{
+  const {toHorizon,resolveStars}=await load('visuals/observatory')
+  const {Vector3}=await import('three')
+  for(const lat of [-71,-37,0,35.6595,48.8738,84]) {
+    const m=toHorizon(lat,0)
+    const pole=new Vector3(0,0,1).applyMatrix3(m)
+    assert.ok(Math.abs(Math.asin(pole.y)*180/Math.PI-lat)<1e-6)
+    assert.ok(pole.z<0)
+    assert.ok(new Vector3(0,1,0).applyMatrix3(m).distanceTo(new Vector3(1,0,0))<1e-9)
+    assert.ok(Math.abs(m.determinant()-1)<1e-9)
+  }
+  const {centers,photometry}=resolveStars()
+  assert.equal(centers.length,6822*3)
+  assert.equal(photometry.length,6822*2)
+  const pt=new Vector3()
+  let sirius=Infinity
+  for(let i=0;i<centers.length;i+=3) {
+    pt.fromArray(centers,i)
+    assert.ok(Math.abs(pt.length()-1)<1e-6)
+    const ra=Math.atan2(pt.y,pt.x)*180/Math.PI
+    const dec=Math.asin(pt.z)*180/Math.PI
+    if(photometry[i/3*2]>.9)sirius=Math.min(sirius,Math.hypot(ra-101.287,dec+16.716))
+  }
+  assert.ok(sirius<.18)
+})
+
+test('a single, camera-relative point field follows the night mask and releases alongside the dome',async()=>{
+  const {CitySky}=await load('visuals/sky')
+  const {Vector3,Color}=await import('three')
+  const sky=new CitySky()
+  const night=()=>sky.set('night','clear',new Color(0x242341),new Vector3(1,2,3))
+  const move=()=>sky.advance(.035,true)
+  night()
+  sky.place(37.1,'monument')
+  move()
+  const stars=sky.mesh.children[0]
+  const m=stars.material.uniforms.uHorizon.value.clone()
+  assert.ok(stars.visible && stars.geometry.attributes.position.count>6000)
+  assert.ok(!stars.material.depthWrite)
+  sky.advance(.01,false)
+  assert.equal(stars.visible,false)
+  sky.place(48.8738,'paris')
+  sky.set('night','fog',new Color(),new Vector3(1,2,3))
+  move()
+  assert.equal(stars.visible,false)
+  night()
+  move()
+  assert.ok(stars.visible && !m.equals(stars.material.uniforms.uHorizon.value))
+  sky.set('day','clear',new Color(),new Vector3(1,2,3))
+  move()
+  assert.equal(stars.visible,false)
+  assert.equal(sky.mesh.children.length,1)
+  let disposed=0
+  for(const item of [sky.mesh.geometry,sky.mesh.material,stars.geometry,stars.material,sky.mesh.material.uniforms.airField.value])
+    item.addEventListener('dispose',()=>disposed++)
+  sky.dispose()
+  assert.equal(disposed,5)
+  assert.equal(sky.mesh.children.length,0)
+})

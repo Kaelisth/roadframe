@@ -16,6 +16,7 @@ export default defineConfig(({ command }) => ({
       manualChunks(id) {
         if (id.endsWith('/src/renderers/WebGLRenderer.js')) return 'three'
         if (id.endsWith('/src/map/grade.ts') || id.includes('/src/data/nob-hill.bin')) return 'grade'
+        if (id.endsWith('/src/visuals/sky.ts') || id.endsWith('/src/visuals/observatory.ts')) return 'celestial'
         if (id.endsWith('/src/visuals/landscape.ts')) return 'landscape'
         if (id.endsWith('/src/vehicle/garage.ts')) return 'garage'
         if (id.includes('/src/game/')) return 'expedition'

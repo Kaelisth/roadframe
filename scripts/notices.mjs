@@ -30,6 +30,12 @@ export async function notices() {
     'Contains modified Copernicus Sentinel data 2024, 2025\n' +
     'Vegetation, seasonal colour and shore masks derived from Sentinel-2 L2A, accessed via Earth Search.\n' +
     'https://registry.opendata.aws/sentinel-2-l2a-cogs/ · https://dataspace.copernicus.eu/',
+    'Night sky · NASA’s Scientific Visualization Studio, Ernie Wright · Deep Star Maps 2020\n' +
+    'https://svs.gsfc.nasa.gov/4851/ · Hipparcos-2, Tycho-2 and Gaia DR2 (Gaia team/ESA).\n' +
+    'Roadframe derived an angular point field and a reduced diffuse radiance map for artistic use.',
+    'Lunar albedo · NASA’s Scientific Visualization Studio, Ernie Wright · CGI Moon Kit\n' +
+    'https://svs.gsfc.nasa.gov/4720/ · LRO / LROC WAC, NASA/GSFC/Arizona State University.\n' +
+    'Near-side reflectance sampled by Roadframe. Illumination, phase and placement are artistic choices.',
     'Scans · Poly Haven · CC0 1.0 · https://polyhaven.com/license · https://creativecommons.org/publicdomain/zero/1.0/\n' +
     'Reduced meshes and baked colour · boulder_01 (Rico Cilliers), rock_07 (Jenelle van Heerden),\n' +
     'rock_face_01 (Dario Barresi), coast_rocks_03 (Rob Tuytel, Rico Cilliers).\n' +

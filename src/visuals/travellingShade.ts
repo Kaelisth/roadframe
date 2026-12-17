@@ -81,7 +81,7 @@ export class TravellingShade{
   private previousX=0
   private previousZ=0
 
-  begin(x:number,z:number,preset:LightingPreset,weather:WeatherKind){
+  begin(x:number,z:number,preset:LightingPreset,weather:WeatherKind,sun?:Vector3){
     const gpu=this.gpu??=receiver(this.chart.value)
     this.map.value=gpu.target.texture
     const k=pixels/span
@@ -89,8 +89,8 @@ export class TravellingShade{
     this.count=0
     const [sx,sy,sz]=atmospheres[preset].sunPosition
     const weight=preset==='dusk'?.586:preset==='day'?1:0
-    this.dx=-sx/sy*weight
-    this.dz=-sz/sy*weight
+    this.dx=-(sun?sun.x/Math.max(.193,sun.y):sx/sy)*weight
+    this.dz=-(sun?sun.z/Math.max(.193,sun.y):sz/sy)*weight
     this.wet=weather==='rain'
     this.alpha=weight?(preset==='day'?.51:.436)*(weather==='clear'?1:weather==='rain'?.46:.22):0
   }

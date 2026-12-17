@@ -11,6 +11,7 @@ import { atmospheres, composeAtmosphere, makeReflectionMap, type LightingPreset,
 import type { TileStream } from '../map/stream'
 import { StreetMirror } from '../visuals/streetMirror'
 import { GroundLight } from '../visuals/groundLight'
+import { skyVector } from '../visuals/observatory'
 import { CitySky, groundFinish } from '../visuals/sky'
 import { Landscape } from '../visuals/landscape'
 import { TireSpray } from '../visuals/spray'
@@ -57,6 +58,7 @@ export class DrivingScene {
   private baseDensity:number = atmospheres.night.fogDensity
   panorama=0
   private readonly budget = new ResolutionBudget()
+  private departure=''
   private readonly lightDirection = new Vector3()
   private readonly shadowAnchor = new Vector3(Infinity,0,Infinity)
   private shadowRevision = -1
@@ -167,6 +169,9 @@ export class DrivingScene {
   private applyAtmosphere() {
     const p = composeAtmosphere(this.preset, this.weather)
     this.background.setHex(p.background)
+    const desert=this.departure==='monument'
+    const clear=this.weather==='clear'
+    if(desert && clear)this.background.setHex(this.preset==='day'?0xa5bfd5:this.preset==='night'?0x282f4b:0xf3a17b)
     this.fog.color.copy(this.background)
     this.baseDensity = this.fog.density = p.fogDensity
     this.groundLight.chart.w = p.nightFactor
@@ -176,6 +181,18 @@ export class DrivingScene {
     this.sun.color.setHex(p.sun)
     this.sun.intensity = p.sunIntensity
     this.lightDirection.fromArray(p.sunPosition).normalize()
+    if(desert){
+      if(this.preset==='dusk'){
+        skyVector(234.55,4.36,this.lightDirection)
+        this.sun.intensity*=1.25
+        this.scene.environmentRotation.y=Math.atan2(p.sunPosition[2],p.sunPosition[0])
+          -Math.atan2(this.lightDirection.z,this.lightDirection.x)
+      }else if(this.preset==='night'){
+        skyVector(234.54,4.47,this.lightDirection)
+        this.sky.intensity*=.927
+      }
+    }
+    if(!desert||this.preset!=='dusk')this.scene.environmentRotation.y=0
     this.dome.set(this.preset, this.weather, this.background, this.lightDirection)
     this.shadowRevision = -1
     this.mirror.invalidate()
@@ -322,7 +339,14 @@ export class DrivingScene {
     this.refreshScenery()
   }
 
-  arrive(id:string) { this.rig.arrive(id) }
+  arrive(id:string,latitude=35.6595) {
+    this.rig.arrive(id)
+    this.departure=id
+    this.dome.place(latitude,id)
+    this.applyAtmosphere()
+  }
+
+  get keyLight(){return this.lightDirection}
   setCameraMode(mode: CameraMode) { this.rig.setMode(mode) }
 
   follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8) {
@@ -390,6 +414,7 @@ export class DrivingScene {
   render(stream: TileStream, wet: boolean, revision: number, paused = false) {
     this.renderer.info.reset()
     this.groundLight.moving.render(this.renderer)
+    this.dome.pixelScale(this.canvas.height)
     this.dome.mesh.position.copy(this.camera.position)
     const p = this.undercarriage
     const waterDepth=stream.basinFrame(this.plaza.basin)

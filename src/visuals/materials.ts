@@ -222,12 +222,14 @@ export class TileMaterials {
           if (uRural && vRoad.w>1.5 && vRoad.w<2.5) {
             float erode=smoothstep(.23,.72,outside+aggregate.g*.42);
             diffuseColor.rgb*=mix(vec3(.97,.93,.85),vec3(.61,.56,.5),erode)*(.62+aggregate.g*1.4);
+            #ifdef USE_NORMALMAP
             if(uDesert){
               vec2 shoulder=vec2(outside,vRoadDistance);
               float scatter=rfPavingNoise(shoulder*vec2(13.3,8.126),2048.);
               float rut=smoothstep(.04,.21,abs(outside-.524+.115*(scatter-.5)));
               diffuseColor.rgb*=mix(vec3(.41,.376,.359),vec3(.85,.71,.584),rut)*(.61+.81*scatter);
             }
+            #endif
           }
           if (!uRural && vRoad.w > 1.5 && vRoad.w < 2.5 && outside > .31) {
             // Running bond pavers. Metric UVs keep the stagger continuous
@@ -378,6 +380,13 @@ export class TileMaterials {
             }
           #endif`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+          // At grazing incidence the dry, porous shoulder breaks up the
+          // low sun's coherent reflection. Pooled water remains specular.
+          if(uDesert && vRoad.w<2.5) {
+            float dry=1.-uWetness;
+            reflectedLight.directSpecular*=1.-dry*.67;
+            reflectedLight.indirectSpecular*=1.-dry*.50;
+          }
           #ifdef USE_NORMALMAP
             // A delta sun or headlamp aligned with a 0.06-roughness pool can
             // send a single extreme HDR sample through every bloom mip. Model

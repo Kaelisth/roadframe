@@ -146,6 +146,10 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
           float smoked=mix(.48,.79,grazing);
           diffuseColor.a=uCarStyle>2.5?mix(.38,.726,grazing):uCarStyle>1.5?mix(.23,.62,grazing):smoked;
         }
+        // Finite sun disk. Subpixel clear-coat highlights at a glancing
+        // angle should retain their shape instead of flooding bloom.
+        float hotSpot=max3(outgoingLight);
+        if(hotSpot>1.94)outgoingLight*=(1.94+3.2*(1.-exp(-(hotSpot-1.94)*.3125)))/hotSpot;
         #include <opaque_fragment>`)
     strip.apply(shader)
   }
@@ -169,6 +173,8 @@ function details(head: Color, tail: Color, style:{value:number}) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPart > .5 ? .24 : roughness;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPart > .5 ? .62 : metalness;')
       .replace('#include <opaque_fragment>', `
+        float trimPeak=max3(outgoingLight);
+        if(trimPeak>2.)outgoingLight*=(2.+2.8*(1.-exp(-(trimPeak-2.)/2.8)))/trimPeak;
         if (vPart > 1.5) outgoingLight = diffuseColor.rgb * (vPart < 2.5 ? uHead : uTail);
         if(uSeries>2.5 && vPart>1.5){
           vec2 lightPos=vec2(abs(vFit.x),vFit.y);
