@@ -23,12 +23,12 @@ export class StreetView {
 
   invalidate() { this.last.x = Infinity }
 
-  update(camera: PerspectiveCamera, fog: number) {
+  update(camera: PerspectiveCamera, fog: number,height=camera.position.y) {
     camera.getWorldDirection(this.direction)
     const horizontal = Math.hypot(this.direction.x, this.direction.z)
     const dx = this.direction.x / (horizontal || 1), dz = this.direction.z / (horizontal || 1)
     const range = Math.max(90, Math.min(camera.far, 2.25 / fog))
-    const elevated = camera.position.y > 340
+    const elevated = height > 340
     if (camera.position.distanceToSquared(this.last) < 36 && dx*this.forwardX+dz*this.forwardZ > .999 &&
         Math.abs(camera.fov-this.lastFov) < 2 && camera.aspect === this.lastAspect &&
         this.range === range && Math.abs(this.direction.y-this.pitch)<.025 && elevated === this.elevated) return false
@@ -42,7 +42,7 @@ export class StreetView {
     this.elevated = elevated
     const half = Math.tan(camera.fov * Math.PI / 360)
     const depth = horizontal - half * Math.abs(this.direction.y)
-    this.wide = depth < .25 || camera.position.y > 40
+    this.wide = depth < .25 || height > 40
     this.slope = half * camera.aspect / Math.max(.25,depth) * 1.17 + .1
     return true
   }

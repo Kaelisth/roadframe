@@ -64,7 +64,7 @@ const library = /* glsl */ `
 const surface = /* glsl */ `
   float pane = 0.;
   vec3 interior = vec3(0.);
-  if (vFacadeUV.y < 0.) {
+  if (vFacadeUV.y < 0. && vWallStyle.z<8192.) {
     diffuseColor.rgb *= vec3(.60,.64,.66);
   } else if (abs(vFacadeSurface.x) < .5) {
     vec4 vWall = vec4(vFacadeUV.x,vWallStyle);
@@ -80,6 +80,9 @@ const surface = /* glsl */ `
     bool stone = paris || style>.69;
     float storey = max(3.,min(4.25,vWall.z/max(1.,floor(vWall.z/3.53+.5))));
     float lobby = min(vWall.z,storey+.74);
+    // A steep parcel has additional doors below its nominal ground
+    // floor. Retain the sill rhythm all the way to the downhill end.
+    if(vWall.w>=8192.)y=mod(y,lobby);
     float spacing = curtain ? 1.64 : stone ? 2.59 : 2.06;
     float bays = max(1.,floor(lengthX/spacing+.5));
     vec2 grid = vec2(facadeX*bays/lengthX, (y-lobby)/storey);

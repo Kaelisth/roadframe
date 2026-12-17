@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { DistrictArchive, preferArchive } from './archive'
+import { Grade } from './grade'
 import { offChart } from './woodland'
 import { Crossings } from './crossings'
 import { limitRim, rimBudget } from './tileMemory'
@@ -219,10 +220,12 @@ export class TileStream {
   private checkAt = 0
   private disposed = false
 
+  grade?:Grade
   constructor(private scene: THREE.Scene, private frame: LocalFrame, maxAnisotropy = 1,
     private light?: GroundLight, private readonly planOnly = false,
     launch?:{id:string;countryCode:string;mode:SourceMode}) {
     this.crossings=new Crossings(frame)
+    this.grade=Grade.at(frame)
     if (!planOnly) {
       this.furniture = new StreetFurniture(this.sightline)
       this.materials = new TileMaterials(maxAnisotropy, light, this.sightline)
@@ -382,6 +385,7 @@ export class TileStream {
     this.pool = new WorkerPool()
     this.current = this.frame.tileAt(0, 0)
     this.windowKey = ''
+    this.grade=Grade.at(this.frame)
     this.materials?.setRoadFrame(this.frame)
   }
 
@@ -425,7 +429,7 @@ export class TileStream {
       const trees=data.source==='mock' ? data.furniture.trees : offChart(data.furniture.trees,this.frame,cell.id)
       const lamps=data.source==='mock' ? data.furniture.lamps : offChart(data.furniture.lamps,this.frame,cell.id,true)
       if(trees!==data.furniture.trees || lamps!==data.furniture.lamps)data.furniture={...data.furniture,trees,lamps}
-      furniture.attach(root,data.furniture,this.quality)
+      furniture.attach(root,data.furniture,this.quality,Grade.tile(cell.id,this.frame.tileGroundSize(cell.id)))
     }
     if (!this.buildingsVisible) this.showBuildingObjects(root, false)
     for (const object of root.children) {
@@ -536,9 +540,10 @@ export class TileStream {
   }
 
   prepareView(camera: THREE.PerspectiveCamera, density: number) {
+    const height=camera.position.y-(this.grade?.elevation(camera.position.x,camera.position.z)??0)
     this.light?.update(camera.position.x,camera.position.z,this.cells.values(),this.buildingsVisible,
-      this.quality==='high' && camera.position.y<36)
-    if (!this.view.update(camera, density)) return
+      this.quality==='high' && height<36)
+    if (!this.view.update(camera, density,height)) return
     for (const cell of this.cells.values()) {
       if (!cell.root) continue
       cell.visibility?.update(this.view,cell.root)
@@ -550,6 +555,7 @@ export class TileStream {
   rebase(): void {
     this.crossings.invalidate()
     this.view.invalidate()
+    this.grade=Grade.at(this.frame)
     this.materials?.setRoadFrame(this.frame)
     for (const cell of this.cells.values()) this.position(cell)
   }

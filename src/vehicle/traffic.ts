@@ -6,6 +6,8 @@ import { bodyGeometry, fleetLights, fleetPaint, lamps, cabPaint, fleetModel } fr
 import type { Crossings } from '../map/crossings'
 import type { RoadHit, RoadIndex } from '../map/roadIndex'
 import type { DriveSide } from '../core/cities'
+import type { Grade } from '../map/grade'
+import { setIncline } from './attitude'
 import { roadSurfaceY } from '../map/roadSurface'
 
 const COUNT = fleetModel.length
@@ -326,24 +328,26 @@ export class Traffic {
 
   /** Simulation and the atlas always see all drivers. Compact the three GPU
    * batches independently for the road mirror and the actual driving lens. */
+  grade?:Grade
   prepareView(camera?: Camera) {
     const { eye, playerX, playerZ } = this
     if (camera) {
       this.view.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
       // On the main view, include the 15 m beam footprint at full wagon scale.
       // The camera below the road sees the lenses alone.
-      this.bound.radius = camera.position.y < 0 ? 3.4 : 17
+      this.bound.radius = camera.position.y < (this.grade?.elevation(playerX,playerZ)??0) ? 3.4 : 17
     }
     let row = 0
     for (const [i, driver] of this.drivers.entries()) {
       if (!driver.presence || driver.covered) continue
+      const level=driver.y+(this.grade?.elevation(driver.x,driver.z)??0)
       if (camera) {
-        this.bound.center.set(driver.x,driver.y+.8,driver.z)
+        this.bound.center.set(driver.x,level+.8,driver.z)
         if (!this.view.intersectsSphere(this.bound)) continue
       }
       // A short scale ease hides replacement of a removed road before a new spawn.
       const scale = driver.presence * driver.presence * (3 - 2 * driver.presence)
-      if (eye && eye.y < 10) {
+      if (eye && eye.y-level < 10) {
         const dx = driver.x - eye.x, dz = driver.z - eye.z
         // Fast overtakes can send a chase camera through another vehicle.
         // Exclude a car wholly behind the focal point while it covers the lens.
@@ -351,8 +355,8 @@ export class Traffic {
         const t = Math.max(0, Math.min(.78, (dx*ex+dz*ez)/Math.max(.1,ex*ex+ez*ez)))
         if ((dx-t*ex)**2+(dz-t*ez)**2 < 2.75**2) continue
       }
-      this.pose.position.set(driver.x, driver.y, driver.z)
-      this.pose.rotation.y = driver.yaw
+      this.pose.position.set(driver.x, level, driver.z)
+      setIncline(this.pose.rotation,this.grade,driver.x,driver.z,driver.yaw)
       const model=fleetModel[i]
       this.motion.setXYZ(row,model,driver.spin,driver.steer)
       this.pose.scale.set(scale,scale,scale*(model===2?.904:model===1 || model===4?1.043:1))

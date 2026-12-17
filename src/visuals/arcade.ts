@@ -5,7 +5,7 @@ export interface FacadeRun {
   x: number; z: number; nx: number; nz: number
   from: number; to: number; length: number
   base: number; top: number; height: number; seed: number
-  distance: number; nearest: number; clearance?: number; attic?: boolean
+  distance: number; nearest: number; clearance?: number; attic?: boolean; datum?:number
 }
 
 const iron = 0x2b3945, bronze = 0x816149, silver = 0x9baeb6
@@ -30,7 +30,7 @@ export function arcade(k: DetailKit, w: FacadeRun, region: string, nearby: Place
   const from = Math.max(w.from,w.nearest-52), to = Math.min(w.to,w.nearest+52)
   const mid = .5*(from+to), span = to-from
   if (span < .5) return
-  k.frame(x,z,nx,nz)
+  k.frame(x,z,nx,nz,w.datum)
   if (base < .65 && top > lobby-.4) {
     k.box(mid,.31,.058,span,.59,.16,0x4d4a49,.18)
     k.box(mid,lobby,.15,span,.26,.34,wall,.23)
@@ -45,6 +45,14 @@ export function arcade(k: DetailKit, w: FacadeRun, region: string, nearby: Place
       const salt = seed+i*101
       const lit = salt%4>0
       const bayClose = near && Math.abs(u-w.nearest)<28
+      const shelf=k.grade?.elevation(x+nz*u,z-nx*u)??0
+      const below=(w.datum??0)-shelf
+      if(below>2.91 && w.datum!==undefined) {
+        const landing=w.datum-Math.max(1,Math.round(below/lobby))*lobby
+        k.frame(x,z,nx,nz,landing)
+        k.box(u,lobby-.11,.21,bay+.17,.236,.52,trim,.51)
+        k.box(u,lobby-.275,.315,bay*.92,.06,.112,0xffe2ae,.13,lit?1.7:.26)
+      }else k.frame(x,z,nx,nz,w.datum)
       const paneHeight = lobby*.67
       // Load-bearing piers, projecting slab and steel kickplates.
       for (const s of [-1,1]) {
@@ -107,6 +115,7 @@ export function arcade(k: DetailKit, w: FacadeRun, region: string, nearby: Place
       }
     }
   }
+  k.frame(x,z,nx,nz,w.datum)
   if (height < lobby+1.6 || top < lobby+.45) return
   const first = Math.max(lobby,base), last = Math.min(top,near?31:19)
   const signWide = Math.min(length*.79,10.6,(height-lobby-.6)*.63)

@@ -70,7 +70,10 @@ export class DetailKit {
     this.signs.begin()
   }
 
-  frame(x: number, z: number, nx: number, nz: number) {
+  grade?:import('../map/grade').Grade
+  private datum=0
+  frame(x: number, z: number, nx: number, nz: number,datum?:number) {
+    this.datum=datum??this.grade?.elevation(x,z)??0
     this.x=x; this.z=z; this.nx=nx; this.nz=nz
   }
 
@@ -94,7 +97,7 @@ export class DetailKit {
     m[index+9] = -cr*sp*depth
     m[index+10] = (c*cp-s*sr*sp)*depth
     m[index+12] = this.x+c*u+s*v
-    m[index+13] = y
+    m[index+13] = y+this.datum
     m[index+14] = this.z-s*u+c*v
     m[index+15] = 1
     const colors = this.mesh.instanceColor!.array

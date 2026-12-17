@@ -19,6 +19,8 @@ export interface MeshData {
   facade?: Uint16Array
   /** First vertex of each near-field eligible wall, independent of index reordering. */
   wallStarts?: Uint32Array
+  /** Flat foundation height paired with each near wall. */
+  footings?:Float32Array
   /** Physical texture coordinates in metres, interleaved U/V. */
   uvs?: Float32Array
   /** Road batch only: width in metres, lanes, finish (-1 plaza, 0 asphalt, 1 paint, 2 kerb, 3 guardrail). */

@@ -135,7 +135,7 @@ export class StreetFurniture {
     this.warningLight.color.setRGB(.35 + 7.5 * night, .018 + .16 * night, .025 + .10 * night)
   }
 
-  attach(root: Group, data: TileData['furniture'], quality: Quality = 'high') {
+  attach(root: Group, data: TileData['furniture'], quality: Quality = 'high',grade?:import('../map/grade').Grade) {
     if (!data) return
     const pose = new Object3D()
     const add = (name: string, geometry: BufferGeometry, material: Material, count: number) => {
@@ -144,6 +144,7 @@ export class StreetFurniture {
       root.add(mesh)
       return mesh
     }
+    const ground=(p:Float32Array,j:number)=>grade?.elevation(p[j],p[j+1])??0
     const { lamps, trees } = data
     if (lamps.length) {
       const count = lamps.length / 4
@@ -151,7 +152,7 @@ export class StreetFurniture {
       const heads = add('Streetlight lenses', this.lamps, this.light, count)
       for (let i = 0; i < count; i++) {
         const j = i * 4
-        pose.position.set(lamps[j], lamps[j+3], lamps[j+1])
+        pose.position.set(lamps[j], lamps[j+3]+ground(lamps,j), lamps[j+1])
         pose.rotation.y = lamps[j+2]
         pose.updateMatrix()
         posts.setMatrixAt(i, pose.matrix)
@@ -165,7 +166,7 @@ export class StreetFurniture {
       const p=data.crossings
       const mesh=add('Signal gantries',this.signals.geometry,this.signals.material,p.length/4)
       for (let j=0;j<p.length;j+=4) {
-        pose.position.set(p[j],p[j+3],p[j+1])
+        pose.position.set(p[j],p[j+3]+ground(p,j),p[j+1])
         pose.rotation.y=p[j+2]
         pose.updateMatrix()
         mesh.setMatrixAt(j/4,pose.matrix)
@@ -176,7 +177,7 @@ export class StreetFurniture {
       const p=data.walks
       const mesh=add('Pedestrians',this.people.geometry,this.people.material,p.length/5)
       for (let j=0;j<p.length;j+=5) {
-        pose.position.set(p[j],p[j+4],p[j+1])
+        pose.position.set(p[j],p[j+4]+ground(p,j),p[j+1])
         pose.rotation.y=p[j+2]
         pose.scale.set(1,1,p[j+3])
         pose.updateMatrix()
@@ -191,7 +192,7 @@ export class StreetFurniture {
       const values = data.signs
       const mesh = add('Storefront signs', this.signs.geometry, this.signs.material, values.length / 6)
       for (let j = 0; j < values.length; j += 6) {
-        pose.position.set(values[j], values[j+2], values[j+1])
+        pose.position.set(values[j], values[j+2]+ground(values,j), values[j+1])
         pose.rotation.y = values[j+3]
         pose.scale.set(1, values[j+4], 1)
         pose.updateMatrix()
@@ -206,7 +207,7 @@ export class StreetFurniture {
       pose.scale.setScalar(1)
       pose.rotation.y = 0
       for (let j = 0; j < values.length; j += 3) {
-        pose.position.set(values[j], values[j+2], values[j+1])
+        pose.position.set(values[j], values[j+2]+ground(values,j), values[j+1])
         pose.updateMatrix()
         mesh.setMatrixAt(j / 3, pose.matrix)
       }
@@ -215,7 +216,7 @@ export class StreetFurniture {
     function plant(name: string, values: Float32Array, geometry: BufferGeometry, material: Material, shrub: boolean) {
       const mesh = add(name, geometry, material, values.length / 4)
       for (let j = 0; j < values.length; j += 4) {
-        pose.position.set(values[j], .035, values[j+1])
+        pose.position.set(values[j], .035+ground(values,j), values[j+1])
         pose.rotation.y = values[j+2]
         const scale = values[j+3], shape = Math.sin(values[j+2] * 1.73)
         pose.scale.set(scale * (1 + .09*shape), scale * (1 - .09*shape), scale)

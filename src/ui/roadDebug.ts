@@ -6,7 +6,7 @@ import type { RoadIndex } from '../map/roadIndex'
 import { roadSurfaceY } from '../map/roadSurface'
 
 const radius = 100
-const maxSegments = 384
+const maxSegments = 2048
 const verticesPerSegment = 6
 
 /** Each nearby centerline segment and its two car-center limits share one draw. */
@@ -54,7 +54,7 @@ export class RoadDebug {
 
   invalidate() { this.lastRevision = -1 }
 
-  update(x: number, z: number) {
+  update(x: number, z: number,grade?:import('../map/grade').Grade) {
     if (!this.lines) return
     if (this.lastRevision === this.index.revision && Math.hypot(x - this.lastX, z - this.lastZ) < 8) return
     this.lastX = x
@@ -66,12 +66,12 @@ export class RoadDebug {
     const geometry = this.lines.geometry
     const positions = geometry.getAttribute('position') as BufferAttribute
     let vertex = 0
-    for (const hit of hits) {
+    next:for (const hit of hits) {
       if (vertex >= maxSegments * verticesPerSegment) break
-      const dx = x - hit.ax
-      const dz = z - hit.az
-      const along = dx * hit.tx + dz * hit.tz
-      const across = dz * hit.tx - dx * hit.tz
+      const ax = x - hit.ax
+      const az = z - hit.az
+      const along = ax * hit.tx + az * hit.tz
+      const across = az * hit.tx - ax * hit.tz
       const chord = Math.sqrt(Math.max(0, radius * radius - across * across))
       // Trim even very long lines to the local inspection area.
       const from = Math.max(0, along - chord)
@@ -79,11 +79,17 @@ export class RoadDebug {
       if (to <= from) continue
       const half = Math.max(0, hit.width / 2 - this.halfCarWidth)
       const y = roadSurfaceY(hit.line.roadClass, hit.line.layer) + 0.022
-      for (const offset of [0, half, -half]) {
-        const ax = hit.ax - hit.tz * offset
-        const az = hit.az + hit.tx * offset
-        positions.setXYZ(vertex++, ax + hit.tx * from, y, az + hit.tz * from)
-        positions.setXYZ(vertex++, ax + hit.tx * to, y, az + hit.tz * to)
+      const a=hit.ax+hit.tx*from,b=hit.az+hit.tz*from,dx=hit.tx*(to-from),dz=hit.tz*(to-from)
+      const cuts=new Set([0,1])
+      const offsets=[0,half,-half]
+      if(grade)for(const off of offsets) grade.breaks(a-hit.tz*off,b+hit.tx*off,dx,dz,cuts)
+      const t=[...cuts].sort((a,b)=>a-b)
+      for(let i=1;i<t.length;i++){
+        if(vertex>=maxSegments*verticesPerSegment)break next
+        for (const off of offsets)for (let j=i-1;j<=i;j++) {
+          const px=a-hit.tz*off+dx*t[j],pz=b+hit.tx*off+dz*t[j]
+          positions.setXYZ(vertex++,px,y+(grade?.elevation(px,pz)??0),pz)
+        }
       }
     }
 

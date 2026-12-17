@@ -1,13 +1,15 @@
 import {
   BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, Scene, ShaderMaterial,
 } from 'three'
+import type { Grade } from '../map/grade'
+import { drape } from '../workers/drape'
 import { pointAt } from '../game/itinerary'
 import type { Guide } from '../game/session'
 import type { Point, Route, RoutePoint } from '../game/roadGraph'
 
 /** A single depth-tested ribbon. All markers share one buffer; only cursor
  * and clock change while driving. Layer selection comes from the route. */
-function ribbon(route:Route, goal:RoutePoint) {
+function ribbon(route:Route, goal:RoutePoint,grade?:Grade) {
   const xyz:number[]=[], st:number[]=[], indices:number[]=[]
   function pair(p:Point,y:number,nx:number,nz:number,s:number,kind:number,weld:boolean) {
     const i=xyz.length/3
@@ -36,6 +38,12 @@ function ribbon(route:Route, goal:RoutePoint) {
       pair(post,floor+j*3.65,tz*.29,-tx*.29,j,2,j>0)
     }
   }
+  if(grade)drape({positions:xyz,normals:[],indices,cut(a,b,t){
+    const i=xyz.length/3
+    for (const data of [xyz,st])for(let j=0;j<3;j++)
+      data.push(data[a*3+j]+t*(data[b*3+j]-data[a*3+j]))
+    return i
+  }},grade)
   const geo=new BufferGeometry()
   geo.setAttribute('position',new Float32BufferAttribute(xyz,3))
   geo.setAttribute('stamp',new Float32BufferAttribute(st,3))
@@ -47,7 +55,7 @@ export class Guidance {
   private active?:{mesh:Mesh<BufferGeometry,ShaderMaterial>; route:Route; goal:RoutePoint}
   private time=0
   constructor(private scene:Scene) {}
-  update(dt:number,guide?:Guide,delivery=false) {
+  update(dt:number,guide?:Guide,delivery=false,grade?:Grade) {
     if (!guide) { this.dispose();return }
     this.time+=dt
     if (!this.active || this.active.route!==guide.route || this.active.goal!==guide.goal) {
@@ -93,7 +101,7 @@ export class Guidance {
             #include <colorspace_fragment>
           }`,
       })
-      const mesh=new Mesh(ribbon(guide.route,guide.goal),material)
+      const mesh=new Mesh(ribbon(guide.route,guide.goal,grade),material)
       mesh.name='City run'
       mesh.renderOrder=2
       this.scene.add(mesh)

@@ -1,3 +1,5 @@
+import { Grade } from '../map/grade'
+import { drape } from './drape'
 import { mansard } from './mansard'
 import { spanInTile } from '../map/sights'
 import { Basin, dropAt } from './basin'
@@ -60,6 +62,9 @@ class Batch {
   private readonly uvs?: number[]
   private readonly roadInfo?: number[]
   private readonly near: number[] = []
+  private readonly footings:number[]=[]
+  datum=0
+  lower=0
   private readonly wallSpans: number[] = []
   private roadWidth = 0
   private laneCount = 0
@@ -78,7 +83,7 @@ class Batch {
 
   vertex(p: Point, y: number, tint: number, ao = 1, nx = 0, ny = 1, nz = 0, u = 0, v = 0): number {
     const index = this.positions.length / 3
-    this.positions.push(p.x, y, p.z)
+    this.positions.push(p.x, y+this.datum, p.z)
     this.colors.push(ao * srgb[(tint >> 16) & 255], ao * srgb[(tint >> 8) & 255], ao * srgb[tint & 255])
     this.normals.push(nx, ny, nz)
     this.uvs?.push(u, v)
@@ -117,11 +122,28 @@ class Batch {
     })
   }
 
-  wall(start: number, a: number, b: number, length: number, height: number, phase: number, slate:boolean) {
-    if (b-a >= 2.9 && this.positions[3*start+1] < 17) this.near.push(start)
+  cut(a:number,b:number,t:number) {
+    const index=this.positions.length/3
+    const mix=(data:number[],stride:number)=>{
+      for(let k=0;k<stride;k++){
+        const first=data[a*stride+k]
+        data.push(first+t*(data[b*stride+k]-first))
+      }
+    }
+    mix(this.positions,3);mix(this.normals,3);mix(this.colors,3)
+    if (this.uvs)mix(this.uvs,2)
+    if (this.roadInfo)mix(this.roadInfo,3)
+    return index
+  }
+
+  wall(start: number, a: number, b: number, length: number, height: number, phase: number, slate:boolean,plinth=false) {
+    if (!plinth && b-a >= 2.9 && this.positions[3*start+1]-this.datum < 17) {
+      this.near.push(start)
+      this.footings.push(this.datum)
+    }
     // Preserve the low twelve bits for the façade seed. The next bit flags
     // eligible roof fronts without a second copy of the roof polygons.
-    this.wallSpans.push(start,a,b,length,height,Math.round(phase/2.8)%4096+(slate?4096:0))
+    this.wallSpans.push(start,a,b,length,height,Math.round(phase/2.8)%4096+(slate?4096:0)+(plinth?8192:0))
   }
 
   private facadeData() {
@@ -154,6 +176,7 @@ class Batch {
     }
     return {
       ...(this.near.length && { wallStarts: Uint32Array.from(this.near) }),
+      ...(this.footings.some(v=>v!==0) && {footings:Float32Array.from(this.footings)}),
       ...(this.wallSpans.length && { facade: this.facadeData() }),
       positions: Float32Array.from(this.positions), normals, colors, indices: Uint32Array.from(this.indices),
       ...(this.uvs && { uvs: Float32Array.from(this.uvs) }),
@@ -175,12 +198,14 @@ export class TileBuilder {
   private readonly furniture: FurnitureSampler
   private readonly edges: RoadEdges
   private basin?:Basin
+  private grade?:Grade
   private crossing?:ReturnType<typeof spanInTile>
   private waySequence = 0
 
   private readonly landmarks: ReturnType<typeof landmarkFootprints>
 
   constructor(readonly span: number, id?: TileId, private readonly planOnly = false, private readonly compact = false) {
+    if (id && !planOnly)this.grade=Grade.tile(id,span)
     this.landmarks = id ? landmarkFootprints(id,span) : []
     this.furniture = new FurnitureSampler(span)
     this.edges = new RoadEdges(span)
@@ -230,7 +255,7 @@ export class TileBuilder {
 
   building(input: Point[][], height: number, base = 0, tint = 0xe1e2df, facadePhase = ((tint ^ Math.round(height * 10)) & 1023) * 2.8,
     surveyedHeight?: number, slate?:Point[][][]) {
-    const shadowLength = base === 0 ? Math.max(0.75, Math.min(3.4, height * 0.10)) : 0
+    const shadowLength = base === 0 && !this.grade ? Math.max(0.75, Math.min(3.4, height * 0.10)) : 0
     if (!(height > base) || !input.length || !overlapsTile(input[0], this.span, shadowLength)) return
     const rings = input.map(cleanRing).filter(r => r.length >= 3 && Math.abs(signedArea(r)) > 1e-6)
     if (!rings.length || this.landmarks.some(site => overlapsLandmark(site, rings))) return
@@ -242,6 +267,22 @@ export class TileBuilder {
     }
     this.furniture.frontage(rings[0], base, height, facadePhase)
     const batch = this.batches.buildings
+    if (this.grade) {
+      // Buildings sit on level footings. A solid plinth reaches under the
+      // downhill pavement. Source rings, not clipped pieces, set the datum.
+      let lo=Infinity,hi=-Infinity
+      const loop=rings[0]
+      for(let i=0;i<loop.length;i++){
+        const a=loop[i],b=loop[(i+1)%loop.length]
+        const count=Math.max(1,Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/13))
+        for(let j=0;j<count;j++) {
+          const v=this.grade.elevation(a.x+(b.x-a.x)*j/count,a.z+(b.z-a.z)*j/count)
+          lo=Math.min(lo,v);hi=Math.max(hi,v)
+        }
+      }
+      batch.datum=Math.max((lo+hi)*.5,hi-Math.min(height*.35,2.26))
+      batch.lower=lo-batch.datum-.73
+    }
     const phase = ((Math.round(facadePhase / 2.8) * 131) >>> 0) % 257 / 256
     const upper = !surveyedHeight && height >= 32 ? setback(rings,phase) : undefined
     const shoulder = upper ? height - (height-base) * (.20 + .08*phase) : height
@@ -300,6 +341,14 @@ export class TileBuilder {
         batch.vertex(a, top, tint, ao(top), nx, 0, nz, uA, top)
         batch.vertex(b, top, tint, ao(top), nx, 0, nz, uB, top)
         batch.vertex(b, bottom, tint, ao(bottom), nx, 0, nz, uB, bottom)
+        if (bottom===0 && batch.lower<-.735) {
+          const f=batch.vertex(a,batch.lower,tint,.62,nx,0,nz,uA,batch.lower)
+          batch.vertex(a,0,tint,.63,nx,0,nz,uA,0)
+          batch.vertex(b,0,tint,.63,nx,0,nz,uB,0)
+          batch.vertex(b,batch.lower,tint,.62,nx,0,nz,uB,batch.lower)
+          batch.wall(f,uA-edgeStart,uB-edgeStart,len,height,facadePhase,false,true)
+          batch.indices.push(f,f+1,f+2,f,f+2,f+3)
+        }
         batch.wall(start,uA-edgeStart,uB-edgeStart,len,height,facadePhase,slate&&ringIndex===0)
         batch.indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
       }
@@ -329,6 +378,7 @@ export class TileBuilder {
     if (this.planOnly) return
     this.edges.footprint(rings)
     this.furniture.footprint(rings)
+    this.batches.buildings.datum=this.grade?.elevation(portal.x,portal.z)??0
     stationShell(this.batches.buildings,portal,this.span)
   }
 
@@ -443,6 +493,10 @@ export class TileBuilder {
     const basin=this.basin?.active ? this.basin.drop : undefined
     this.basin?.land(this.batches.surfaces)
     this.edges.emit(this.batches.roads,this.furniture)
+    if(this.grade) {
+      drape(this.batches.roads,this.grade)
+      drape(this.batches.surfaces,this.grade)
+    }
     const meshes: Partial<Record<GroupName, MeshData>> = {}
     for (const key of batchNames) if (this.batches[key].indices.length) meshes[key] = this.batches[key].pack(this.compact)
     return { id, source, meshes, basin, plan: Int16Array.from(this.plan), centerlines: this.lines, furniture: this.furniture.finish() }

@@ -19,7 +19,7 @@ export function letterPrint(canvas:HTMLCanvasElement,state:HudState,caption:bool
   if (state.city.id==='tokyo' && state.source!=='Mock Fallback') credits.push('MLIT PLATEAU · CC BY 4.0')
   if (state.city.id==='fuji'||state.city.id==='gate') credits.push('Mapzen · USGS')
   if (state.city.id==='paris'||state.city.id==='eiffel') credits.push('© Ville de Paris · ODbL')
-  if (state.city.id==='san-francisco') credits.push('SF Public Works · PDDL')
+  if (state.city.id==='san-francisco') credits.push('Mapzen · USGS','SF Public Works · PDDL')
   const hybrid=state.google.status==='ready'
   const gradient=ctx.createLinearGradient(0,h,0,h-Math.max(k*(hybrid?10:5),caption?edge*4.8:0))
   gradient.addColorStop(0,caption||hybrid?'rgba(4,11,21,.77)':'rgba(4,11,21,.54)')

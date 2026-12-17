@@ -64,6 +64,7 @@ export class CameraRig {
     }
   }
 
+  grade?:import('../map/grade').Grade
   follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8) {
     const reset = snap || !this.initialized
     // Damp the angular bearing, not the absolute world position. Even when a
@@ -143,6 +144,15 @@ export class CameraRig {
         this.target.set(car.x + 3 * s, car.y + 1.3, car.z - 3 * c)
         targetFov = 29
         break
+    }
+    if(this.grade && this.mode!=='tiltshift') {
+      const surface=this.grade.elevation(car.x,car.z)
+      if(this.mode==='cockpit'){
+        this.target.y+=20*this.grade.rise(car.x,car.z,s,-c,7.5)
+      }else{
+        this.eye.y+=this.grade.elevation(this.eye.x,this.eye.z)-surface
+        this.target.y+=this.grade.elevation(this.target.x,this.target.z)-surface
+      }
     }
     const fov = reset ? targetFov : this.camera.fov + (targetFov - this.camera.fov) * (1 - Math.exp(-3.2 * dt))
     if (Math.abs(fov - this.camera.fov) > .0001) {

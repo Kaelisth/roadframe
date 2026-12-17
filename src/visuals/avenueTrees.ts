@@ -3,6 +3,9 @@ import {
   MeshDepthMaterial, MeshLambertMaterial, RGBADepthPacking,
   type Camera,type Group,
 } from 'three'
+import { Grade } from '../map/grade'
+import { LocalFrame } from '../core/geo'
+import { precincts } from '../map/woodland'
 import type { TreeChart } from '../map/woodland'
 import { Sections } from '../workers/sections'
 import { leafTexture } from './foliage'
@@ -17,6 +20,8 @@ const spreads=[.342,.405,.409,.266,.377,.308,.329]
 /** Parse only the current precinct. No scene nodes, per-tree matrices or
  * copies of unused inventory files in GPU memory. */
 export function inventory(id:TreeChart){
+  const source=precincts.find(p=>p.id===id)!.site
+  const grade=Grade.at(new LocalFrame(source.lon,source.lat))
   const data=new Sections(files[id])
   const trees=[]
   while(!data.done) {
@@ -25,7 +30,7 @@ export function inventory(id:TreeChart){
     const s=Math.sin(phase+height)
     const r=Math.min(7.6,Math.max(1.53,height*spreads[species]*(1+.123*s)))
     const leaf=new Color(palettes[species]).offsetHSL(.028*s,.082*Math.sin(z*1.32),.057*Math.cos(x))
-    trees.push({x,z,height,d,species,r,phase,leaf})
+    trees.push({x,z,height,d,species,r,phase,leaf,ground:grade?.elevation(x,z)??0})
   }
   return trees
 }
@@ -86,7 +91,7 @@ export class AvenueTrees {
       const level=range<56**2&&this.high?0:range<middle?1:2
       const {mesh,growth}=this.bands[level]
       const i=mesh.count++
-      this.matrix.makeRotationY(tree.phase).setPosition(tree.x,.017,tree.z)
+      this.matrix.makeRotationY(tree.phase).setPosition(tree.x,tree.ground-.083,tree.z)
       mesh.setMatrixAt(i,this.matrix)
       mesh.setColorAt(i,tree.leaf)
       growth.setXYZW(i,tree.r,tree.height,tree.d,tree.species)

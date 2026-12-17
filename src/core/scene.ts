@@ -18,6 +18,8 @@ import { CinematicPost, protectHighlights } from '../visuals/cinematicPass'
 import { pixelRatio, ResolutionBudget, type Quality } from '../visuals/quality'
 import { PhotoLens, photoRatio } from './photo'
 import { OrbitInput } from './orbit'
+import { hillside } from './hillside'
+import type { Grade } from '../map/grade'
 import { CameraRig, type CameraMode } from './cameraRig'
 export type { CameraMode } from './cameraRig'
 
@@ -55,6 +57,8 @@ export class DrivingScene {
   private readonly shadowAnchor = new Vector3(Infinity,0,Infinity)
   private shadowRevision = -1
   private deck = .35
+  private readonly undercarriage=new Vector3()
+  private readonly contactNormal=new Vector3(0,1,0)
   private readonly ground = new Mesh(
     new PlaneGeometry(7000,7000).rotateX(-Math.PI/2),
     this.plaza.material,
@@ -276,6 +280,18 @@ export class DrivingScene {
     this.cinematic.setFocus(lens.showCar?lens.focus:450,lens.aperture)
   }
 
+  setGrade(grade?:Grade) {
+    if(this.rig.grade===grade)return
+    this.rig.grade=grade
+    this.ground.geometry.dispose()
+    this.ground.geometry=hillside(grade)
+    if (grade) {
+      this.ground.position.x=(grade.lowX+grade.highX)*.5
+      this.ground.position.z=(grade.lowZ+grade.highZ)*.5
+    }else this.contactNormal.set(0,1,0)
+    this.refreshScenery()
+  }
+
   arrive(id:string) { this.rig.arrive(id) }
   setCameraMode(mode: CameraMode) { this.rig.setMode(mode) }
 
@@ -295,8 +311,14 @@ export class DrivingScene {
       this.cinematic.setSpeed(speed)
     }
     this.deck = car.y
-    this.ground.position.x = car.x
-    this.ground.position.z = car.z
+    this.undercarriage.copy(car)
+    const g=this.rig.grade
+    if(g) {
+      this.contactNormal.set(-g.rise(car.x,car.z,1,0,3.8),1,-g.rise(car.x,car.z,0,1,3.8)).normalize()
+    }else{
+      this.ground.position.x = car.x
+      this.ground.position.z = car.z
+    }
   }
 
   shift(dx: number, dz: number) {
@@ -336,7 +358,7 @@ export class DrivingScene {
   render(stream: TileStream, wet: boolean, revision: number, paused = false) {
     this.renderer.info.reset()
     this.dome.mesh.position.copy(this.camera.position)
-    const p = this.ground.position
+    const p = this.undercarriage
     const waterDepth=stream.basinFrame(this.plaza.basin)
     const visibility=this.weather==='fog'?0:this.weather==='rain'?.65:1
     this.fog.density=this.baseDensity*(1-.22*visibility*this.panorama)
@@ -345,7 +367,7 @@ export class DrivingScene {
     // for a city-wide shadow pass on every frame or following suspension bob.
     if (revision !== this.shadowRevision || p.distanceToSquared(this.shadowAnchor) > 18**2) {
       this.shadowRevision = revision
-      this.shadowAnchor.set(Math.round(p.x/12)*12, 0, Math.round(p.z/12)*12)
+      this.shadowAnchor.set(Math.round(p.x/12)*12,Math.round(p.y/6)*6, Math.round(p.z/12)*12)
       this.sun.target.position.copy(this.shadowAnchor)
       this.sun.position.copy(this.shadowAnchor).addScaledVector(this.lightDirection,285)
       this.renderer.shadowMap.needsUpdate = this.sun.castShadow
@@ -358,9 +380,9 @@ export class DrivingScene {
       this.waterMirror.dispose()
       stream.setWaterReflection(null)
     }
-    if (wet && this.quality === 'high' && this.camera.position.y < 22) {
+    if (wet && this.quality === 'high' && this.camera.position.y-this.deck < 22) {
       stream.prepareView(this.camera,this.fog.density)
-      const map = this.mirror.render(this.renderer, this.scene, this.camera, this.deck, revision, paused)
+      const map = this.mirror.render(this.renderer, this.scene, this.camera, this.deck, revision, paused,this.contactNormal,p)
       stream.setStreetReflection(map, this.mirror.projection)
     } else {
       this.mirror.dispose()

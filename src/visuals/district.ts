@@ -30,9 +30,10 @@ export function facingWalls(mesh: MeshData, pose: Transform, x: number, z: numbe
     const distance = Math.hypot(ax-dx*t/size,az-dz*t/size)
     if (distance > 88) continue
     const length=facade[j*4+1]/32, from=length-facade[j*4+8]/32, to=length-facade[j*4]/32
+    const datum=mesh.footings?.[i]??0
     result.push({
       x:pose.x+positions[k+6]*pose.scale-nz*from, z:pose.z+positions[k+8]*pose.scale+nx*from, nx,nz,
-      length,from,to,distance,nearest:to-t,base:positions[k+1],top:positions[k+4],height:facade[j*4+2]/32,seed:facade[j*4+3]&4095, attic:!!(facade[j*4+3]&4096),
+      length,from,to,distance,nearest:to-t,datum,base:positions[k+1]-datum,top:positions[k+4]-datum,height:facade[j*4+2]/32,seed:facade[j*4+3]&4095, attic:!!(facade[j*4+3]&4096),
     })
   }
 }
@@ -86,6 +87,7 @@ export class District {
     walls.sort((a,b)=>a.distance-b.distance)
     walks.sort((a,b)=>a.d-b.d)
     k.begin()
+    k.grade=this.stream.grade
     for (const p of portals.slice(0,11)) subway(k,p,region)
     const used = new Set<Place>()
     const occupied: Place[] = []

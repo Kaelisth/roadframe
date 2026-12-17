@@ -32,6 +32,10 @@ export class Landmarks {
     }
   }
 
+  setGrade(grade?:import('../map/grade').Grade) {
+    const root=this.active?.root
+    if(root)root.position.y=grade?.elevation(root.position.x,root.position.z)??0
+  }
   setNightFactor(factor: number) {
     this.night = Math.min(1, Math.max(0, factor))
     this.active?.lighting(this.night)

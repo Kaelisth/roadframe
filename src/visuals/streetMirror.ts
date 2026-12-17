@@ -23,7 +23,7 @@ export class StreetMirror {
 
   invalidate() { this.lastFrame = -Infinity }
 
-  render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, deck: number, revision: number, paused = false): Texture {
+  render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, deck: number, revision: number, paused = false,normal?:Vector3,contact?:Vector3): Texture {
     const scale=this.water?.28:.46
     const height = Math.round(Math.min(this.water?240:364, renderer.domElement.height*scale))
     const width = Math.round(Math.min(this.water?480:800, renderer.domElement.width*scale))
@@ -55,8 +55,15 @@ export class StreetMirror {
     this.direction.copy(forward)
     const eye = this.eye
     eye.position.copy(camera.position)
-    eye.position.y = deck*2-camera.position.y
-    forward.y *= -1
+    if(normal&&contact){
+      eye.position.addScaledVector(normal,2*(contact.dot(normal)-eye.position.dot(normal)))
+      forward.reflect(normal)
+      eye.up.copy(normal)
+    }else{
+      eye.position.y = deck*2-camera.position.y
+      forward.y *= -1
+      eye.up.set(0,1,0)
+    }
     eye.lookAt(forward.add(eye.position))
     eye.aspect = camera.aspect
     eye.fov = Math.min(133,camera.fov*1.13)

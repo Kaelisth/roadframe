@@ -262,7 +262,7 @@ function start(boot: Startup) {
     landmarks?.update(car.position.x, car.position.z)
     constraint.reset(city.id==='fuji'?1.84:0,city.id)
     debug.invalidate()
-    debug.update(0, 0)
+    debug.update(0, 0,stream.grade)
     traffic.reset()
     traffic.setDriveSide(city.driveSide)
     traffic.setDistrict(city.id)
@@ -340,7 +340,7 @@ function start(boot: Startup) {
     const wasPlaced = !!constraint.road
     const x=car.position.x,z=car.position.z
     const driving=wasPlaced && !paused && !document.hidden && !constraint.recovering
-    car.update(paused ? 0 : dt, constraint)
+    car.update(paused ? 0 : dt, constraint,stream.grade)
     if (driving && constraint.road && !constraint.recovering && Math.abs(car.speed)>.05) {
       passport.travel(city.id,constraint.road.source,Math.hypot(car.position.x-x,car.position.z-z),dt)
     }
@@ -361,7 +361,8 @@ function start(boot: Startup) {
       debug.invalidate()
     }
     updateStream()
-    if (!photo) debug.update(car.position.x, car.position.z)
+    if (!photo) debug.update(car.position.x, car.position.z,stream.grade)
+    view?.setGrade(stream.grade)
     view?.follow(car.position, car.heading, dt, !wasPlaced && !!constraint.road, car.speed, city.driveSide, constraint.road?.width)
     const movingDt = paused ? 0 : dt
     const current=constraint.road
@@ -370,8 +371,9 @@ function start(boot: Startup) {
       speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
     } : undefined)
     if (runs.active?.result) passport.mark(city.id,'trip',runs.active.source)
-    guidance?.update(movingDt,photo?undefined:runs.guiding,runs.active?.trip.mode==='delivery')
+    guidance?.update(movingDt,photo?undefined:runs.guiding,runs.active?.trip.mode==='delivery',stream.grade)
     stream.advanceStreetLife(movingDt, weather === 'rain')
+    traffic.grade=stream.grade
     traffic.advance(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
     const square=stream.crossings.square
     if(view && square && quality==='high' && googleState.status!=='ready' &&
@@ -385,6 +387,7 @@ function start(boot: Startup) {
       railway.update(square,atmospheres[preset].nightFactor)
     } else if(railway) {railway.dispose();railway=undefined}
     landmarks?.update(car.position.x, car.position.z)
+    landmarks?.setGrade(stream.grade)
     google?.update(car.position)
     view?.updateWeather(movingDt)
     view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && cameraMode === 'chase')

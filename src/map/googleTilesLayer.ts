@@ -111,7 +111,10 @@ function startTraversal(options: PhotoOptions, transport: GoogleTileSession, roo
         const hits = ray.intersectObject(model, true)
         if (hits.length) nearest = Math.min(nearest, hits[0].distance)
       }
-      if (Number.isFinite(nearest)) heights.push(elevation + groundBias + ray.ray.origin.y - nearest)
+      // Where surveyed relief exists the rendered deck already includes
+      // elevation. Estimate only the difference of the vertical datums.
+      const land=options.stream.grade?.elevation(car.x+dx,car.z+dz)??0
+      if (Number.isFinite(nearest)) heights.push(elevation + groundBias + ray.ray.origin.y - nearest-land)
     }
     // A passing tree, canopy or traffic scan on one ray should not lift the
     // reference street. Negative ellipsoid heights (e.g. NYC) are valid.

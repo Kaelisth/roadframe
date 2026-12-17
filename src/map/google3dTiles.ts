@@ -7,7 +7,7 @@ export interface Google3dState {
   attribution: string
 }
 
-export type PhotoStream = Pick<TileStream, 'onCenterlines' | 'setBuildingsVisible'>
+export type PhotoStream = Pick<TileStream, 'onCenterlines' | 'setBuildingsVisible' | 'grade'>
 
 export interface PhotoLayer {
   update(car: Vector3): void

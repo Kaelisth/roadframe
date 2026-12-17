@@ -1,6 +1,7 @@
 import { BoxGeometry, Color, InstancedMesh, Matrix4, type Scene, ShaderMaterial, Vector3 } from 'three'
 import { DEPARTURES } from '../core/cities'
-import { WORLD_SIZE, type LocalFrame } from '../core/geo'
+import { Grade } from '../map/grade'
+import { WORLD_SIZE, LocalFrame } from '../core/geo'
 import { atmospheres, composeAtmosphere, type LightingPreset, type WeatherKind } from './atmosphere'
 
 const files=import.meta.glob<string>('../data/atlas/horizon/*.bin',{query:'?url&inline',import:'default',eager:true})
@@ -71,12 +72,14 @@ export function skylineMesh(key:string) {
   mesh.layers.enable(1)
   mesh.frustumCulled=false
   mesh.renderOrder=5
+  const site=DEPARTURES.find(d=>d.id===key)
+  const relief=site&&Grade.at(new LocalFrame(site.lon,site.lat))
   const matrix=new Matrix4()
   for (let i=0;i<mesh.count;i++) {
     const v=(j:number)=>grid.getInt16(i*14+j*2,true)
     const x=v(0)*.5,z=v(1)*.5,w=v(2)*.25,d=v(3)*.25,yaw=v(4)/8000
     const bottom=v(5)*.5,top=v(6)*.5,c=Math.cos(yaw),s=Math.sin(yaw)
-    matrix.set(w*c,0,d*s,x, 0,top-bottom,0,(top+bottom)*.5, -w*s,0,d*c,z, 0,0,0,1)
+    matrix.set(w*c,0,d*s,x, 0,top-bottom,0,(top+bottom)*.5+(relief?.elevation(x,z)??0), -w*s,0,d*c,z, 0,0,0,1)
     mesh.setMatrixAt(i,matrix)
   }
   return mesh

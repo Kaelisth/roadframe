@@ -1,6 +1,8 @@
 import {
   CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3,
 } from 'three'
+import type { Grade } from '../map/grade'
+import { setIncline } from './attitude'
 import { garage, type VehicleModel } from './garage'
 import { roadSurfaceY } from '../map/roadSurface'
 import { Coupe, WHEEL_RADIUS, type Finish } from './coupe'
@@ -145,7 +147,11 @@ export class TestCar {
     return false
   }
 
-  update(dt: number, roads?: Pick<RoadConstraint, 'step'>) {
+  private ground=0
+  update(dt: number, roads?: Pick<RoadConstraint, 'step'>, grade?: Grade) {
+    // Suspension is integrated in road coordinates. At 120 km/h the lift
+    // of a steep street can exceed 30 cm within a single displayed frame.
+    this.position.y-=this.ground
     const {profile}=this
     const elapsed = Math.max(0, Math.min(dt, 0.05))
     const steps = Math.max(1, Math.ceil(elapsed * 120))
@@ -224,7 +230,9 @@ export class TestCar {
     }
     this.coupe.animateWheels(this.steering, this.wheelAngle)
     this.coupe.setBraking(this.braking)
-    this.mesh.rotation.y = -this.heading
+    this.ground=grade?.elevation(this.position.x,this.position.z)??0
+    this.position.y+=this.ground
+    setIncline(this.mesh.rotation,grade,this.position.x,this.position.z,-this.heading)
   }
 
   reset(heading=-Math.PI/2) {
@@ -237,7 +245,8 @@ export class TestCar {
     this.wheels.position.y = 0
     this.shadow.position.y = SHADOW_LIFT
     this.body.rotation.set(0, 0, 0)
-    this.mesh.rotation.y = -this.heading
+    this.ground=0
+    this.mesh.rotation.set(0,-this.heading,0,'YXZ')
   }
   dispose() {
     this.clearInput()
