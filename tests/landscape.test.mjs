@@ -75,7 +75,14 @@ test('each of nine compressed districts supplies local tiles and a drivable depa
 test('bounded gzip loader, corruption and cancellation never accept invalid tile data',async()=>{
   const url='data:application/octet-stream;base64,'+atlas('gate').toString('base64')
   const ctrl=new AbortController()
-  const db=await readAtlas(url,ctrl.signal)
+  const current=globalThis.fetch
+  let db
+  try {
+    globalThis.fetch=async()=>{ throw new Error('Portable map must not use the network stack') }
+    db=await readAtlas(url,ctrl.signal)
+  } finally {
+    globalThis.fetch=current
+  }
   assert.equal(db.size,6)
   assert.deepEqual(Array.from(db.keys()),Array.from(district('gate').keys()))
   ctrl.abort()

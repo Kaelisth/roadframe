@@ -397,9 +397,13 @@ function start(boot: Startup) {
     if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
       !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt)
     district?.update(car.position, city.id, quality === 'high' && googleState.status !== 'ready', atmospheres[preset].nightFactor)
-    view?.render(stream, wet, index.revision, paused)
+    // Keep the lightweight startup screen until the centre has geometry.
+    // Compiling an empty city can otherwise starve local map decoding.
+    if (!boot.waiting || index.readyAt(car.position.x,car.position.z)) {
+      view?.render(stream, wet, index.revision, paused)
+      if (boot.waiting) boot.ready()
+    }
     hud.instruments(time, car.position.x, car.position.z, car.heading, car.speed, car.throttle)
-    if (boot.waiting && index.readyAt(car.position.x,car.position.z)) boot.ready()
     elapsed += duration
     frames++
     if (elapsed >= 0.25) {

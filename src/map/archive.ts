@@ -34,9 +34,21 @@ export function unpackDistrict(buffer:ArrayBuffer) {
 }
 
 export async function readAtlas(url:string,signal:AbortSignal) {
-  const response=await fetch(url,{signal})
-  if (!response.ok || !response.body) throw Error('Missing street data')
-  const reader=response.body.pipeThrough(new DecompressionStream('gzip')).getReader()
+  if (signal.aborted) throw signal.reason
+  let stream:ReadableStream<Uint8Array<ArrayBuffer>>
+  if (url.startsWith('data:') && url.includes(';base64,')) {
+    // A bundled map is already in memory. It needs neither a request nor
+    // a network deadline when a slow device is compiling its first frame.
+    const bytes=atob(url.slice(url.indexOf(',')+1))
+    const raw=new Uint8Array(bytes.length)
+    for (let i=0;i<bytes.length;i++) raw[i]=bytes.charCodeAt(i)
+    stream=new Blob([raw]).stream()
+  } else {
+    const response=await fetch(url,{signal})
+    if (!response.ok || !response.body) throw Error('Missing street data')
+    stream=response.body
+  }
+  const reader=stream.pipeThrough(new DecompressionStream('gzip')).getReader()
   const chunks:Uint8Array[]=[]
   let size=0
   for (;;) {
@@ -63,8 +75,9 @@ export class DistrictArchive {
     if (!this.file || this.file.id!==city) {
       this.clear()
       const ctrl=new AbortController()
-      const timer=setTimeout(()=>ctrl.abort(),3500)
-      this.file={id:city,ctrl,promise:readAtlas(files['../data/atlas/'+city+'.bin'],ctrl.signal)
+      const url=files['../data/atlas/'+city+'.bin']
+      const timer=url.startsWith('data:')?undefined:setTimeout(()=>ctrl.abort(),6500)
+      this.file={id:city,ctrl,promise:readAtlas(url,ctrl.signal)
         .catch(()=>undefined).finally(()=>clearTimeout(timer))}
     }
     const sourceId={z:14,x:id.x>>1,y:id.y>>1}
