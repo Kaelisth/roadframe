@@ -130,4 +130,4 @@ python scripts/geodata/canyon.py ../us163 build
 
 ## 低矮灌木
 
-`node scripts/geodata/sprigs.mjs ../cc0-cache` 读取 Poly Haven 的 [Wild Rooibos Bush](https://polyhaven.com/a/wild_rooibos_bush) 模型（James Ray Cock、Jenelle van Heerden，[CC0](https://creativecommons.org/publicdomain/zero/1.0/)）。工具保留主干骨架，按连通性提取 142 个枝叶位置，展宽树冠。`sprigs.ts` 在这些位置生成近景折叶或中景叶簇。此处借用植物的分枝结构表现低矮旱生灌木，不能据此判断当地物种。
+`node scripts/geodata/sprigs.mjs ../cc0-cache` 读取 Poly Haven 的 [Wild Rooibos Bush](https://polyhaven.com/a/wild_rooibos_bush) 模型（James Ray Cock、Jenelle van Heerden，[CC0](https://creativecommons.org/publicdomain/zero/1.0/)）。同一目录的 `scan.mjs` 也处理 [Sand Rocks Small 01](https://polyhaven.com/a/sand_rocks_small_01)（Rob Tuytel、Rico Cilliers，CC0），以 384 个三角面表现路边小石堆。灌木工具保留主干骨架，按连通性提取 142 个枝叶位置，展宽树冠。`sprigs.ts` 在这些位置生成近景折叶或中景叶簇。此处借用植物的分枝结构表现低矮旱生灌木，不能据此判断当地物种。

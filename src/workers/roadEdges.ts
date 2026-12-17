@@ -227,6 +227,7 @@ export class RoadEdges {
             // Drop a solid shoulder below the road edge. Outside of a
             // bridge its final face feathers into the sculpted roadbed.
             const verge:Profile[]=s.layer!==0 ? [[0,-.004],[.31,-.058],[.38,-1.04]] :
+              s.country==='desert'?[[0,-.004],[.371,-.018],[.715,-.136],[1.624,-.461],[1.745,-1.17]]:
               [[0,-.004],[.47,-.051],[1.08,-.54],[1.08,-3.92]]
             const pieces=Math.ceil((hi-lo)*s.length/4.5)
             for(let j=0;j<pieces;j++)sweep(batch,s,side,mix(lo,hi,j/pieces),mix(lo,hi,(j+1)/pieces),verge,s.country==='desert'?0xb78565:s.country==='coast'?0x9b8e78:0x5f5e59,this.span)

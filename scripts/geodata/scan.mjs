@@ -84,6 +84,7 @@ for(const [id,tiers] of [
   for(const budget of tiers)models.push(bake(input,budget))
 }
 await writeFile(out+'rocks.bin',Buffer.concat(models))
+await writeFile(out+'gravel.bin',bake(await source('sand_rocks_small_01'),385))
 
 // JPEG luma carries albedo. Two signed, mean-centred chroma residuals
 // carry the tangent-plane gradient. Mipmaps and bilinear sampling work

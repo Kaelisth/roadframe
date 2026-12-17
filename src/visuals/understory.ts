@@ -5,7 +5,7 @@ import {
 import { dryShrub } from './sprigs'
 import { plant } from './soilShade'
 import { foothold } from '../map/foothold'
-import { rockKit } from './scans'
+import { gravel,rockKit } from './scans'
 import type { Habitat } from '../map/habitat'
 import { landUse } from '../map/habitat'
 import type { Grade } from '../map/grade'
@@ -134,6 +134,11 @@ function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean,high
     const mass=vegetationAt(grade.relief!,x,z)
     if(detail){
       if(coast&&(y<3.5||cover===landUse.ocean))continue
+      if(room>1.37 && room<9.8 && colony>.34 && k%6===0 && Math.sin(x*1.71-z*2.14)<.23){
+        const w=Math.min(room-.62,.62+colony*.857),spin=6.283*mass+z
+        const tint=choose(desert?[0xaf8777,0xac9a88,0x967766,0xa88a79,0x959077]:stones,colony)
+        patches.push({x,z,y:y-w*.057,w,h:w*.124,d:.86*w,band:-1,tint,angle:spin})
+      }
       if(room>11.5 || (room>4.7 && random()>.33) || random()>.36+colony*.625)continue
       const flowers=!desert && coast && colony>.73 && random()>.39
       const h=.26+.45*random()+.13*mass
@@ -190,11 +195,13 @@ export class Understory {
       desert?plot(parent,'Desert · dry scrub',dryShrub(false),this.stems,320):
         plot(parent,'Undergrowth · leaf sprays',leafCards(true),this.branches,1120),
       ...rocks.map((rock,i)=>plot(parent,'Scan · '+rock.name,rock,this.stone,caps[i])),
+      plot(parent,'Scan · loose stone fans',gravel(),this.stone,72),
       desert?plot(parent,'Desert · folded leaflets',dryShrub(true),this.stems,21):
         plot(parent,'Chaparral · branch and bud',twigs(true),this.stems,125),
     ]
     for(const [i,mesh] of this.bands.entries()) {
-      if(i<2)plant(mesh,.65,94)
+      if(i===this.bands.length-2)plant(mesh,.876,69)
+      else if(i<2)plant(mesh,.65,94)
       else if(i===2 || i===this.bands.length-1)plant(mesh,1.05,183)
       else plant(mesh,.668,176)
     }
@@ -296,9 +303,9 @@ export class Understory {
         }
         for(const p of patch.items){
           const u=p.x-x,v=p.z-z,d=u*u+v*v
-          const limit=p.band===2?(this.high?98:49):far
+          const limit=p.band===-1?27:p.band===2?(this.high?98:49):far
           if(d>=limit*limit||!visible(u,v,7))continue
-          let id=p.band
+          let id=p.band===-1?this.bands.length-2:p.band
           if(this.high){
             if(id===2&&d<(desert?31:22)**2&&buds.count<buds.instanceMatrix.count)id=this.bands.length-1
             else if((id===3||id===5)&&d<(36*p.w+5)**2){

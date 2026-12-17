@@ -1,4 +1,5 @@
 import { BufferAttribute,BufferGeometry } from 'three'
+import scree from '../data/scans/gravel.bin?url&inline'
 import stones from '../data/scans/rocks.bin?url&inline'
 
 export const rockTypes=['Boulder','Boulder · detail','Skittle','Skittle · detail','Crag','Crag · detail','Reef'] as const
@@ -7,12 +8,17 @@ export const rockTypes=['Boulder','Boulder · detail','Skittle','Skittle · deta
  * photographic mineral variation and burial AO. No glTF loader, network
  * request or geometry cache remains behind when a player leaves the area. */
 export function rockKit(coast:boolean) {
-  const bytes=Uint8Array.from(atob(stones.slice(stones.indexOf(',')+1)),c=>c.charCodeAt(0))
+  return meshesFrom(stones,coast?rockTypes:rockTypes.slice(0,4))
+}
+
+export function gravel(){return meshesFrom(scree,['Gravel fan'])[0]}
+
+function meshesFrom(src:string,names:readonly string[]) {
+  const bytes=Uint8Array.from(atob(src.slice(src.indexOf(',')+1)),c=>c.charCodeAt(0))
   const view=new DataView(bytes.buffer)
   const meshes:BufferGeometry[]=[]
   let offset=0
-  for(const title of rockTypes){
-    if(!coast&&meshes.length===4)break
+  for(const title of names){
     const n=view.getUint16(offset,true),m=view.getUint16(offset+2,true)
     const positions=new Float32Array(3*n),colors=new Float32Array(3*n),triangles=new Uint16Array(3*m)
     offset+=4
