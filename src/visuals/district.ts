@@ -1,3 +1,4 @@
+import { hasShowcase } from '../map/scrambleFronts'
 import type { Scene, Vector3 } from 'three'
 import type { LocalFrame } from '../core/geo'
 import type { RoadIndex } from '../map/roadIndex'
@@ -105,7 +106,8 @@ export class District {
     }
     const survey=this.frame.toLocal(139.7004,35.6595)
     const streets = new Set<string>()
-    if (region==='tokyo' && Math.hypot(x-survey.x,z-survey.z)<111 && this.stream.stats().source!=='mock') {
+    const measured=region==='tokyo' && this.stream.stats().source!=='mock'
+    if (measured && Math.hypot(x-survey.x,z-survey.z)<111) {
       this.hachikoPlaza(k,survey.x,survey.z)
       streets.add('道玄坂')
       streets.add('神宮通り')
@@ -143,6 +145,7 @@ export class District {
         const front = this.roads.query(px,pz,13).filter(s=>s.line.layer===0)
         if (front.length) wall.clearance=Math.min(...front.map(s=>s.distance-s.width/2))
       }
+      if (measured && hasShowcase(wall.seed,wall.x-survey.x,wall.z-survey.z)) continue
       if (region==='tokyo' && wall.seed===2289 &&
           Math.hypot(wall.x-survey.x-60,wall.z-survey.z-39)<40) continue
       arcade(k,wall,region,places,used)

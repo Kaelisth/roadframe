@@ -1,3 +1,4 @@
+import { hasShowcase } from '../map/scrambleFronts'
 import profiles from '../data/shibuya.bin?url&inline'
 import { mercatorOf, SPAWN, tileCorner, WORLD_SIZE } from '../core/geo'
 import { BUILDING_COLORS } from '../core/palette'
@@ -75,6 +76,8 @@ export function measured(id:TileId, span:number,builder:TileBuilder,cx:number,cz
     const landmark = landmarks.length > 0 && levels[0].polygons.some(p =>
       landmarks.some(site => overlapsLandmark(site, p.map(r => r.map(local)))))
     const height = levels[levels.length - 1].top
+    const start=levels[0].polygons[0][0][0]
+    const bespoke=hasShowcase(phase,start.x,start.z)
     let base = 0, resident = false
     for (const { top, polygons, slate } of levels) {
       for (const polygon of polygons) {
@@ -85,7 +88,7 @@ export function measured(id:TileId, span:number,builder:TileBuilder,cx:number,cz
         if (landmark || !overlapsTile(outer, span, 4)) continue
         if (!base) resident = true
         builder.building(rings, top, base, BUILDING_COLORS[phase % BUILDING_COLORS.length],
-          phase * 2.8, height,slate?.map(poly=>poly.map(r=>r.map(local))))
+          phase * 2.8, height,slate?.map(poly=>poly.map(r=>r.map(local))),bespoke)
       }
       base = top
     }

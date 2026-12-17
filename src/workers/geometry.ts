@@ -263,7 +263,7 @@ export class TileBuilder {
   }
 
   building(input: Point[][], height: number, base = 0, tint = 0xe1e2df, facadePhase = ((tint ^ Math.round(height * 10)) & 1023) * 2.8,
-    surveyedHeight?: number, slate?:Point[][][]) {
+    surveyedHeight?: number, slate?:Point[][][], bespoke=false) {
     const shadowLength = base === 0 && !this.grade ? Math.max(0.75, Math.min(3.4, height * 0.10)) : 0
     if (!(height > base) || !input.length || !overlapsTile(input[0], this.span, shadowLength)) return
     const rings = input.map(cleanRing).filter(r => r.length >= 3 && Math.abs(signedArea(r)) > 1e-6)
@@ -295,7 +295,7 @@ export class TileBuilder {
       lodge(batch,rings,this.span,height,batch.lower,this.rural==='iroha',Math.abs(Math.round(facadePhase/2.8)))
       return
     }
-    this.furniture.frontage(rings[0], base, height, facadePhase)
+    if(!bespoke)this.furniture.frontage(rings[0], base, height, facadePhase)
     const phase = ((Math.round(facadePhase / 2.8) * 131) >>> 0) % 257 / 256
     const upper = !surveyedHeight && height >= 32 ? setback(rings,phase) : undefined
     const shoulder = upper ? height - (height-base) * (.20 + .08*phase) : height

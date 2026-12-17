@@ -67,12 +67,12 @@ export class Structure {
       this.ox+a[0]+dx*.5,a[1]+dy*.5,this.oz+a[2]+dz*.5,1)
     set.add(color,glow,0)
   }
-  join(group:Group,canyon=false) {
+  join(group:Group,canyon=false,decorate?:(shader:import('three').WebGLProgramParametersWithUniforms)=>void) {
     const night={value:1}
     const material=new MeshStandardMaterial({roughness:.52,metalness:.19})
     const depth=new MeshDepthMaterial({depthPacking:RGBADepthPacking})
     material.name='Painted structural steel and cut stone'
-    material.customProgramCacheKey=()=>canyon?'concrete-arches':'structural-frame'
+    material.customProgramCacheKey=()=>decorate?'shelf-details':canyon?'concrete-arches':'structural-frame'
     material.onBeforeCompile=shader=>{
       shader.uniforms.uFloodlights=night
       const varying='varying vec3 vFramePos; flat varying vec2 vFinish; flat varying float vPlane;'
@@ -107,6 +107,7 @@ export class Structure {
             float haze=1.-exp(-.19*pow(fogDensity*vFogDepth,2.));
             gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,haze);
           #endif`)
+      decorate?.(shader)
     }
     const beams=[this.prism.build(group,material,depth,false),this.pipe.build(group,material,depth,true)]
     return {

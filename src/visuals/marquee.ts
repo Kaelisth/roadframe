@@ -12,16 +12,15 @@ export function frontage(edge:Edge,structure:Structure) {
   const len=Math.hypot(X-x,Z-z),a=(X-x)/len,b=(Z-z)/len
   const yaw=Math.atan2(b,-a)
   function at(u:number,d:number) {return [x+u*a+b*d,z+u*b-a*d] as const}
-  function bar(u:number,y:number,v:number,w:number,h:number,d:number,color:number,glow=0) {
+  function bar(u:number,y:number,v:number,w:number,h:number,d:number,color:number,glow=0,recipe=0) {
     const [cx,cz]=at(u,v)
-    structure.box(cx,y,cz,w,h,d,color,glow,0,yaw)
+    structure.box(cx,y,cz,w,h,d,color,glow,recipe,yaw)
   }
   return {len,yaw,bar,at}
 }
 
 const metal=0x333945,back=0x141623,edge=0x777888
 export class Marquee {
-  readonly art=playbills()
   private readonly pos:number[]=[]
   private readonly uv:number[]=[]
   private readonly index:number[]=[]
@@ -29,10 +28,10 @@ export class Marquee {
   private readonly sizes:number[]=[]
   private readonly night={value:1}
   private readonly time={value:0}
-  constructor(private m:Structure) {}
+  constructor(private m:Structure,readonly art=playbills(),private label='Times Square · theatre programmes') {}
 
   panel(wall:Edge,y:number,height:number,id:number,options:{from?:number;to?:number;out?:number;
-    lights?:number;brightness?:number;sag?:number;feet?:boolean}={}) {
+    lights?:number;brightness?:number;sag?:number;feet?:boolean;flush?:boolean}={}) {
     const {bar,len,at}=frontage(wall,this.m)
     const {out=.79,sag=0,brightness=1,lights=0,from=0,to=len,feet=false}=options
     const w=to-from
@@ -50,12 +49,14 @@ export class Marquee {
       if (!i) continue
       const k=n+(i-1)*2
       this.index.push(k,k+1,k+3,k,k+3,k+2)
+      if(options.flush)continue
       const [X,Z]=at(from+w*(i-1)/steps,rise((i-1)/steps))
       const trim=frontage([X,Z,x,z],this.m)
       trim.bar(trim.len/2,y+height*.5,-.184,trim.len+.04,height+.266,.312,back)
       for(const v of [y-.037,y+height+.037])
         trim.bar(trim.len/2,v,-.063,trim.len+.028,.08,.135,metal)
     }
+    if(options.flush)return
     const legs=Math.max(2,Math.ceil(w/7))
     for(let i=0;i<=legs;i++) {
       const t=i/legs,u=from+t*w,d=rise(t)
@@ -80,7 +81,7 @@ export class Marquee {
     g.setAttribute('cell',new Float32BufferAttribute(this.faces,4))
     g.setAttribute('dims',new Float32BufferAttribute(this.sizes,4))
     const m=new MeshBasicMaterial({map:this.art.texture})
-    m.name='Broadway · LED cabinets'
+    m.name=this.label+' · LED cabinets'
     m.onBeforeCompile=s=>{
       s.uniforms.uHour=this.night
       s.uniforms.uShow=this.time
@@ -124,7 +125,7 @@ export class Marquee {
         `)
     }
     const mesh=new Mesh(g,m)
-    mesh.name='Times Square · theatre programmes'
+    mesh.name=this.label
     mesh.layers.enable(1)
     group.add(mesh)
     const time=this.time,night=this.night

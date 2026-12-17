@@ -8,6 +8,7 @@ const RANGE = STEP*SIZE/2
 export interface LampField {
   root: Group
   trees:readonly {x:number;z:number;r:number}[]
+  shops?:readonly {x:number;z:number;r:number;warm:boolean;power:number}[]
   lamps?:readonly {x:number;z:number;kelvin:number;h:number;kind:number}[]
 }
 type Source = { root?: Group; data?: TileData }
@@ -48,6 +49,10 @@ export class GroundLight {
       const x=origin.x+t.x*unit,z=origin.z+t.z*unit
       this.spot(x,z,t.r*1.62,2,119)
       this.spot(x,z,1.89,2,255)
+    }
+    for(const d of field.shops??[]) {
+      if(Math.abs(d.x-cx)>span||Math.abs(d.z-cz)>span)continue
+      this.spot(origin.x+d.x*unit,origin.z+d.z*unit,d.r*unit,d.warm?0:1,d.power)
     }
     for (const l of field.lamps??[]) {
       if(Math.abs(l.x-cx)>span||Math.abs(l.z-cz)>span)continue

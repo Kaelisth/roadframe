@@ -1,6 +1,7 @@
 import type { Group, Scene, Camera } from 'three'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
 import { precincts } from '../map/woodland'
+import { SPAWN } from '../core/geo'
 import { ROAD_TRIPS } from '../core/cities'
 import { midtown } from '../map/avenues'
 
@@ -20,6 +21,7 @@ const places=[
     ...site,range:id==='san-francisco'?1820:radius+(id==='eiffel'?510:282),
     load:()=>import('./boulevards').then(m=>()=>m.boulevards(id)),
   })),
+  {...SPAWN,range:355,load:()=>import('./hachikoShops').then(m=>m.hachikoShops)},
   {...midtown,range:545,load:()=>import('./broadway').then(m=>m.broadway)},
 ]
 

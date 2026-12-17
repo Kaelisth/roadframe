@@ -151,3 +151,71 @@ test('bounded shared frame batch releases all private GPU owners on disposal',as
     else delete globalThis.document
   }
 })
+
+test('thirteen shop elevations retain the PLATEAU edges, floor counts and tint records without identifying unrelated buildings',async()=>{
+  const { hasShowcase }=await load('map/scrambleFronts')
+  const { default:fronts }=await server.ssrLoadModule('/src/data/shibuya-fronts.json')
+  const sites=readProfiles().filter(b=>{
+    const p=b.levels[0].polygons[0][0][0]
+    return hasShowcase(b.phase,p.x,p.z)
+  })
+  assert.equal(sites.length,5)
+  assert.equal(Object.keys(fronts).length,13)
+  const same=(p,x,z)=>Math.hypot(p.x-x,p.z-z)<.01
+  for(const {edge:[x,z,X,Z],height,tones} of Object.values(fronts)) {
+    assert.ok([4,7,8,9].includes(tones.length))
+    assert.ok(tones.every(t=>/^[a-f0-9]{6}$/.test(t)))
+    assert.ok(sites.some(({levels})=>levels.some(({top,polygons})=>{
+      const loop=polygons[0][0]
+      return Math.abs(top-height)<.05 && loop.some((p,i)=>same(p,X,Z) && same(loop[(i+1)%loop.length],x,z))
+    })),[x,z,X,Z].join(','))
+  }
+  assert.equal(hasShowcase(103,470,382),false)
+})
+
+test('crossing arcade batches fast and high details, rotates rigid folded wings and releases every render resource',async()=>{
+  const restore=globalThis.document
+  const gradient={addColorStop(){}}
+  const drawing=new Proxy({}, {get:()=>()=>gradient})
+  globalThis.document={createElement:()=>({getContext:()=>drawing})}
+  try {
+    const { hachikoShops }=await load('visuals/hachikoShops')
+    const scene=new Scene(),block=hachikoShops(),owners=new Set()
+    scene.add(block.root)
+    block.update(0,0,false,true,0,0)
+    assert.ok(block.field.shops.length>54)
+    const meshes=[]
+    block.root.traverse(o=>{
+      if(!o.isMesh)return
+      meshes.push(o)
+      for(const v of [o.geometry,o.material,o.customDepthMaterial,o.material.map,o.isInstancedMesh?o:null])
+        if(v)owners.add(v)
+      for(const a of Object.values(o.geometry.attributes))assert.ok(a.array.every(Number.isFinite))
+      if(o.isInstancedMesh)assert.ok(o.instanceMatrix.array.every(Number.isFinite))
+    })
+    assert.equal(meshes.length,7)
+    assert.equal(block.root.getObjectByName('Behind the arcade windows').children.length,3)
+    const interior=block.root.getObjectByName('Behind the arcade windows')
+    const crane=block.root.getObjectByName('Sora · folded crane')
+    assert.ok(interior.visible)
+    const pts=crane.geometry.attributes.position
+    const edges=()=>Array.from({length:pts.count},(_,i)=>{
+      const j=i%3===2?i-2:i+1
+      return Math.hypot(pts.getX(i)-pts.getX(j),pts.getY(i)-pts.getY(j),pts.getZ(i)-pts.getZ(j))
+    })
+    const before=edges(),initial=pts.array.slice()
+    block.update(.58,1,false,false,0,0)
+    assert.ok(!interior.visible)
+    assert.ok(edges().every((edge,i)=>Math.abs(edge-before[i])<2e-6))
+    assert.notDeepEqual(pts.array,initial)
+    block.update(.5,1,false,true,247,0)
+    assert.ok(!interior.visible)
+    for(const owner of owners)owner.addEventListener('dispose',()=>assert.ok(owners.delete(owner)))
+    block.dispose()
+    assert.equal(owners.size,0)
+    assert.equal(scene.children.length,0)
+  } finally {
+    if(restore)globalThis.document=restore
+    else delete globalThis.document
+  }
+})

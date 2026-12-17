@@ -5,10 +5,10 @@ import { readFile } from 'node:fs/promises'
 export async function notices() {
   const entries = [
     'Roadframe · Third-party notices',
-    'Shibuya building and street sections · Derived by Roadframe from 3D City Model (Shibuya, 2025)\n' +
+    'Shibuya building, facade colour and street sections · Derived by Roadframe from 3D City Model (Shibuya, 2025)\n' +
     '© Ministry of Land, Infrastructure, Transport and Tourism, Japan · Project PLATEAU\n' +
     'https://www.mlit.go.jp/plateau/open-data/ · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/\n' +
-    'Converted from LoD2 buildings and LoD3 transport geometry, simplified, clipped, reprojected and styled.',
+    'Converted from LoD2 buildings, aggregate floor colours and LoD3 transport geometry, simplified, clipped, reprojected and styled.',
     'Paris · © Ville de Paris · https://opendata.paris.fr/ · ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +
     'Derived from Volumes bâtis, Plan de voirie (chaussées, emprises de trottoirs, passages piétons), Les arbres and Éclairage public.\n' +
     'Reprojected and filtered. The roof profiles and fixture models are interpretations by Roadframe.',
