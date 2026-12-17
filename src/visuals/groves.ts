@@ -44,7 +44,7 @@ export function stand(sheet:Habitat,grade:Grade,cx:number,cz:number,high=true) {
     if(use===landUse.open && (!coast||mass*.74+pocket*.26+random()*.21<.83))continue
     if(random()>(coast?.57:.645)+.28*pocket)continue
     const room=sheet.margin(x,z)
-    if(room<1.82)continue
+    if(room<1.82||sheet.garden(x,z))continue
     const ground=foothold(grade,x,z,high)
     if(coast && (ground<5.5 || (use===landUse.open && ground>58 && mass<.786)))continue
     const incline=Math.hypot(grade.rise(x,z,1,0,4),grade.rise(x,z,0,1,4))

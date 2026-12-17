@@ -66,6 +66,34 @@ const surface = /* glsl */ `
   vec3 interior = vec3(0.);
   if (vFacadeUV.y < 0. && vWallStyle.z<8192.) {
     diffuseColor.rgb *= vec3(.60,.64,.66);
+    if(vFacadeUV.y < -1400.) {
+      // Recessed cottage windows with voile, pelmet and a cool sky reflection.
+      vec2 st = vec2(vFacadeUV.x,mod(vFacadeUV.y,256.));
+      float open = rfBand(st.x,.14,.84,.057);
+      float pleats = .85+.11*cos(st.x*102.);
+      pane = .91;
+      float sheen = smoothstep(.03,.97,st.y);
+      diffuseColor.rgb *= .45+.84*sheen;
+      diffuseColor.rgb += vec3(.11,.087,.065)*(1.-open)*pleats;
+      if(vFacadeUV.y>-1650.)
+        interior = vec3(.92,.45,.17)*(.25+.75*st.y)*mix(.74*pleats,1.,open)*(1.-smoothstep(.82,1.,st.y));
+    } else if(vFacadeUV.y < -512. && vFacadeUV.y > -1200.) {
+      bool slate = vFacadeUV.y > -768.;
+      bool stone = vFacadeUV.y < -960.;
+      vec2 course = vFacadeUV + vec2(0.,slate?640.:stone?1024.:896.);
+      course *= slate?vec2(3.2,4.4):stone?vec2(1.43,3.05):vec2(.31,4.32);
+      float row = floor(course.y);
+      course.x += stone ? rfHash(vec2(row,.96)) : .5*mod(row,2.);
+      float grain = rfHash(floor(course));
+      vec2 size = max(vec2(.004),fwidth(course));
+      vec2 seam = .5-abs(fract(course)-.5);
+      vec2 ink = clamp((seam-(stone?.043:.035))/size+.5,0.,1.);
+      float alias = 1.-smoothstep(.22,1.,max(size.x,size.y));
+      float pigment = (stone?.70:.85) + (stone?.5:.28)*grain;
+      float gap = min(ink.y,slate||stone?ink.x:.83+.17*ink.x);
+      diffuseColor.rgb *= mix(.91,pigment*(.59+.41*gap)*(.88+.22*fract(course.y)),alias);
+      if(slate) diffuseColor.rgb *= .81+.21*smoothstep(.015,.068,abs(vFacadeUV.y+640.));
+    }
   } else if (abs(vFacadeSurface.x) < .5) {
     vec4 vWall = vec4(vFacadeUV.x,vWallStyle);
     float lengthX = max(vWall.y,.25);
@@ -228,7 +256,7 @@ export function finishFacades(shader: WebGLProgramParametersWithUniforms) {
       attribute vec4 wallProfile;
       ${varyings}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vFacadeUV = vec2(wallProfile.x * .03125,uv.y);
+      vFacadeUV = uv.y < -512. ? uv : vec2(wallProfile.x * .03125,uv.y);
       vFacadeSurface = vec2(normal.y,position.y);
       vWallStyle = wallProfile.yzw * vec3(.03125,.03125,1.);
       vec3 toEye = cameraPosition - (modelMatrix*vec4(position,1.)).xyz;

@@ -2,6 +2,7 @@ import { Grade } from '../map/grade'
 import { inCableDistrict } from '../map/california'
 import { tramway } from './tramway'
 import { drape } from './drape'
+import { lodge } from './lodge'
 import { mansard } from './mansard'
 import { spanInTile } from '../map/sights'
 import { Basin, dropAt } from './basin'
@@ -273,7 +274,6 @@ export class TileBuilder {
       this.furniture.footprint(rings)
       this.edges.footprint(rings)
     }
-    this.furniture.frontage(rings[0], base, height, facadePhase)
     const batch = this.batches.buildings
     if (this.grade) {
       // Buildings sit on level footings. A solid plinth reaches under the
@@ -291,6 +291,11 @@ export class TileBuilder {
       batch.datum=Math.max((lo+hi)*.5,hi-Math.min(height*.35,2.26))
       batch.lower=lo-batch.datum-.73
     }
+    if(this.rural && base===0 && height<=18 && Math.abs(signedArea(rings[0]))>2) {
+      lodge(batch,rings,this.span,height,batch.lower,this.rural==='iroha',Math.abs(Math.round(facadePhase/2.8)))
+      return
+    }
+    this.furniture.frontage(rings[0], base, height, facadePhase)
     const phase = ((Math.round(facadePhase / 2.8) * 131) >>> 0) % 257 / 256
     const upper = !surveyedHeight && height >= 32 ? setback(rings,phase) : undefined
     const shoulder = upper ? height - (height-base) * (.20 + .08*phase) : height

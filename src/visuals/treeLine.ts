@@ -34,7 +34,7 @@ function slope(chart:Habitat,grade:Grade,i:number,j:number){
     const leaf=vegetationAt(grade.relief!,x,z)
     if(coast && (leaf<.73||use>1))continue
     const chance=coast?.56+.316*leaf:.816+.225*leaf
-    if(sample(p,q,4)>chance||chart.margin(x,z)<7)continue
+    if(sample(p,q,4)>chance||chart.margin(x,z)<7||chart.garden(x,z))continue
     const h=grade.ground(x,z)
     if(coast&&(h<32||Math.hypot(grade.rise(x,z,1,0,11),grade.rise(x,z,0,1,11))>.58))continue
     const dark=leaf+.136*sample(p,q,5)>.61

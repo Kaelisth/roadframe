@@ -26,6 +26,7 @@ const n=1024
 export class Habitat {
   readonly cells=new Uint8Array(n*n)
   readonly roads:Route[]=[]
+  private readonly gardens=new Set<number>()
   private readonly grid=new Map<number,Section[]>()
   constructor(readonly id:WildId) {
     const src=new Sections(id==='bixby'?coast:pass)
@@ -33,6 +34,13 @@ export class Habitat {
       const run=src.read(),size=run>>3
       if(size<=0 || k+size>this.cells.length)throw Error('Invalid land-use class')
       this.cells.fill(run&7,k,k+size)
+      // A trunk outside a wall can still move a whole crown through the
+      // roof. Keep a sparse eight-metre clearing around surveyed structures.
+      if((run&7)===landUse.structure)for(let p=k;p<k+size;p++) {
+        for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){
+          if((p%n)+i>=0 && (p%n)+i<n)this.gardens.add(p+n*j+i)
+        }
+      }
       k+=size
     }
     while(!src.done) {
@@ -61,6 +69,7 @@ export class Habitat {
       if(spans.length)this.roads.push({main,bridge,tunnel,oneWay,length:total,half,spans})
     }
   }
+  garden(x:number,z:number) {return this.gardens.has(Math.floor(z*.25+512)*n+Math.floor(x*.25+512))}
   cover(x:number,z:number) {
     const i=Math.floor(x*.25+512),j=Math.floor(z*.25+512)
     if(i<0 || i>=n || j<0 || j>=n)return 0

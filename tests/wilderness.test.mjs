@@ -478,3 +478,49 @@ test('offshore mesh uses an unbroken positively wound strip and a stable directi
   assert.equal(disposed.size,7)
   assert.equal(root.children.length,0)
 })
+
+test('lodges split the roof at a ridge, close the overhang and foundations and skip all shopfronts',async()=>{
+  const {TileBuilder}=await load('workers/geometry')
+  const measurements=[]
+  for(const site of [pass,coast]){
+    const id=site.frame.tileAt(0,0),size=site.frame.tileGroundSize(id)
+    const tile=new TileBuilder(size,id)
+    tile.building([[{x:-10,z:20},{x:12,z:20},{x:12,z:31},{x:8,z:31},{x:8,z:27},{x:-10,z:27}]],5)
+    const {meshes,plan}=tile.finish(id,'live')
+    assert.ok(plan.length>0)
+    assert.deepEqual(Object.keys(meshes),['buildings'])
+    const {positions,uvs,indices,normals,wallStarts}=meshes.buildings
+    assert.ok(positions.every(Number.isFinite))
+    assert.equal(wallStarts,undefined)
+    assert.ok(uvs.some((v,i)=>i%2&&v<-255))
+    assert.ok(uvs.every((v,i)=>i%2===0||v<0))
+    assert.ok(indices.length>320)
+    let pitched=0,soffit=0,clip=0
+    for(let i=0;i<positions.length;i+=3){
+      const x=positions[i],z=positions[i+2],ny=normals[i+1]
+      assert.ok(x>=0 && x<size && z>15 && z<35)
+      if(x===0)clip++
+      if(ny>.6 && ny<.999)pitched++
+      if(ny<-.6)soffit++
+    }
+    assert.ok(clip>5 && pitched>8 && soffit>3)
+    measurements.push(positions.length)
+  }
+  assert.notEqual(...measurements)
+})
+
+test('surveyed buildings exclude a crown-sized border without removing their land cover',async()=>{
+  for(const [site,x,z] of [[coast,-233,13],[pass,-171,51]]) {
+    assert.equal(site.sheet.cover(x,z),5)
+    for(const u of [-8,0,8])for(const v of [-8,0,8])assert.ok(site.sheet.garden(x+u,z+v))
+    let woods=0
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const grove=stand(site.sheet,site.grade,Math.floor(x/60)+i,Math.floor(z/60)+j)
+      for(const tree of grove) {
+        assert.ok(!site.sheet.garden(tree.x,tree.z))
+        woods++
+      }
+    }
+    assert.ok(woods>2)
+  }
+})
