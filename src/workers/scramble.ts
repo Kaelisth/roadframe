@@ -1,4 +1,4 @@
-import { zebraPaths } from '../map/square'
+import { tactilePaths, zebraPaths } from '../map/square'
 import shape from '../data/crossing.bin?url&inline'
 import { mercatorOf, SPAWN, tileCorner, WORLD_SIZE } from '../core/geo'
 import type { TileId } from '../map/types'
@@ -121,8 +121,7 @@ export class Scramble {
     for (const [ax,az,bx,bz] of [[-70,-13.35,-44,-14.3],[-44,-14.3,-30,-12.4],
       [-70,3,-53,1.05],[-53,1.05,-33,1.9]]) line(ax,az,bx,bz,.16)
     // Tactile warning strips and the clear walking sections share the curb survey.
-    for (const [ax,az,bx,bz] of [[-72,-16.5,-46,-17.6],[-46,-17.6,-16,-13.65],
-      [-70,6.1,-50,4.65],[-50,4.65,-23,7.5],[37,15.8,53,17.25]]) {
+    for (const [ax,az,bx,bz] of tactilePaths) {
       line(ax,az,bx,bz,.36,deck+.168,0xe7b637)
       furniture.promenade(this.at(ax,az),this.at(bx,bz),deck)
     }

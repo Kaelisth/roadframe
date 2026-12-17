@@ -1,5 +1,5 @@
 import {
-  Color, type ColorRepresentation, Matrix4, type Texture, MeshLambertMaterial, MeshStandardMaterial, Vector3,
+  Color, type ColorRepresentation, Matrix4, type Texture, MeshLambertMaterial, MeshStandardMaterial, Vector3, Vector4,
 } from 'three'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
 import type { GroundLight } from './groundLight'
@@ -128,6 +128,8 @@ export class TileMaterials {
       this.asphaltDetail.enable(!this.fast)
       shader.uniforms.uBitumen=this.asphaltDetail.map
       shader.uniforms.uBitumenReady=this.asphaltDetail.ready
+      shader.uniforms.uPavement=light?.patina??{value:null}
+      shader.uniforms.uPlaza={value:light?.wearArea??new Vector4(0,0,0,0)}
       shader.uniforms.uWetness = this.wetness
       shader.uniforms.uRainPhase = this.rainPhase
       shader.uniforms.uCityStyle = this.cityStyle
@@ -157,7 +159,8 @@ export class TileMaterials {
           uniform bool uRural,uDesert;
           uniform float uWetness, uCityStyle, uNightFactor;
           #ifdef USE_NORMALMAP
-            uniform sampler2D uCityMirror,uBitumen;
+            uniform sampler2D uCityMirror,uBitumen,uPavement;
+            uniform vec4 uPlaza;
             uniform bool uBitumenReady;
             ${detailSample}
             uniform mat4 uCityProjection;
@@ -189,6 +192,14 @@ export class TileMaterials {
             vec3 chips = texture2D(map,scuff).rgb;
             float bed = rfPavingNoise(localBed/4.,2048.);
             aggregate = mix(aggregate,chips,.27+.41*bed)*(.92+.16*bed);
+            vec3 repair=vec3(0.);
+            if(uPlaza.z>0. && vRoad.w<1.5) {
+              // A chart in surveyed metres, independent of rebase and tile seams.
+              vec2 squareUV=(vRoadWorld.xz-uPlaza.xy)*uPlaza.zw;
+              vec2 edge=min(squareUV,1.-squareUV);
+              float mask=smoothstep(.0,.047,min(edge.x,edge.y));
+              repair=texture2D(uPavement,squareUV).rgb*mask;
+            }
           #endif
           // Dished W-beams have an oxidised joint at the end of each
           // standard section. Fade the fastener line before aliasing.
@@ -212,6 +223,16 @@ export class TileMaterials {
             // Thermoplastic road paint wears through to the dark binder.
             float chalk = smoothstep(.23,.46,aggregate.g + .042*sin(vRoadDistance*18.2));
             diffuseColor.rgb *= .53+.36*chalk;
+            #ifdef USE_NORMALMAP
+              // Bead loss follows tyre paths. Retain separate streaks and
+              // irregular chips on broad stripes at eye level.
+              float flake=rfPavingNoise(localBed*5.,40960.);
+              float peel=clamp(.84*repair.r+.49*repair.g,0.,1.);
+              float salt=clamp((.53-aggregate.b)*1.91+.55*(flake-.5),.0,.88);
+              float rub=smoothstep(.675,.89,salt+.6*peel);
+              diffuseColor.rgb*=mix(1.,.123,rub)*(1.-.61*peel)*(.77+.26*flake);
+              wheelWear=peel;
+            #endif
           }
           if (vRoad.w > 1.5 && vRoad.w < 2.5 && outside <= .31) {
             float cut = abs(fract(vRoadDistance/1.04+.5)-.5);
@@ -268,7 +289,8 @@ export class TileMaterials {
               if(uBitumenReady && vRoad.w> -1.5) {
                 // Discourage repeating cross-road stripes. A scan follows
                 // the lane, the second field is continuous over tile edges.
-                vec3 pin=mineralSample(texture2D(uBitumen,vec2(vRoad.x,vRoadDistance)/4.04).rgb);
+                vec2 laneUV=vRoad.w<-.5?localBed/4.:vec2(vRoad.x,vRoadDistance)/4.04;
+                vec3 pin=mineralSample(texture2D(uBitumen,laneUV).rgb);
                 vec2 world=vRoadWorld.xz*uRoadChart.z+uRoadChart.xy;
                 vec3 seal=mineralSample(texture2D(uBitumen,world*(766./8192.)).rgb);
                 vec3 neutral=vec3(.335,.346,.365);
@@ -303,8 +325,12 @@ export class TileMaterials {
             float fromEdge = vRoad.w < -.5 ? 4. : min(vRoad.x, width-vRoad.x);
             edgeAO = 1.0-smoothstep(.06,.58+aa,fromEdge);
             #ifdef USE_NORMALMAP
+              float tar=clamp(repair.g+.52*repair.b,0.,1.);
+              wheelWear=max(wheelWear,repair.r*(.94+.51*bed));
+              diffuseColor.rgb*=mix(vec3(1.),vec3(.59,.63,.71),repair.b);
+              diffuseColor.rgb*=(1.-.62*repair.g)*(.94+.082*bed);
               if (uWetness > 0.0) {
-                float depth = rfDepression(vRoadWorld.xz * uRoadChart.z + uRoadChart.xy) + .04*wheelWear + .045*edgeAO;
+                float depth = rfDepression(vRoadWorld.xz * uRoadChart.z + uRoadChart.xy) + .04*wheelWear + .045*edgeAO + .082*tar;
                 float level = 1.075 - .558*uWetness;
                 float bank = .032 + min(.10, fwidth(depth));
                 water = smoothstep(level-bank,level+bank,depth) * smoothstep(.04,.45,uWetness);
@@ -363,7 +389,7 @@ export class TileMaterials {
             roughnessFactor = mix(mix(exposed - .049*wheelWear, .065, water),.39,metalDetail);
           } else if (vRoad.w > 2.5) roughnessFactor = (uRural?.47:.37) - .055*uWetness;
           else if (vRoad.w > 1.5) roughnessFactor = .79 - .11*uWetness;
-          else roughnessFactor = .73 - .31*uWetness;`)
+          else roughnessFactor = .73 - .31*uWetness - .077*wheelWear;`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
           metalnessFactor = vRoad.w > 2.5 ? (uRural?.46:.68) : .018 + .53*metalDetail;`)
         .replace('#include <normal_fragment_maps>', `

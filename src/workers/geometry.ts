@@ -436,7 +436,7 @@ export class TileBuilder {
     if (points.length < 2) return
     if (this.planOnly) return this.recordLine(points, options)
     const y = roadSurfaceY(options.class, options.layer ?? 0)
-    const tint = rank === 0 ? 0x8b9194 : rank === 1 ? 0x797f85 : 0x626d74
+    const tint = options.plaza ? 0x626d74 : rank === 0 ? 0x8b9194 : rank === 1 ? 0x797f85 : 0x626d74
     const segments = points.slice(1).map((p, i) => {
       const dx = p.x - points[i].x
       const dz = p.z - points[i].z

@@ -1,3 +1,6 @@
+import { ironwork } from './ironwork'
+import { crossingWear } from './crossingWear'
+import type { LampField } from './groundLight'
 import { Group } from 'three'
 import fronts from '../data/shibuya-fronts.json'
 import { frontage, Marquee } from './marquee'
@@ -279,14 +282,22 @@ export function hachikoShops() {
   for(const key of keys)walls[key]=cases(frame,detail,glass,shops,key,china)
   exhibits(frame,detail,led,walls)
   const cafe=china.join(interior)
+  const casting=ironwork(interior,detail)
+  const field:LampField={root,trees:[],shops}
   const facade=frame.join(root),window=glass.join(root,interior),fine=detail.join(interior,false,bindingDetails),art=led.build(root)
   const f=walls.books,[x,z]=f.at(f.len*.5,3.89)
   const bird=crane(root,x,26,z,f.yaw)
   return {
-    root,field:{root,trees:[],shops},
-    update(dt:number,night:number,_rain:boolean,high:boolean,x:number,z:number) {
+    root,field,
+    update(dt:number,night:number,rain:boolean,high:boolean,x:number,z:number) {
       const distance=x*x+z*z
       interior.visible=high && distance<162**2
+      if(high && !field.patina && distance<202**2)field.patina=crossingWear()
+      if(field.patina && (!high || distance>264**2)){
+        field.patina.dispose()
+        field.patina=undefined
+      }
+      casting.update(rain)
       facade.light(.214+.786*night)
       fine.light(.285+.715*night)
       cafe.set(x,z,night)
@@ -295,6 +306,9 @@ export function hachikoShops() {
       bird.update(dt,night,high)
     },
     dispose(){
+      field.patina?.dispose()
+      field.patina=undefined
+      casting.dispose()
       bird.dispose()
       art.dispose()
       window.dispose()

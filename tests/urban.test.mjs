@@ -193,8 +193,8 @@ test('crossing arcade batches fast and high details, rotates rigid folded wings 
       for(const a of Object.values(o.geometry.attributes))assert.ok(a.array.every(Number.isFinite))
       if(o.isInstancedMesh)assert.ok(o.instanceMatrix.array.every(Number.isFinite))
     })
-    assert.equal(meshes.length,7)
-    assert.equal(block.root.getObjectByName('Behind the arcade windows').children.length,3)
+    assert.equal(meshes.length,8)
+    assert.equal(block.root.getObjectByName('Behind the arcade windows').children.length,4)
     const interior=block.root.getObjectByName('Behind the arcade windows')
     const crane=block.root.getObjectByName('Sora · folded crane')
     assert.ok(interior.visible)
@@ -204,12 +204,33 @@ test('crossing arcade batches fast and high details, rotates rigid folded wings 
       return Math.hypot(pts.getX(i)-pts.getX(j),pts.getY(i)-pts.getY(j),pts.getZ(i)-pts.getZ(j))
     })
     const before=edges(),initial=pts.array.slice()
+    const { GroundLight }=await load('visuals/groundLight')
+    const light=new GroundLight(),patina=block.field.patina
+    assert.equal(light.setField(block.field),true)
+    assert.equal(light.patina.value,patina)
+    const chart=light.wearArea.clone()
+    assert.ok(chart.z>0 && chart.w>0)
+    block.root.position.set(-2125,0,53)
+    block.root.scale.set(.96,1,.96)
+    assert.equal(light.setField(block.field),false)
+    assert.ok(Math.abs(light.wearArea.z*.96-chart.z)<1e-8)
+    assert.ok(Math.abs(light.wearArea.x+2125-.96*chart.x)<1e-8)
+    let released=0
+    patina.addEventListener('dispose',()=>released++)
     block.update(.58,1,false,false,0,0)
+    assert.equal(released,1)
+    light.setField(block.field)
+    assert.equal(light.patina.value,null)
+    assert.equal(light.wearArea.z,0)
+    light.dispose()
     assert.ok(!interior.visible)
     assert.ok(edges().every((edge,i)=>Math.abs(edge-before[i])<2e-6))
     assert.notDeepEqual(pts.array,initial)
     block.update(.5,1,false,true,247,0)
     assert.ok(!interior.visible)
+    block.update(.1,.8,true,true,0,0)
+    assert.notEqual(block.field.patina,patina)
+    owners.add(block.field.patina)
     for(const owner of owners)owner.addEventListener('dispose',()=>assert.ok(owners.delete(owner)))
     block.dispose()
     assert.equal(owners.size,0)
@@ -218,4 +239,34 @@ test('crossing arcade batches fast and high details, rotates rigid folded wings 
     if(restore)globalThis.document=restore
     else delete globalThis.document
   }
+})
+
+test('maintenance covers keep a full radius inside the plaza away from all five crossings',async()=>{
+  const { covers }=await load('visuals/crossingWear')
+  const { casting }=await load('visuals/ironwork')
+  const { zebraPaths }=await load('map/square')
+  const { Sections }=await load('workers/sections')
+  const { readFileSync }=await import('node:fs')
+  const bytes=readFileSync(new URL('../src/data/crossing.bin',import.meta.url))
+  const ring=new Sections('data:;base64,'+bytes.toString('base64')).polygons()[0][0]
+  const g=casting()
+  g.computeBoundingBox()
+  assert.ok(g.index.count>2000)
+  assert.ok(g.boundingBox.min.y<.331 && g.boundingBox.max.y<.362)
+  for(const [x,z] of covers) {
+    let inside=false
+    for(const [i,a] of ring.entries()){
+      const b=ring[(i+1)%ring.length],u=b.x-a.x,v=b.z-a.z
+      if((a.z>z)!==(b.z>z) && x<a.x+u*(z-a.z)/v)inside=!inside
+      const t=Math.max(0,Math.min(1,((x-a.x)*u+(z-a.z)*v)/(u*u+v*v)))
+      assert.ok(Math.hypot(x-a.x-u*t,z-a.z-v*t)>.402)
+    }
+    assert.ok(inside)
+    for(const [a,b,c,d,w] of zebraPaths){
+      const u=c-a,v=d-b
+      const t=Math.max(0,Math.min(1,((x-a)*u+(z-b)*v)/(u*u+v*v)))
+      assert.ok(Math.hypot(x-a-u*t,z-b-v*t)>w/2+.41,[x,z,a,b].join(','))
+    }
+  }
+  g.dispose()
 })

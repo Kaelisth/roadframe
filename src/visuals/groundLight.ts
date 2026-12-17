@@ -1,4 +1,5 @@
-import { DataTexture, LinearFilter, Vector4, type Group, type WebGLProgramParametersWithUniforms } from 'three'
+import { wearWindow } from './crossingWear'
+import { type Texture, DataTexture, LinearFilter, Vector4, type Group, type WebGLProgramParametersWithUniforms } from 'three'
 import { TravellingShade } from './travellingShade'
 import type { TileData } from '../map/types'
 
@@ -7,6 +8,7 @@ const STEP = .375
 const RANGE = STEP*SIZE/2
 export interface LampField {
   root: Group
+  patina?:Texture
   trees:readonly {x:number;z:number;r:number}[]
   shops?:readonly {x:number;z:number;r:number;warm:boolean;power:number}[]
   lamps?:readonly {x:number;z:number;kelvin:number;h:number;kind:number}[]
@@ -21,6 +23,8 @@ type Source = { root?: Group; data?: TileData }
  */
 export class GroundLight {
   private readonly pixels = new Uint8Array(SIZE*SIZE*4)
+  readonly patina={value:null as Texture|null}
+  readonly wearArea=new Vector4(0,0,0,0)
   readonly moving = new TravellingShade()
   readonly texture = new DataTexture(this.pixels,SIZE,SIZE)
   readonly chart = new Vector4(0,0,0,1)
@@ -35,6 +39,11 @@ export class GroundLight {
 
   private field?:LampField
   setField(field?:LampField) {
+    this.patina.value=field?.patina??null
+    if(field?.patina){
+      const p=field.root.position
+      wearWindow(p.x,p.z,field.root.scale.x,this.wearArea)
+    }else this.wearArea.set(0,0,0,0)
     if(field===this.field)return false
     this.field=field
     this.invalidate()
@@ -171,5 +180,5 @@ export class GroundLight {
         #include <opaque_fragment>`)
   }
 
-  dispose() { this.moving.dispose();this.field=undefined;this.texture.dispose() }
+  dispose() { this.moving.dispose();this.setField();this.texture.dispose() }
 }

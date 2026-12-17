@@ -9,6 +9,10 @@ export const zebraPaths=[
   [35.8,-2.55,34.2,12.7,5.5],
   [-10.2,15.2,18.3,22.55,4.85],
 ] as const
+export const tactilePaths=[
+  [-72,-16.5,-46,-17.6],[-46,-17.6,-16,-13.65],
+  [-70,6.1,-50,4.65],[-50,4.65,-23,7.5],[37,15.8,53,17.25],
+] as const
 export const plazaTile=new LocalFrame().tileAt(0,0)
 export const rhythm={period:72,start:37,flash:61,end:70,green:12,amber:3,vertical:16} as const
 export interface Square { x:number; z:number; scale:number; time:number }
