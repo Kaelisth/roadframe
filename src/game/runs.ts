@@ -1,5 +1,5 @@
 import { aligned, Cruise } from './cruise'
-import { stageAt } from './roadTrips'
+import { extendStage,stageAt } from './roadTrips'
 import { Drifting } from './drift'
 import { paceCar, Recorder, TapeShelf, type Rival } from './shadowRun'
 import { sameNetwork } from '../map/types'
@@ -104,9 +104,11 @@ export class CityRuns {
     const driver=this.driver
     if (!driver || driver.recovering) return
     const stage=offset%3===0 && driver.source!=='mock'?stageAt(this.frame,driver):undefined
-    const radius=Math.max(stage?1800:840,pin?Math.min(2060,gap(pin,driver)+245):0)
+    const radius=Math.max(stage?.continuation?5300:stage?1800:840,pin?Math.min(2060,gap(pin,driver)+245):0)
     const rev=this.revision
-    const reply=await this.jobs.run({...this.collect(driver,radius,true),pin,offset,stage})
+    const request=this.collect(driver,radius,true)
+    extendStage(stage,this.frame,this.index,request.roads)
+    const reply=await this.jobs.run({...request,pin,offset,stage})
     if (rev===this.revision && this.driver && sameNetwork(this.driver.source,driver.source) && reply && 'board' in reply) return reply.board
   }
 

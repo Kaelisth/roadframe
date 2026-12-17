@@ -374,7 +374,7 @@ export class TileBuilder {
     if (!rings.length) return
     this.trace(rings, kind === 'water' ? -1 : -2)
     if (this.planOnly) return
-    if (this.grade?.relief && (kind==='park'||this.rural==='bixby')) return
+    if (this.grade?.relief && (kind==='park'||this.rural==='bixby'||this.rural==='monument')) return
     if (kind === 'water') {
       if (openWater) this.basin?.add(rings,this.batches.surfaces)
       this.furniture.footprint(rings)
@@ -422,6 +422,8 @@ export class TileBuilder {
     }
     // Mountain roads have a paved edge and embankment, with no urban
     // footpath. The downhill section of Route 120 has only one-way traffic.
+    const desert=this.rural==='monument'&&options.class==='primary'
+    if(desert)options={...options,width:9.9,lanes:2,name:options.name||'US 163'}
     const coast=this.rural==='bixby' && options.class==='primary'
     const pass=this.rural==='iroha' && options.class==='trunk'
     if(coast)options={...options,width:options.bridge?9.28:9.15,lanes:2,name:options.name||'Cabrillo Highway'}
@@ -463,7 +465,7 @@ export class TileBuilder {
       this.edges.add({
         a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
         width: options.width, lanes, cable:options.cable, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
-        country:coast?'coast':pass?'pass':this.rural?'road':undefined,
+        country:desert?'desert':coast?'coast':pass?'pass':this.rural?'road':undefined,
         winding: !!pass && !!options.oneWay && Math.max(Math.hypot(miters[i].x,miters[i].z), Math.hypot(miters[i+1].x,miters[i+1].z))>1.013,
         distance: length, length: seg.len, span:crossing, curb: !this.rural && !crossing && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
         sidewalk: !this.rural && !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !crossing && !options.tunnel && !(coast&&options.bridge) && (pass || coast || !!options.bridge || options.class === 'motorway'),

@@ -13,9 +13,9 @@ export function preferArchive(city:string,mode:SourceMode) {
  * further pair of rows in the file, independent of the streaming window. */
 export function firstRow(city:string) { return city==='gate'?-3:-1 }
 
-/** The two backcountry drives include a five-by-five z15 neighbourhood
- * for switchbacks and the coastal approach. Still stream nine at a time. */
-export function atlasRadius(city:string) { return city==='bixby'||city==='iroha'?2:1 }
+/** Keep more offline road coverage for longer routes and the desert sprint.
+ * The renderer still holds only the nine immediate tiles. */
+export function atlasRadius(city:string) { return city==='monument'?4:city==='bixby'||city==='iroha'?2:1 }
 
 function key(x:number,y:number) {return (y<<14)+x}
 
@@ -25,7 +25,7 @@ export function unpackDistrict(buffer:ArrayBuffer) {
   const dv=new DataView(buffer), parents=new Map<number,Uint8Array>()
   let at=0
   while (at<buffer.byteLength) {
-    if (at+8>dv.byteLength || parents.size>=9) throw Error('Invalid district header')
+    if (at+8>dv.byteLength || parents.size>=25) throw Error('Invalid district header')
     const x=dv.getUint16(at,true), y=dv.getUint16(at+2,true)
     const n=dv.getUint32(at+4,true)
     at+=8

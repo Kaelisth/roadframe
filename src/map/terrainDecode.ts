@@ -1,9 +1,9 @@
-export type WildId='bixby'|'iroha'
+export type WildId='bixby'|'iroha'|'monument'
 export type HeadlandMesh={vertices:Float32Array;indices:Uint16Array}
 type Inset={x:number;z:number;width:number;height:number;levels:Int16Array}
 export type Relief={
   id:WildId; road:Float32Array; floor:Float32Array
-  clearance:Uint8Array; range:Float32Array; ecology:Uint8Array; inset?:Inset; coast?:HeadlandMesh
+  clearance:Uint8Array; range:Float32Array; ecology:Uint8Array; inset?:Inset; coast?:HeadlandMesh; mesas?:HeadlandMesh
 }
 const cells=513*513,far=177*177
 export const FIELD_SIZE=768
@@ -22,11 +22,11 @@ export function vegetationAt(data:Relief,x:number,z:number) {
 export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
   if(buffer.byteLength<minimum+8)throw Error('Invalid terrain length')
   const view=new DataView(buffer)
-  const shore=id==='bixby'
-  const n=shore?view.getUint32(minimum,true):0
-  const faces=shore?view.getUint32(minimum+4,true):0
-  const length=minimum+8+(shore?6*(n+faces):2*1184*576)
-  if(buffer.byteLength!==length || n>65535 || faces>131072 || (shore && (n<256||faces<256)))throw Error('Invalid terrain length')
+  const mesh=id!=='iroha',desert=id==='monument'
+  const n=mesh?view.getUint32(minimum,true):0
+  const faces=mesh?view.getUint32(minimum+4,true):0
+  const length=minimum+8+(mesh?6*(n+faces):2*1184*576)
+  if(buffer.byteLength!==length || n>65535 || faces>131072 || (mesh && (n<256||faces<256)))throw Error('Invalid terrain length')
   let k=0
   function rows(n:number,unit:number){
     const values=new Float32Array(n*n)
@@ -64,14 +64,15 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
   }
   k+=2*pixels
   let inset:Inset|undefined,coast:HeadlandMesh|undefined
-  if(shore){
+  if(mesh){
     k+=8
     const vertices=new Float32Array(n*3),indices=new Uint16Array(faces*3)
     for(const axis of [0,2,1]){
       let value=0
       for(let i=0;i<n;i++,k+=2){
         value+=view.getInt16(k,true)
-        if(Math.abs(value)>(axis===1?32767:2048))throw Error('Invalid cliff vertex')
+        if(desert && axis!==1)value=(value<<16)>>16
+        if(Math.abs(value)>(axis===1?32767:desert?20480:2048))throw Error('Invalid relief vertex')
         vertices[i*3+axis]=axis===1?value/32:value
       }
     }
@@ -94,5 +95,5 @@ export function decodeRelief(id:WildId,buffer:ArrayBuffer):Relief {
     for(let j=0;j<levels.length;j++,k+=2)levels[j]=view.getInt16(k,true)
     inset={x,z,width,height,levels}
   }
-  return {id,road,floor,clearance,range,ecology,inset,coast}
+  return {id,road,floor,clearance,range,ecology,inset,coast:desert?undefined:coast,mesas:desert?coast:undefined}
 }

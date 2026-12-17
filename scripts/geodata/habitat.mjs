@@ -42,7 +42,7 @@ function raster(grid,rings,code) {
 try {
   const {LocalFrame}=await server.ssrLoadModule('/src/core/geo.ts')
   const {unpackDistrict}=await server.ssrLoadModule('/src/map/archive.ts')
-  for(const id of ['bixby','iroha']){
+  for(const id of ['bixby','iroha','monument'].filter(id=>process.argv.length<4||process.argv.includes(id))){
     const {lat,lon,runs,blocks}=JSON.parse(await readFile(work+'/'+id+'-plan.json'))
     const frame=new LocalFrame(lon,lat),raw=gunzipSync(await readFile('src/data/atlas/'+id+'.bin'))
     const db=unpackDistrict(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength))
@@ -94,7 +94,8 @@ try {
       const flags=(main?1:0)|(line.brunnel==='bridge'?2:0)|(line.brunnel==='tunnel'?4:0)
       if(line.points.length<2)continue
       out.push(line.points.length,flags,Math.round(line.width*100),line.oneWay)
-      for(const p of line.points)for(const s of p)out.push(Math.round(10*s))
+      const metres=id==='monument'?5:10
+      for(const p of line.points)for(const s of p)out.push(Math.round(metres*s))
     }
     const data=Buffer.alloc(2*out.length)
     for(let i=0;i<out.length;i++)data.writeInt16LE(out[i],i*2)

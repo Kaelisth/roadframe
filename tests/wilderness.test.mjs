@@ -524,3 +524,81 @@ test('surveyed buildings exclude a crown-sized border without removing their lan
     assert.ok(woods>2)
   }
 })
+
+test('US 163 · both tyre tracks and shoulders cross the 41 km lidar / DEM triangulation without clipping',async()=>{
+  const {relief,grade,sheet,buffer}=chart('monument')
+  const {foothold}=await load('map/foothold')
+  const v=relief.mesas.vertices,f=relief.mesas.indices
+  assert.ok(v.length>150_000 && v.length<65536*3 && f.length<130000*3)
+  assert.equal(buffer.byteLength<4_000_000,true)
+  assert.throws(()=>decodeRelief('monument',buffer.slice(0,-2)))
+  near(grade.elevation(0,0),67.625)
+  let count=0,max=0,sd=0,slope=0,area=0,bluff=false
+  for(let i=0;i<f.length;i+=3) {
+    const a=3*f[i],b=3*f[i+1],c=3*f[i+2]
+    const twice=(v[b+2]-v[a+2])*(v[c]-v[a])-(v[b]-v[a])*(v[c+2]-v[a+2])
+    assert.ok(twice>0)
+    area+=twice*.5
+    if(v[a]<-6200 && v[a+2]>5200 && v[a+1]>461)bluff=true
+  }
+  assert.equal(area,40960**2)
+  assert.ok(bluff)
+  for(const line of sheet.roads) if(line.main)for(let i=0;i<line.length;i+=1.74){
+    const ps=[-4.93,-1.79,0,1.79,4.93].map(offset=>atMile(line,i,offset))
+    if(Math.max(Math.abs(ps[2].x),Math.abs(ps[2].z))>3700)continue
+    for(const p of ps){
+      const {x,z}=p
+      count++
+      const a=grade.elevation(x,z),b=foothold(grade,x,z,true)
+      max=Math.max(max,Math.abs(a-b))
+      slope=Math.max(slope,Math.abs(grade.rise(x,z,p.dx,p.dz,4)))
+    }
+    sd=Math.max(sd,Math.abs(grade.elevation(ps[0].x,ps[0].z)-grade.elevation(ps[4].x,ps[4].z))*.1)
+  }
+  assert.ok(count>22000)
+  assert.ok(max<.035 && sd<.035 && slope<.105)
+})
+
+test('US 163 · the grade continues past the finish, through the lidar seam and onto the global datum',async()=>{
+  const {frame,relief,grade,sheet}=chart('monument')
+  const {onCliff}=await load('map/foothold')
+  const {soapweed,saltbush,desertRoad}=await load('visuals/desert')
+  const vertices=relief.mesas.vertices.slice(),surface={vertices,indices:relief.mesas.indices}
+  // A driver at the seam sees a blend weight of exactly one inside 800 m.
+  for(let i=0;i<vertices.length;i+=3) {
+    const x=vertices[i],z=vertices[i+2]
+    if(Math.max(Math.abs(x),Math.abs(z))>=4096)vertices[i+1]=grade.elevation(x,z)
+  }
+  let samples=0
+  for(const line of sheet.roads)if(line.main)for(let d=0;d<line.length;d+=1.3)for(const edge of [-4.94,0,4.94]){
+    const {x,z,dx,dz}=atMile(line,d,edge),radius=Math.max(Math.abs(x),Math.abs(z))
+    if(radius<3700)continue
+    if(radius<=4096){
+      near(grade.elevation(x,z),onCliff(surface,x,z),.01)
+      samples++
+    }
+    assert.ok(Math.abs(grade.rise(x,z,dx,dz))<.085)
+  }
+  assert.ok(samples>2000)
+  for(let k=-4064;k<4096;k+=7.67)for(const s of [-4096,4096]){
+    near(grade.elevation(k,s-.001),grade.elevation(k,s+.001),.002)
+    near(grade.elevation(s-.001,k),grade.elevation(s+.001,k),.002)
+  }
+  assert.ok(grade.elevation(-4096,3658)>112)
+  assert.ok(grade.elevation(-5519,4823)>25)
+  near(grade.elevation(-7168,5823),0,1e-7)
+  const y=grade.elevation(-5203,4473)
+  frame.rebaseIfNeeded(-5203,4473)
+  near(Grade.at(frame).elevation(0,0),y)
+  const id=frame.tileAt(0,0),r=frame.tileTransform(id)
+  near(Grade.tile(id,frame.tileGroundSize(id)).elevation(-r.x/r.scale,-r.z/r.scale),y)
+  const highway=desertRoad(sheet,grade)
+  assert.equal(highway.geometry.attributes.across.count,highway.geometry.attributes.position.count)
+  assert.ok(highway.geometry.attributes.across.count>2500)
+  for(const g of [soapweed(true),soapweed(false),saltbush(),highway.geometry]) {
+    assert.ok(g.attributes.normal.array.every(Number.isFinite))
+    assert.ok(g.index.count>45)
+    g.dispose()
+  }
+  highway.material.dispose()
+})

@@ -8,6 +8,7 @@ const viewpoints:Record<string,{fov:number;eye:number;side:number;lead:number;ri
   paris:{fov:64,eye:1.61,side:0,lead:0,rise:1.65,back:6.93},
   'nob-hill':{fov:52,eye:2.48,side:-2.24,lead:.86,rise:-.79,back:7.42},
   'rocky-creek':{fov:53,eye:3.46,side:-3.59,lead:.65,rise:-1.48,back:6.94},
+  monument:{fov:18,eye:2.7,side:-.57,lead:1.13,rise:-.26,back:23.68},
   bixby:{fov:55,eye:3.28,side:-4.91,lead:.64,rise:-1.38,back:6.13},
   iroha:{fov:57,eye:2.17,side:1.53,lead:.8,rise:-.58,back:6.97},
   gate:{fov:62,eye:1.77,side:-1.48,lead:.87,rise:.57,back:6.77},
@@ -132,7 +133,7 @@ export class CameraRig {
         const orbitRadius = back * Math.cos(this.pitch) + Math.abs(Math.sin(angle-this.yaw))*portrait*(etoile?3.7:7.3)
         this.eye.set(car.x - sin * orbitRadius + cos * side, car.y + height + back*Math.sin(this.pitch),
           car.z + cos * orbitRadius + sin * side)
-        targetFov = blend(56 + 9 * speedRatio,preset && preset.fov+(tower?4:preset===viewpoints.fuji?7:0)*tall)
+        targetFov = blend(56 + 9 * speedRatio,preset && preset.fov+(tower?4:preset===viewpoints.fuji?7:preset===viewpoints.monument?9:0)*tall)
         break
       }
       case 'cockpit': {

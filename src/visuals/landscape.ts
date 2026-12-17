@@ -142,8 +142,8 @@ function field(data:Float32Array,step:number,clearance?:Uint8Array) {
 }
 function surveyMaps(grade:Grade){
   const {floor,clearance,range,inset}=grade.relief!
-  const local=field(floor,8,clearance)
-  const horizon=field(range,96)
+  const local=field(floor,grade.relief!.mesas?16:8,clearance)
+  const horizon=field(range,grade.relief!.mesas?128:96)
   // All switchback vertices are integral in the inset, including LOD stitches.
   // R32F retains 1/32 m precision on devices that relax mediump integer math.
   const pass=inset?new DataTexture(Float32Array.from(inset.levels,h=>h/32),inset.width,inset.height,RedFormat,FloatType):undefined
@@ -155,7 +155,7 @@ function surveyMaps(grade:Grade){
   habitat.generateMipmaps=true
   habitat.needsUpdate=true
   const grain=mineral()
-  const cliffDetail=finish(grade.relief?.coast?cliff:granite,'Stone · mineral planes')
+  const cliffDetail=finish(grade.relief?.inset?granite:cliff,'Stone · mineral planes')
   const verge=finish(soil,'Earth · coarse grit')
   const focus=new Vector2()
   return {
@@ -212,22 +212,54 @@ const displace=/*glsl*/`
   }
 `
 
-function earthMaterial(coast:boolean,maps:ReturnType<typeof surveyMaps>) {
+function valley(data:HeadlandMesh) {
+  const mesh=new BufferGeometry()
+  mesh.setAttribute('position',new BufferAttribute(data.vertices,3))
+  mesh.setIndex(new BufferAttribute(data.indices,1))
+  mesh.computeVertexNormals()
+  return mesh
+}
+
+const desertAir=/*glsl*/`
+  #ifdef USE_FOG
+    // Cliffs at ten to twenty kilometres subtend only a few degrees.
+    // A dry plateau exhibits far less extinction than a humid coastal city.
+    float d=max(0.,vFogDepth);
+    float opticalPath=max(0.,fogDensity-.00305)*.76+.0125*fogDensity;
+    float veil=1.-exp(-d*opticalPath);
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,veil);
+  #endif
+`
+
+function earthMaterial(coast:boolean,desert:boolean,maps:ReturnType<typeof surveyMaps>) {
   const m=new MeshLambertMaterial()
-  m.name=coast?'Pacific headlands · sandstone':'Nikkō · wooded ravines'
-  m.customProgramCacheKey=()=>coast?'coastal-earth':'forest-earth'
+  m.name=desert?'Monument Valley · red beds':coast?'Pacific headlands · sandstone':'Nikkō · wooded ravines'
+  m.customProgramCacheKey=()=>desert?'mesa-earth':coast?'coastal-earth':'forest-earth'
   m.onBeforeCompile=s=>{
     Object.assign(s.uniforms,maps.uniforms)
-    s.vertexShader=(coast?'':'#define SWITCHBACKS\n')+displace+s.vertexShader
+    s.vertexShader=(coast||desert?'':'#define SWITCHBACKS\n')+displace+s.vertexShader
       .replace('#include <beginnormal_vertex>',`
         vec2 landPoint=position.xz+(uLaser?vec2(0.):uFocus);
-        vec4 site=sampleSurvey(landPoint);
+        ${desert?`vec4 site=vec4(position.y,255.,0.,0.);
+        float radius=max(abs(landPoint.x),abs(landPoint.y));
+        vec3 objectNormal=normal;
+        if(radius<4096.){
+          site.y=interpolateField(uSurvey,landPoint/16.+256.).y;
+        }else{
+          // At the exit use the same regular 128 m triangles as the
+          // driving surface. Farther away keep the measured skyline.
+          vec4 halo=interpolateField(uRange,clamp(landPoint/128.+88.,.001,175.999));
+          float weight=1.-smoothstep(800.,2830.,length(landPoint-uFocus));
+          site.x=mix(site.x,halo.x,weight);
+          objectNormal=normalize(mix(normal,vec3(halo.z,1.,halo.w),weight));
+        }`:`vec4 site=sampleSurvey(landPoint);
         vec3 objectNormal=normalize(vec3(site.z,1.,site.w));
         if(uLaser){
           float scan=1.-smoothstep(1450.,1696.,max(abs(landPoint.x),abs(landPoint.y)));
           site.x=mix(site.x,position.y,scan);
           objectNormal=normalize(mix(objectNormal,normal,.91*scan));
         }
+        `}
         vGrade=objectNormal.y;
         vSlope=objectNormal;
         vHabitat=vec4(landPoint,site.xy);`)
@@ -236,15 +268,18 @@ function earthMaterial(coast:boolean,maps:ReturnType<typeof surveyMaps>) {
         float extent=max(abs(localPoint.x),abs(localPoint.y));
         float drop=(1.-smoothstep(12.,24.,site.y))*clamp((extent-34.)*.009,0.,4.);
         if(uLaser && max(abs(landPoint.x),abs(landPoint.y))<1480.)drop*=.08;
+        ${desert?'drop=0.;':''}
         vec3 transformed=vec3(position.x,site.x-.054-drop,position.z);`)
       .replace('#include <project_vertex>',`#include <project_vertex>
-        gl_Position.z=min(gl_Position.z,gl_Position.w*.999993);`)
-    s.fragmentShader=(coast?'#define PACIFIC\n':'')+deposits+s.fragmentShader
+        ${desert?`// Preserve increasing depths even beyond the urban far plane.
+        gl_Position.z=min(gl_Position.z,gl_Position.w*.999992-.344);`:
+        'gl_Position.z=min(gl_Position.z,gl_Position.w*.999993);'}`)
+    s.fragmentShader=(desert?'#define COLORADO\n':coast?'#define PACIFIC\n':'')+deposits+s.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n'+earthColor)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n'+earthRelief)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         reflectedLight.directDiffuse*=.11+.89*openSky;`)
-      .replace('#include <fog_fragment>',mountainHaze)
+      .replace('#include <fog_fragment>',desert?desertAir:mountainHaze)
   }
   return m
 }
@@ -264,16 +299,20 @@ export class Landscape {
   private build(high:boolean) {
     this.high=high
     this.maps.enable(high)
+    // Both qualities share the measured skyline. A preset change swaps
+    // surface detail without moving the silhouette or reallocating the TIN.
+    const mesas=this.survey.mesas
+    if(mesas && this.mesh)return
     const scan=high?this.survey.coast:undefined
-    this.maps.uniforms.uLaser.value=!!scan
-    const ground=scan?headlands(scan):clipmap(this.survey.inset?1:4,high?40:28)
+    this.maps.uniforms.uLaser.value=!!scan || !!mesas
+    const ground=mesas?valley(mesas):scan?headlands(scan):clipmap(this.survey.inset?1:4,high?40:28)
     if(this.mesh) {
       this.mesh.geometry.dispose()
       this.mesh.geometry=ground
       return
     }
-    this.mesh=new Mesh(ground,earthMaterial(this.survey.id==='bixby',this.maps))
-    this.mesh.name='Terrain · stitched LOD rings'
+    this.mesh=new Mesh(ground,earthMaterial(this.survey.id==='bixby',!!mesas,this.maps))
+    this.mesh.name=mesas?'US 163 · mesas and valley floor':'Terrain · stitched LOD rings'
     this.mesh.frustumCulled=false
     this.mesh.receiveShadow=true
     this.mesh.layers.enable(1)
@@ -283,8 +322,8 @@ export class Landscape {
     this.maps.uniforms.uLightCycle.value=preset==='day'?1:preset==='dusk'?-1:0
     this.maps.uniforms.uLandHigh.value=high
     if(this.high!==high||!this.mesh)this.build(high)
-    const grade=this.grade,k=grade.step/8
-    const ax=grade.lowX+2048*k,az=grade.lowZ+2048*k
+    const grade=this.grade,k=grade.step/(this.survey.mesas?16:8)
+    const ax=grade.lowX+grade.step*grade.n*.5,az=grade.lowZ+grade.step*grade.n*.5
     const u=(x-ax)/k,v=(z-az)/k,p=this.maps.focus
     if(Math.abs(u-p.x)>18 || Math.abs(v-p.y)>18)p.set(Math.round(u/16)*16,Math.round(v/16)*16)
     if(this.maps.uniforms.uLaser.value)this.mesh!.position.set(ax,0,az)

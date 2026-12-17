@@ -1,3 +1,5 @@
+import highway from '../data/atlas/approach.json'
+import { RoadIndex, type RoadHit } from '../map/roadIndex'
 import { ROAD_TRIPS, EXCURSIONS } from '../core/cities'
 import { WORLD_SIZE,type LocalFrame } from '../core/geo'
 import type { Point,RoadGraph,Route } from './roadGraph'
@@ -8,8 +10,29 @@ export const bends=curveNames.map(([label,x,z],i)=>({
 }))
 export interface Checkpoint extends Point {label:string}
 export type Rally={
-  name:string; note:string; checks:Checkpoint[]; end:Point
+  name:string; note:string; checks:Checkpoint[]; end:Point; continuation?:'us163'
 }
+
+/** The desert finish is beyond the resident 3×3. Project only the six
+ * missing public highway lines into a temporary planning index. No geometry,
+ * traffic or off-screen collision tiles are admitted into the renderer. */
+export function extendStage(stage:Rally|undefined,frame:LocalFrame,current:RoadIndex,roads:RoadHit[]){
+  if(stage?.continuation!=='us163')return
+  const farther=new RoadIndex({onCenterlines(send){
+    for(const [x,y,direction,width,...points] of highway) {
+      const tile={x,y,z:15}
+      if(current.hasTile(tile))continue
+      send({type:'load',tile,source:'archive',lines:[{
+        id:'US163',roadClass:'primary',points:Float32Array.from(points,v=>v*.01),width:width*.01,
+        layer:0,oneWay:direction===1?1:direction===-1?-1:0,brunnel:'',name:'US 163',access:'unspecified',
+      }]})
+    }
+    return ()=>{}
+  }},frame)
+  for(const hit of farther.segments())roads.push(hit)
+  farther.dispose()
+}
+
 /** Use the same chart scale as the road archive. Return small control
  * points to the route worker, never a second, unconditional racing line. */
 export function stageAt(frame:LocalFrame,driver:Point) {
@@ -24,6 +47,13 @@ export function stageAt(frame:LocalFrame,driver:Point) {
       const onAxis=(d:number,label='')=>pt(d*Math.sin(city.heading!),-d*Math.cos(city.heading!),label)
       // Mid-span starts on the OSM motorways may be miles from a junction.
       // Give those long unbroken links an explicit skyline-to-skyline run.
+      if(city.id==='monument')return {
+        name:'Valley of stone',note:'Take US 163 south. Follow the mesa skyline into the climbing bends.',
+        continuation:'us163',
+        checks:[pt(-459,386,'Scenic turnout'),pt(-966,812,'Valley floor'),pt(-1624,1361,'Southbound'),
+          pt(-2466,2066,'Red earth'),pt(-3090,2498,'The rise'),pt(-3372,2924,'Sandstone')],
+        end:pt(-3564,3193),
+      } satisfies Rally
       if(city.id==='gate')return {
         name:'Golden Gate crossing',note:'Follow the northbound deck past the south tower.',
         checks:[onAxis(274,'South tower'),onAxis(615,'The strait'),onAxis(910,'Midspan')],end:onAxis(1190),

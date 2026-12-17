@@ -1,6 +1,7 @@
 import { Sections } from '../workers/sections'
 import type { WildId } from './terrainDecode'
 import coast from '../data/atlas/habitat/bixby.bin?url&inline'
+import desert from '../data/atlas/habitat/monument.bin?url&inline'
 import pass from '../data/atlas/habitat/iroha.bin?url&inline'
 
 export const landUse={open:0,wood:1,rock:2,river:3,ocean:4,structure:5} as const
@@ -29,7 +30,8 @@ export class Habitat {
   private readonly gardens=new Set<number>()
   private readonly grid=new Map<number,Section[]>()
   constructor(readonly id:WildId) {
-    const src=new Sections(id==='bixby'?coast:pass)
+    const src=new Sections(id==='bixby'?coast:id==='monument'?desert:pass)
+    const unit=id==='monument'?.2:.1
     for(let k=0;k<this.cells.length;){
       const run=src.read(),size=run>>3
       if(size<=0 || k+size>this.cells.length)throw Error('Invalid land-use class')
@@ -47,9 +49,9 @@ export class Habitat {
       const count=src.read(),flags=src.read(),half=src.read()/200,oneWay=src.read()
       const main=!!(flags&1),bridge=!!(flags&2),tunnel=!!(flags&4)
       const spans:Section[]=[]
-      let x=src.read()*.1,z=src.read()*.1,total=0
+      let x=src.read()*unit,z=src.read()*unit,total=0
       for(let i=1;i<count;i++) {
-        const u=src.read()*.1,v=src.read()*.1,d=Math.hypot(u-x,v-z)
+        const u=src.read()*unit,v=src.read()*unit,d=Math.hypot(u-x,v-z)
         if(d>.04) {
           const piece={x,z,dx:(u-x)/d,dz:(v-z)/d,start:total,length:d,half}
           spans.push(piece)

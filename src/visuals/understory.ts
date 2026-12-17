@@ -59,6 +59,9 @@ export function grass(annuals:boolean){
   return g
 }
 
+const sage=[0x998d67,0xb7996b,0x9da37f,0xb2946d,0x888865,0x908761]
+const rye=[0xb9944e,0xb97e48,0xdfb767,0xab8c5a,0xb68947]
+const ochre=[0xc27a50,0x9c5337,0x7e432f,0xb25a3b,0xe6955a,0xb37855]
 const grassland=[0xcac051,0xd0a558,0xa69549,0x9ca14a,0xbbae63]
 const floorFerns=[0x748137,0x9e933b,0x7a7330,0x9b6f28,0x5a702d,0xac6d23,0xb64425]
 const heath=[0x5d6628,0x89923a,0x667736,0x738547,0x9d983e,0x6b7e5e]
@@ -112,14 +115,14 @@ export function shelves(chart:Habitat,grade:Grade) {
 }
 
 function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean,high:boolean) {
-  const patches:Stamp[]=[],coast=chart.id==='bixby'
+  const patches:Stamp[]=[],coast=chart.id==='bixby',desert=chart.id==='monument'
   const random=seeds(i,j,detail?1:9)
   const x0=i*32,z0=j*32
   // Clustered chaparral, moss and fragments of the exposed rock face.
   // The same excluded zones are shared with roadside trees.
   for(let k=0;k<(detail?342:57);k++){
     const x=x0+random()*32,z=z0+random()*32
-    if(Math.max(Math.abs(x),Math.abs(z))>1920)continue
+    if(Math.max(Math.abs(x),Math.abs(z))>(desert?3890:1920))continue
     const cover=chart.cover(x,z)
     if(cover===landUse.structure||cover===landUse.river)continue
     const room=chart.margin(x,z)
@@ -130,10 +133,10 @@ function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean,high
     if(detail){
       if(coast&&(y<3.5||cover===landUse.ocean))continue
       if(room>11.5 || (room>4.7 && random()>.33) || random()>.36+colony*.625)continue
-      const flowers=coast && colony>.73 && random()>.39
+      const flowers=!desert && coast && colony>.73 && random()>.39
       const h=.26+.45*random()+.13*mass
       const w=Math.min(room*.54,.43+.45*random())
-      const tint=choose(coast&&mass<.66?grassland:floorFerns,random())
+      const tint=choose(desert?rye:coast&&mass<.66?grassland:floorFerns,random())
       patches.push({x,z,y:y-.061,w,h,d:w*.812,tint,band:flowers?1:0,angle:random()*6.283})
       continue
     }
@@ -141,17 +144,17 @@ function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean,high
     const gradeZ=(grade.ground(x,z+3)-grade.ground(x,z-3))/6
     const slope=Math.hypot(gradeX,gradeZ)
     if(coast && y<1 && slope<.26)continue
-    if((cover===landUse.rock || (slope>.61 && random()>.3+mass*.41) || (room<5&&random()>.76))&&room>.938){
-      const bulk=coast?Math.min(y>56?1.05:2.1,.61+1.84*slope):.96
+    if(((desert && random()<.039) || cover===landUse.rock || (slope>.61 && random()>.3+mass*.41) || (room<5&&random()>(desert?.86:.76)))&&room>.938){
+      const bulk=coast?Math.min(y>56?1.05:2.1,.61+1.84*slope):desert?.79:.96
       const w=Math.min(room*.53,(.325+random())*bulk)
       const h=w*(.45+.83*random())
-      patches.push({x,z,y:y-h*.39-.17*slope,w,h,d:w*(.415+.313*random()),band:(Math.sin(x*5+z*4)<0?3:5),tint:choose(stones,random()),
+      patches.push({x,z,y:y-h*.39-.17*slope,w,h,d:w*(.415+.313*random()),band:(Math.sin(x*5+z*4)<0?3:5),tint:choose(desert?ochre:stones,random()),
         angle:Math.atan2(gradeX,gradeZ)+.65*(random()-.5)})
     }else if(cover!==landUse.ocean && slope<.81 && random()<colony*.52+.65*mass){
       const w=Math.min(room*.61,.497+.66*random()+.195*mass)
-      const h=w*(.792+.526*random())
+      const h=w*(.792+.526*random())*(desert?.61:1)
       patches.push({x,z,y:y-.08-.15*slope,w,h,d:w*(.68+.44*random()),band:2,
-        tint:choose(coast?heath:floorFerns,random()),angle:6.28*random()})
+        tint:choose(desert?sage:coast?heath:floorFerns,random()),angle:6.28*random()})
     }
   }
   return patches

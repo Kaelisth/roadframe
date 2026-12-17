@@ -6,9 +6,9 @@
 
 ## Offline districts
 
-Each `<departure>.bin` is a GZip stream containing four native z14 records (six for Golden Gate and nine for each backcountry drive) in little-endian order. Each record contains a 16-bit unsigned tile column, a 16-bit unsigned row, a 32-bit unsigned byte count and that many bytes of [Mapbox Vector Tile](https://github.com/mapbox/vector-tile-spec) data. The origin is the northwest corner. The original tile coordinates and path winding are retained. The worker clips these parents into z15 display tiles.
+Each `<departure>.bin` is a GZip stream containing four native z14 records (six for Golden Gate, nine for each of Big Sur and Irohazaka, 25 for Monument Valley) in little-endian order. Each record contains a 16-bit unsigned tile column, a 16-bit unsigned row, a 32-bit unsigned byte count and that many bytes of [Mapbox Vector Tile](https://github.com/mapbox/vector-tile-spec) data. The origin is the northwest corner. The original tile coordinates and path winding are retained. The worker clips these parents into z15 display tiles.
 
-`districts.mjs` removes unrelated layers, unused tags, non-motorized transport classes, some remote building footprints and remote POIs, then re-encodes the features. The initial 3 × 3 tiles surround each of the eleven departures. Golden Gate includes two extra rows to reach the north anchorage. Each extract is independent of the MLIT and elevation data in the parent directory.
+`districts.mjs` removes unrelated layers, unused tags, non-motorized transport classes, some remote building footprints and remote POIs, then re-encodes the features. The initial 3 × 3 tiles surround each of the twelve departures. Golden Gate includes two extra rows to reach the north anchorage. Each extract is independent of the MLIT and elevation data in the parent directory.
 
 ## Distant skylines
 
@@ -50,6 +50,7 @@ Both use the departure coordinates in `core/cities.ts`. The Eiffel departure is 
 
 - Raster runs start at the northwest corner. The upper bits give the run length and the lower three bits denote open, forest, rock, inland water, ocean or a building in that order.
 - Each line begins with point count, flags (main road, bridge and tunnel), width in centimetres and signed one-way direction. Coordinate pairs follow in decimetres east and south of the departure. `bends.json` has the kana and metre coordinates of 28 Irohazaka signs in the OSM data. The game places the sign poles on the nearest unoccupied shoulder.
-- The road grades in `../relief/` combine the centreline data and a separate Terrarium elevation field. These derived databases are also licensed under ODbL 1.0. The synthetic shoulder, curve graphics, bridge designs, vegetation and traffic are game elements.
+- `monument.bin` covers a 9 × 9 area at z15. Its habitat file follows the same specification but uses 20 cm coordinate steps. `approach.json` extends the initial route planner past the resident 3 × 3 area. Each array contains the z15 column, row, one-way direction, width in centimetres and centimetre X/Z tuples relative to that tile. These preview segments never enter the collision index.
+- The road grades in `../relief/` combine the centreline data with Terrarium, GSI or USGS elevation fields. These derived databases are also licensed under ODbL 1.0. The synthetic shoulder, curve graphics, bridge designs, vegetation and traffic are game elements.
 
 See [survey reconstruction](../../../scripts/geodata/README.md) for the commands and elevation format.

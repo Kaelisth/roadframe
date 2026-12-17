@@ -97,13 +97,21 @@ export class Traffic {
       this.drivers.push({ speed: 0, cruise: 6.5 + this.random() * 6, paint: new Color(), spin:0, steer:0,
         x: 0, y: 0, z: 0, yaw: 0, retry: 0, presence: 0, braking: false, covered:false, maskX:Infinity, maskZ:Infinity, maskRevision:-1 })
     }
+    this.pace=this.drivers.map(d=>d.cruise)
     this.setDistrict('tokyo')
     this.setNightFactor(1)
   }
 
+  private highway=false
+  private density:number=COUNT
+  private readonly pace:number[]
+
   setDistrict(id:string) {
+    this.highway=id==='monument'
+    this.density=this.highway?5:id==='bixby'?11:id==='iroha'?12:COUNT
     const taxi=cabPaint(id)
     this.drivers.forEach((driver,i)=>{
+      driver.cruise=this.pace[i]*(this.highway?1.93:id==='bixby'?1.36:1)
       const style=fleetModel[i]
       driver.paint.set(style===3?taxi:style===4?'#e3ebed':palette[i % palette.length])
     })
@@ -135,16 +143,16 @@ export class Traffic {
     this.poolX = x
     this.poolZ = z
     this.revision = this.index.revision
-    this.candidates = this.index.query(x, z, 320)
+    this.candidates = this.index.query(x, z, this.highway?628:320)
     this.nearbyRoads = this.candidates.length > 0
     if (!this.nearbyRoads) this.candidates = Array.from(this.index.segments())
   }
 
   private spawn(driver: Driver, slot: number, x: number, z: number) {
-    const targetRadius = slot < 7 ? 115 : 285
+    const targetRadius = this.highway?588:slot < 7 ? 115 : 285
     for (let attempt = 0; attempt < 56 && this.candidates.length; attempt++) {
       const s = this.candidates[Math.floor(this.random() * this.candidates.length)]
-      if (s.length < 4 || s.width < 2.1) continue
+      if (s.length < 4 || s.width < 2.1 || (this.highway&&s.line.roadClass!=='primary')) continue
       const direction = s.line.oneWay || (this.random() > .5 ? 1 : -1)
       // Sample only the portion of a long segment near the player, when available.
       const reach = targetRadius / s.length
@@ -153,9 +161,9 @@ export class Traffic {
       const offset = this.lane(s, direction)
       const px = s.ax + s.tx * s.length * t + offset.x, pz = s.az + s.tz * s.length * t + offset.z
       const distance = Math.hypot(px - x, pz - z)
-      if (this.lights?.reserved(px,pz) || distance < 12 || (distance > targetRadius && attempt < 45)) continue
+      if (this.lights?.reserved(px,pz) || distance < (this.highway?110:12) || (distance > targetRadius && attempt < 45)) continue
       if (this.drivers.some(other => other !== driver && (other.route || other.presence > 0) &&
-          Math.hypot(px - other.x, pz - other.z) < 9)) continue
+          Math.hypot(px - other.x, pz - other.z) < (this.highway?125:9))) continue
       driver.x = px
       driver.z = pz
       driver.speed = driver.cruise
@@ -178,7 +186,7 @@ export class Traffic {
     let score = -Infinity
     let next: Route | undefined
     for (const h of this.index.query(x, z, JOIN)) {
-      if (h.key === from.key || h.width < 2.1) continue
+      if (h.key === from.key || h.width < 2.1 || (this.highway && h.line.roadClass!=='primary')) continue
       const atA = h.t * h.length < JOIN, atB = (1 - h.t) * h.length < JOIN
       const changesLayer = from.line.layer !== h.line.layer
       // An endpoint-to-interior planar crossing cannot connect bridge decks.
@@ -308,6 +316,7 @@ export class Traffic {
       this.refreshPool(playerX, playerZ)
     }
     for (const [i, driver] of this.drivers.entries()) {
+      if(i>=this.density){driver.route=undefined;driver.presence=0;continue}
       if (!driver.route && driver.presence <= 0) {
         driver.retry -= dt
         if (driver.retry <= 0) this.spawn(driver, i, playerX, playerZ)
@@ -315,7 +324,7 @@ export class Traffic {
       if (driver.route) {
         // Release cars beyond the visible fog band as the player traverses a
         // large z15 cell, even when that particular tile has not yet unloaded.
-        if (Math.hypot(driver.x - playerX, driver.z - playerZ) > 400 && this.nearbyRoads) {
+        if (Math.hypot(driver.x - playerX, driver.z - playerZ) > (this.highway?735:400) && this.nearbyRoads) {
           driver.route = undefined
         } else {
           this.drive(driver, dt, playerX, playerZ, layer)

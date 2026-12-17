@@ -17,10 +17,11 @@ export async function notices() {
     'Offline street extracts · © OpenStreetMap contributors · ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +
     'Derived from OpenFreeMap vector tiles by selecting public attributes and geographic subsets, then repacking.\n' +
     'Database files and recipe · https://github.com/Kaelisth/roadframe/tree/main/src/data/atlas',
-    'Highway 1 and Route 120 · OSM road alignment, relief, land use and curve labels · ODbL 1.0\n' +
+    'Highway 1, Route 120 and US 163 · OSM road alignment, relief, land use and curve labels · ODbL 1.0\n' +
     'https://github.com/Kaelisth/roadframe/tree/main/scripts/geodata\n' +
     'https://github.com/Kaelisth/roadframe/tree/main/src/data/relief',
     'Big Sur · USGS 3DEP 1 m DEM, CA_AZ_FEMA_R9_Lidar_2017_D18, tile 10_x59y403\n' +
+    'Monument Valley · USGS 3DEP 1 m DEM, UT_WestEast_B22, UTM zone 12, and 1/3 arc-second DEM\n' +
     'USGS, USDA, The National Map: Orthoimagery. January 09, 2025 · NAIP vegetation indices\n' +
     'https://www.usgs.gov/the-national-map-data-delivery',
     '日光・いろは坂　出典：国土地理院ウェブサイト https://maps.gsi.go.jp/development/ichiran.html#dem5a\n' +

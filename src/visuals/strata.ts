@@ -117,7 +117,28 @@ export const earthColor=/*glsl*/`
   }
   float grit=chips.a*.2+chips.g*.41+chips.b*.39;
   float lake=0.;
-  #ifdef PACIFIC
+  #ifdef COLORADO
+    // Alternating red beds and pale caprock. Horizontal bands follow
+    // *elevation*, not view distance or the angle of the slope.
+    vec4 talus=sediment(mat2(.033,-.041,.041,.033)*land);
+    float heightBand=alt+land.x*.0038+land.y*.002+7.6*cluster.a+15.*talus.g;
+    float shelf=smoothstep(.27,.73,heightBand/448.);
+    float sandstone=smoothstep(.18,.53,tilt+.1*(cluster.r-.5));
+    float tier=.5+.128*sin(.147*heightBand)+.069*sin(.47*heightBand+.34)+.18*vein+.26*talus.b;
+    float brow=smoothstep(351.,406.,heightBand);
+    vec3 red=mix(vec3(.19,.037,.015),vec3(.394,.116,.051),tier);
+    vec3 stone=mix(red,vec3(.55,.212,.098),.285*brow+.175*tier-.215*sandstone);
+    float localTone=clamp(growth*.54+.22*cluster.g+tone*.34+talus.g*.19-.16,0.,1.);
+    vec3 dry=mix(vec3(.178,.059,.024),vec3(.601,.267,.117),localTone);
+    vec3 saltbush=mix(vec3(.081,.062,.025),vec3(.284,.224,.109),vein);
+    // Vegetation and albedo from the aerial transect stay readable
+    // beyond the physical shrubs. Break up the distant sandstone flats.
+    float thicket=greenness+.36*(brush.g-.5)+.24*(talus.g-.5)-.25*(tone-.38);
+    vec3 steppe=mix(dry,saltbush,smoothstep(.18,.56,thicket));
+    steppe*=.76+.34*cluster.b+.304*(talus.g-.5)+.15*brush.g;
+    vec3 soil=mix(steppe,stone*mineralLift,max(shelf*.95,sandstone));
+    soil=mix(vec3(.388,.196,.113)*(.63+.68*grit),soil,coverage);
+  #elif defined(PACIFIC)
     // The same coast has yellow grass, dense chaparral, sheltered
     // dark groves and bare granite/brown sandstone facing the sea.
     vec3 meadow=mix(vec3(.174,.112,.051),vec3(.52,.383,.177),growth);
@@ -164,7 +185,11 @@ export const earthColor=/*glsl*/`
     reliefBump=nearFacet*(.0021*rough+.013*grit+.028*cliff*mineralLift+.011*brush.g);
   }
   soil=mix(soil,vec3(.024,.139,.197)*(.9+.24*cluster.g),lake);
-  diffuseColor.rgb*=soil*mix(.57,1.,smoothstep(1.5,7.3,vHabitat.w));
+  #ifdef COLORADO
+    diffuseColor.rgb*=soil;
+  #else
+    diffuseColor.rgb*=soil*mix(.57,1.,smoothstep(1.5,7.3,vHabitat.w));
+  #endif
   float openSky=uLightCycle>.5?siteInfo.b:(uLightCycle<-.5?siteInfo.a:1.);
 `
 

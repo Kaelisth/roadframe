@@ -7,6 +7,7 @@ import { Understory } from './understory'
 import { Groves } from './groves'
 import { scenicSigns } from './scenicSigns'
 import { viaduct } from './viaducts'
+import { valleyFloor } from './desert'
 import { pacific } from './pacific'
 
 export function backcountry(site:Destination) {
@@ -14,6 +15,7 @@ export function backcountry(site:Destination) {
   const grade=Grade.at(new LocalFrame(site.lon,site.lat))
   if(!grade?.relief)return {root,update(){},dispose(){root.removeFromParent()}}
   const field=new Habitat(grade.relief.id)
+  if(field.id==='monument')return valleyFloor(root,field,grade)
   const coast=field.id==='bixby'
   root.name=coast?'Big Sur · Highway 1':'Oku-Nikkō · Route 120'
   const bridges=coast?field.roads.filter(r=>r.main&&r.bridge).map(r=>viaduct(root,r,grade)):[]

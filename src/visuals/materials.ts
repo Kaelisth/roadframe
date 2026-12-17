@@ -6,7 +6,7 @@ import type { GroundLight } from './groundLight'
 import { makeShopfronts, type Streetscape } from './shopfronts'
 import type { Sightline } from './sightline'
 import { finishFacades } from './facades'
-import { mountainHaze } from './aerial'
+import { hazeOnPass } from './aerial'
 import { WaterFinish } from './water'
 import { detailSample,finish } from './finish'
 import bitumen from '../data/scans/bitumen.jpg'
@@ -90,6 +90,7 @@ export class TileMaterials {
   private readonly asphaltDetail:ReturnType<typeof finish>
   private readonly maps: ReturnType<typeof asphaltMaps>
   readonly rural = {value:false}
+  readonly desert = {value:false}
   private readonly roadChart = { value: new Vector3(0, 0, 1) }
   readonly water = new WaterFinish(this.surfaces,this.roadChart,this.night)
   private readonly reflection = { value: null as Texture | null }
@@ -134,6 +135,7 @@ export class TileMaterials {
       shader.uniforms.uCityProjection = this.projection
       shader.uniforms.uHasMirror = this.hasMirror
       shader.uniforms.uRural = this.rural
+      shader.uniforms.uDesert = this.desert
       shader.uniforms.uRoadChart = this.roadChart
       shader.uniforms.uNightFactor = this.night
       shader.uniforms.uTailLeft = this.tailLeft
@@ -152,7 +154,7 @@ export class TileMaterials {
           #endif`)
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform bool uRural;
+          uniform bool uRural,uDesert;
           uniform float uWetness, uCityStyle, uNightFactor;
           #ifdef USE_NORMALMAP
             uniform sampler2D uCityMirror,uBitumen;
@@ -342,7 +344,7 @@ export class TileMaterials {
           }`)
         .replace('#include <fog_fragment>',`
           if (uRural) {
-            ${mountainHaze}
+            ${hazeOnPass('(uDesert?.071:.168)')}
           } else {
             #include <fog_fragment>
           }`)
@@ -457,6 +459,7 @@ export class TileMaterials {
 
   setRegion(country: string, city?: string) {
     const next = country === 'JP' ? 'jp' : country === 'US' ? 'us' : country === 'FR' ? 'fr' : 'world'
+    this.desert.value = city==='monument'
     this.cityStyle.value = next==='jp' ? 0 : next==='fr' ? 1 : city==='new-york' ? 3 : 2
     if (this.region === next) return
     this.storefronts.value?.dispose()

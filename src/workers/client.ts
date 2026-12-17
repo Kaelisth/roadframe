@@ -40,8 +40,12 @@ export class WorkerPool {
     for(const slot of this.slots){
       const road=data.road.slice()
       const inset=data.inset?{...data.inset,levels:data.inset.levels.slice()}:undefined
-      const payload={...data,road,inset,floor:road,coast:undefined,ecology:new Uint8Array(0),clearance:new Uint8Array(0),range:new Float32Array(0)}
-      slot.worker.postMessage({terrain:payload},inset?[road.buffer,inset.levels.buffer]:[road.buffer])
+      const range=data.id==='monument'?data.range.slice():new Float32Array()
+      const payload={...data,road,inset,floor:road,coast:undefined,mesas:undefined,ecology:new Uint8Array(0),clearance:new Uint8Array(0),range}
+      const transfer=[road.buffer]
+      if(inset)transfer.push(inset.levels.buffer)
+      if(range.length)transfer.push(range.buffer)
+      slot.worker.postMessage({terrain:payload},transfer)
     }
   }
 

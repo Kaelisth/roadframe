@@ -55,6 +55,8 @@ export const ROAD_TRIPS:readonly Destination[]=[
     lat:36.37297168,lon:-121.90391101,driveSide:-1,heading:1.977,laneOffset:-1.74 },
   { id:'iroha',city:'Nikkō',district:'Irohazaka',country:'Japan',countryCode:'JP',
     lat:36.74489369,lon:139.50788674,driveSide:1,heading:1.071 },
+  { id:'monument',city:'Monument Valley',district:'US Route 163',country:'United States',countryCode:'US',
+    lat:37.10246842,lon:-109.98931622,driveSide:-1,heading:4.01260135,laneOffset:-1.77 },
 ]
 export const DEPARTURES=[...DESTINATIONS,...EXCURSIONS,...ROAD_TRIPS]
 

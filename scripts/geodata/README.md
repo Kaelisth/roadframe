@@ -18,7 +18,7 @@ python scripts/geodata/crossing.py ../plateau-cache
 
 公开数据不保证永久地址稳定。已提交的二进制数据可独立用于构建。`scripts/notices.mjs` 把来源和许可证写入静态站点与单文件版。
 
-## 十一个出发区与远景
+## 十二个出发区与远景
 
 [离线路网和天际线数据](../../src/data/atlas/README.md) 取自 OpenFreeMap 的 OpenMapTiles 图层。© OpenStreetMap contributors，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 分发。`source.mjs` 记录源版本。`districts.mjs` 按游戏所需字段精简道路、街名、建筑、绿地、水面和地点。`horizons.mjs` 用轮廓长边估算包围矩形，保留标记高度，用于远景剪影。两份提取物各自可用，格式及复现命令见数据目录。
 
@@ -109,3 +109,21 @@ geological maps store the diffuse residual in JPEG Y, the mean-centred
 horizontal and vertical normals in chroma. The shaders reconstruct both
 from one texture read. Colour, height, shadows and the underlying
 vegetation maps remain independent. In Fast mode these maps can be dropped.
+
+## 纪念碑谷与 US 163
+
+从犹他州南部公路观景点出发，近景与天际线使用两档 [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) 裸地高程。`canyon.py` 按地理范围读取源 GeoTIFF 的数据块。
+
+- 近景覆盖 8.192 × 8.192 公里，来自 `UT_WestEast_B22` 一米高程，UTM 12N，x58–59、y411–412。以两米间隔投影到出生点的局部坐标系。路基横断面经过整平，驾驶区的 16 米格网与三角网使用相同的对角线。
+- 远景覆盖 40.96 × 40.96 公里，来自 1/3 角秒产品 n37w110、n37w111、n38w110、n38w111。投影后以十米间隔采样，按起点对台地的视角对轮廓加权简化。外圈的驾驶高程每 128 米采样，逐渐回到普通地面的基准高度。实际道路和山峰的高度不能用于导航。
+- 地表色调、干草和灌丛密度参考 [USGS, USDA, The National Map: Orthoimagery](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer) 的四个 NAIP 采样区。仅保留量化后的统计量。车辆、植物、牧场围栏、路标和地层细节为游戏模型。
+- `monument.bin` 与另两个地形文件同样使用 gzip，末尾是 32 位小端顶点数与三角面数，随后是 X、Z、高度的 16 位差值流和三组索引。X / Z 以米为单位，累加后按 16 位有符号整数回绕。Y 的单位为 1/32 米，基准为海拔 1,500 米。各三角形最小索引在前，依次保存最小索引的差值、另外两点相对它的偏移。
+- `approach.json` 及路网与高程联合派生数据按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 公开。沿用上文的 Python 环境和摄影测量脚本依赖。
+
+```sh
+mkdir -p ../us163
+node scripts/geodata/districts.mjs ../osm-cache monument
+node scripts/geodata/plan.mjs ../us163 monument
+node scripts/geodata/habitat.mjs ../us163 monument
+python scripts/geodata/canyon.py ../us163 build
+```

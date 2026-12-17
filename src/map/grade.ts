@@ -8,16 +8,20 @@ export const GRADE_N=128
 type Survey={lat:number;lon:number;spacing:number;n:number;url?:string;id?:WildId}
 const sites:Survey[]=[
   {lat:37.7913,lon:-122.4014,url:hills,spacing:32,n:GRADE_N},
-  ...ROAD_TRIPS.map(city=>({lat:city.lat,lon:city.lon,spacing:8,n:512,id:city.id as WildId})),
+  ...ROAD_TRIPS.map(city=>({lat:city.lat,lon:city.lon,spacing:city.id==='monument'?16:8,n:512,id:city.id as WildId})),
 ]
 const districts=sites.map(site=>({...site,...mercatorOf(site.lon,site.lat),unit:Math.cos(site.lat*Math.PI/180),
   heights:null as null|Float32Array,relief:undefined as Relief|undefined}))
+
+// The regular driving apron extends three kilometres past the finer
+// lidar grid. Keep the high resolution grid indices unchanged on rebase.
+const radius=(site:Survey)=>site.id==='monument'?7168:site.n*.5*site.spacing
 
 export function reliefAt(frame:LocalFrame){
   for(const site of districts) {
     if(!site.id)continue
     const {x,z}=frame.toLocal(site.lon,site.lat)
-    const r=site.n*.5*site.spacing*frame.tileSize(0)/(WORLD_SIZE*site.unit)
+    const r=radius(site)*frame.tileSize(0)/(WORLD_SIZE*site.unit)
     if(Math.max(Math.abs(x),Math.abs(z))<r+3600)return {id:site.id,loaded:site.relief}
   }
 }
@@ -43,6 +47,7 @@ export class Grade {
   readonly step:number
   readonly n:number
   readonly relief?:Relief
+  readonly apron:number
   readonly precision:number
   readonly lowX:number
   readonly lowZ:number
@@ -54,6 +59,7 @@ export class Grade {
     this.n=region.n
     this.step=region.spacing*unit
     this.relief=region.relief
+    this.apron=radius(region)/region.spacing-this.n*.5
     this.precision=region.relief?.inset?8:1
     this.lowX=x-this.step*this.n*.5
     this.lowZ=z-this.step*this.n*.5
@@ -65,7 +71,7 @@ export class Grade {
       if(!site.url&&!site.relief)continue
       const {x,z}=frame.toLocal(site.lon,site.lat)
       const scale=frame.tileSize(0)/(WORLD_SIZE*site.unit)
-      if(Math.max(Math.abs(x),Math.abs(z))<site.n*.5*site.spacing*scale+3600)
+      if(Math.max(Math.abs(x),Math.abs(z))<radius(site)*scale+3600)
         return new Grade(site,x,z,scale)
     }
   }
@@ -75,7 +81,7 @@ export class Grade {
     for(const site of districts) {
       if(!site.id)continue
       const x=(site.x-corner.x)*c,z=(site.z-corner.z)*c
-      const r=site.n*.5*site.spacing*c/site.unit
+      const r=radius(site)*c/site.unit
       if(x>=-r&&x<=span+r&&z>=-r&&z<=span+r)return site.id
     }
   }
@@ -85,18 +91,21 @@ export class Grade {
     for(const site of districts){
       if(!site.url&&!site.relief)continue
       const x=(site.x-corner.x)*conversion,z=(site.z-corner.z)*conversion
-      const unit=conversion/site.unit,r=site.spacing*unit*site.n*.5
+      const unit=conversion/site.unit,r=radius(site)*unit
       if(x< -r||x>span+r||z< -r||z>span+r)continue
       return new Grade(site,x,z,unit)
     }
   }
-  private sample(h:Float32Array|Uint8Array,u:number,v:number,edge=0) {
-    if(u<=0 || v<=0 || u>=this.n || v>=this.n)return edge
-    const i=u|0,j=v|0,side=this.n+1,k=j*side+i,a=u-i,b=v-j
+  private sample(h:Float32Array|Uint8Array,u:number,v:number,edge=0,n=this.n) {
+    if(u<=0 || v<=0 || u>=n || v>=n)return edge
+    const i=u|0,j=v|0,side=n+1,k=j*side+i,a=u-i,b=v-j
     return a+b<=1 ? h[k]*(1-a-b)+h[k+1]*a+h[k+side]*b
       : h[k+side+1]*(a+b-1)+h[k+1]*(1-b)+h[k+side]*(1-a)
   }
   private surface(u:number,v:number,heights:Float32Array) {
+    if(this.apron && (u<=0 || v<=0 || u>=this.n || v>=this.n)){
+      return this.sample(this.relief!.range,(u-256)/8+88,(v-256)/8+88,0,176)
+    }
     const box=this.relief?.inset
     if(!box)return this.sample(heights,u,v)
     const x=(u-this.n*.5)*8-box.x,z=(v-this.n*.5)*8-box.z

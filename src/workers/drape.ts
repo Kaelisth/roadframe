@@ -31,7 +31,7 @@ export function drape(batch:Mesh,grade:Grade) {
         if(f<low)low=f
         if(f>high)high=f
       }
-      if(k!==2 && (high<=eps || low>=grade.n*scale-eps))break
+      if(k!==2 && (high<=eps-grade.apron || low>=(grade.n+grade.apron)*scale-eps))break
       const first=Math.floor(low+eps)+1,last=Math.ceil(high-eps)-1
       if(first>last)continue
       const cut=(first+last)>>1

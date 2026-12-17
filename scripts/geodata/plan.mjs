@@ -19,7 +19,7 @@ try {
     const raw=gunzipSync(await readFile('src/data/atlas/'+city.id+'.bin'))
     const db=unpackDistrict(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength))
     const frame=new LocalFrame(city.lon,city.lat), home=frame.tileAt(0,0)
-    const streets=[], blocks=[],runs=[],r=atlasRadius(city.id)
+    const streets=[], blocks=[],runs=[],connections=[],r=atlasRadius(city.id)
     for(let x=home.x-r;x<=home.x+r;x++)for(let y=home.y-r;y<=home.y+r;y++) {
       const id={x,y,z:15},sourceId={x:x>>1,y:y>>1,z:14}
       const bytes=db.get((sourceId.y<<14)+sourceId.x)
@@ -27,6 +27,12 @@ try {
       const p=(x,z)=>[Math.round((t.x+x*t.scale)*100)/100,Math.round((t.z+z*t.scale)*100)/100]
       const {plan,centerlines}=buildLive({id,size:frame.tileGroundSize(id),source:'archive',sourceId,bytes:bytes.slice().buffer,planOnly:true})
       for(const line of centerlines) {
+        if(city.id==='monument' && line.roadClass==='primary' && (x<home.x-1||y>home.y+1) &&
+           !line.layer && line.access!=='private' && line.access!=='no') {
+          // A tiny, separately packed planner extension. Retain local
+          // coordinates and one-way direction, skip rendering attributes.
+          connections.push([x,y,line.oneWay,Math.round(line.width*100),...Array.from(line.points,p=>Math.round(p*100))])
+        }
         const points=[]
         for(let i=0;i<line.points.length;i+=2)points.push(p(line.points[i],line.points[i+1]))
         if(r>1)runs.push({points,width:line.width,kind:line.roadClass,brunnel:line.brunnel,level:line.layer,oneWay:line.oneWay})
@@ -43,6 +49,7 @@ try {
       }
     }
     await writeFile(cache+'/'+city.id+'-plan.json',JSON.stringify({lon:city.lon,lat:city.lat,streets,blocks,runs}))
+    if(connections.length)await writeFile('src/data/atlas/approach.json',JSON.stringify(connections)+'\n')
     console.log(city.id,streets.length,blocks.length)
   }
 } finally {await server.close()}

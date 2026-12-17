@@ -15,7 +15,7 @@ interface Stage {
 }
 type Builder=()=>Stage
 const places=[
-  ...ROAD_TRIPS.map(site=>({...site,range:2630,load:()=>import('./backcountry').then(m=>()=>m.backcountry(site))})),
+  ...ROAD_TRIPS.map(site=>({...site,range:site.id==='monument'?5450:2630,load:()=>import('./backcountry').then(m=>()=>m.backcountry(site))})),
   ...precincts.map(({id,site,radius})=>({
     ...site,range:id==='san-francisco'?1820:radius+(id==='eiffel'?510:282),
     load:()=>import('./boulevards').then(m=>()=>m.boulevards(id)),
