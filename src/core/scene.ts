@@ -378,7 +378,7 @@ export class DrivingScene {
 
   follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8,crossing?:Crossing) {
     this.rig.crossing=crossing
-    this.cover=exposure(crossing,car)
+    this.cover=this.rig.grade?.lap?.exposure(car)??exposure(crossing,car)
     this.driveSpeed=speed
     this.driveDt=dt
     if (snap) {

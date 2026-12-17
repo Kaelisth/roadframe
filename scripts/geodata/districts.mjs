@@ -95,7 +95,8 @@ function derive(bytes,frame,p,home,first,radiusTiles,east,city) {
       // Include the Manhattan landing as well as DUMBO, keeping fine
       // building detail concentrated at the two ends of the river spans.
       const distance=(x,z)=>Math.hypot(Math.max(x0-x,0,x-x1),Math.max(z0-z,0,z-z1))
-      const radius=city==='brooklyn'?Math.min(distance(0,0),distance(378,28),distance(-177,-882)):distance(0,0)
+      const radius=city==='brooklyn'?Math.min(distance(0,0),distance(378,28),distance(-177,-882)):
+        city==='monaco'?Math.min(distance(0,0),distance(477,-495)):distance(0,0)
       if (name==='poi' && radius>855 && radiusTiles===1) continue
       if (radiusTiles===1 && name==='building' && radius>690 && Math.max(x1-x0,z1-z0)<(radius>1120?85:30)
         && (attributes.render_height||0)<(radius>1120?65:27)) continue

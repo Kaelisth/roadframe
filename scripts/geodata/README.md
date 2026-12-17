@@ -240,3 +240,24 @@ python scripts/geodata/kawaguchi.py ../kawaguchi
 node scripts/geodata/forecourts.mjs ../kawaguchi
 node --test tests/kawaguchi.test.mjs tests/cruise.test.mjs
 ```
+
+## 摩纳哥 · 港湾环道和蒙特卡洛市区
+
+以下步骤使用普通 Python 虚拟环境和仓库根目录。`node` 命令使用 [OpenFreeMap](https://openfreemap.org/) 固定版本的 URL 模板，读取所需的公开矢量瓦片。`monaco.py` 使用 [Geofabrik 摩纳哥节选](https://download.geofabrik.de/europe/monaco.html) 和 [IGN Géoplateforme](https://data.geopf.fr/) 的公开 WMS、WFS 数据。`harbour.py` 另需 Mapzen Terrarium 远景。请保留缓存以免反复请求。
+
+```sh
+npm ci
+python -m pip install numpy scipy Pillow pydelatin pyproj pypng osmium shapely rasterio
+mkdir -p ../harbour-cache ../osm-cache
+node scripts/geodata/districts.mjs ../osm-cache monaco
+node scripts/geodata/bay_basin.mjs ../osm-cache ../harbour-cache monaco
+for layer in monaco harbour harbour_blocks marina jardins riviera; do
+  python "scripts/geodata/$layer.py" ../harbour-cache || exit 1
+done
+node --test tests/harbour.test.mjs tests/cruise.test.mjs
+```
+
+- © OpenStreetMap contributors，ODbL 1.0。随附数据使用 Geofabrik 于 2026-12-16 21:21 UTC 发布的快照，文件 SHA-256 为 `79e6e80756e28d2b4a04764adafa77312e3a24268bceeea991412bf4ba1d5d57`。后续版本的 OSM 道路有可能已拆分、移位或改向，需复查 `monaco.py` 中关系 148194 的路径连通性。公开市区与封闭活动使用独立路网，后者绕开维修通道和分叉出口。
+- © IGN France，2026-12-17 获取，按 [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) 再使用。将 BD TOPO 建筑、BD ORTHO 影像、LiDAR HD 高程产品 MNT 和 MNS 转至统一米制坐标。0.5 m 指请求栅格的采样间距。部分区域经过插补、简化或缺测，地表和屋顶不能当作现场点云测量。隧道拟合内部标高。用法、单位和许可详见 [atlas](../../src/data/atlas/README.md)。
+- `harbour_blocks.py` 排除重复轮廓和赛道净空，用 OSM 墙线和 IGN 楼层、栅格特征合成体量。`marina.py` 按水域、码头和影像亮区推算停泊姿态。`jardins.py` 合并 OSM 单棵树和林冠簇。`riviera.py` 制作植被、遮挡和路网三通道材质控制图。赛道广告、看台、观众、建筑装饰、船型和临时设施为游戏演绎。
+- `tests/browser/harbour.py` 在生产包上运行，用 `--cup --laps 5` 检查五圈比赛，`--phone --weather rain` 检查窄屏和隧道遮雨，`--lifecycle` 检查装配中断并切回，`--blocked` 检查 Worker 不可用时的回退。模拟时钟推进所有物理步，渲染选定的检查点。该测试不测帧率。

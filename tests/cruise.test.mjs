@@ -13,6 +13,8 @@ const {Grade,installRelief}=await load('map/grade')
 const {decodeRelief}=await load('map/terrainDecode')
 const {unpackDistrict}=await load('map/archive')
 const {RoadIndex}=await load('map/roadIndex')
+const {circuitTile}=await load('workers/circuit')
+const {qualifying,stint,lapReadout}=await load('game/laps')
 const {buildLive}=await load('workers/decode')
 const {TestCar,CAR_HALF_WIDTH}=await load('vehicle/testCar')
 const {RoadConstraint}=await load('vehicle/roadConstraint')
@@ -47,7 +49,7 @@ function course(code,model,t){
   const site=departureByName(code),id=site.id
   const frame=new LocalFrame(site.lon,site.lat)
   if(id==='fuji'||id==='furka'||id==='bixby'||id==='iroha'||id==='monument')installRelief(decodeRelief(id,read('relief/'+id)))
-  let terrain=Grade.at(frame)
+  let terrain=site.circuit?Grade.circuit(frame):Grade.at(frame)
   const tiles=unpackDistrict(read('atlas/'+id))
   let emit,key=''
   const active=new Map()
@@ -64,9 +66,9 @@ function course(code,model,t){
       if(active.has(x+'/'+y))continue
       const tile={x,y,z:15},sourceId={x:x>>1,y:y>>1,z:14}
       const data=tiles.get((sourceId.y<<14)+sourceId.x)
-      assert.ok(data)
-      const {centerlines}=buildLive({source:'archive',id:tile,sourceId,
-        size:frame.tileGroundSize(tile),bytes:data.slice().buffer,planOnly:true})
+      if(!site.circuit)assert.ok(data)
+      const job={source:'archive',id:tile,sourceId,size:frame.tileGroundSize(tile),planOnly:true}
+      const {centerlines}=site.circuit?circuitTile(job):buildLive({...job,bytes:data.slice().buffer})
       emit({type:'load',tile,source:'archive',lines:centerlines})
       active.set(x+'/'+y,tile)
     }
@@ -86,10 +88,10 @@ function course(code,model,t){
   const origin=state(),stage=stageAt(frame,origin)
   const roads=index.query(origin.x,origin.z,id==='monument'||stage?.continuation==='bay'?5300:1800)
   extendStage(stage,frame,index,roads)
-  const trip=plan({roads,origin,places:[],stage}).board.sprint
+  const trip=site.circuit?qualifying(roads):plan({roads,origin,places:[],stage}).board.sprint
   const route=trip.legs[0].route
   assert.ok(route.controls)
-  const runs=new CityRuns(frame,index,{activeTiles(){return []}})
+  const runs=new CityRuns(frame,index,{circuit:site.circuit,activeTiles(){return []}})
   runs.update(.05,origin)
   t.after(()=>{runs.reset();index.dispose()})
   function advance(dt) {
@@ -314,4 +316,34 @@ for(const [code,way,metres,gates,layers] of [
     const pose=playback.sample(time,anchor)
     assert.ok(pose.absolute&&Math.abs(pose.y-y)<.006,`${pose.y} vs ${y} at ${time} s`)
   }
+})
+
+for(const [model,laps] of [['gt',1],['r4',3],['s72',1]])test('harbour circuit · '+model+' follows '+laps+' laps without a cut or skipped gate',t=>{
+  const {car,advance,terrain,origin,state,runs,trip}=course('monaco',model,t)
+  const tour=stint(trip,laps)
+  assert.ok(Math.abs(tour.length-3308.5*laps)<2)
+  assert.ok(runs.start(tour,true))
+  const s=runs.active
+  let last=0,max=0,sheltered=0,turns=0
+  for(let i=0;i<10000*laps&&!s.stopped;i++){
+    const dt=.05,input=runs.cruiseInput(dt,false)
+    assert.ok(input,'Cruise at '+s.guide.cursor)
+    car.setAnalog(input)
+    advance(dt)
+    const q=state()
+    runs.update(dt,q)
+    assert.ok(!q.sliding&&!q.recovering,s.guide.cursor+' · '+JSON.stringify(q))
+    if(terrain.lap.exposure(q).shelter>.97)sheltered++
+    if(s.guide.cursor<last-2||s.guide.cursor>last+2)turns++
+    last=s.guide.cursor
+    max=Math.max(max,locate(s.leg.route,q,s.guide.cursor).offset)
+  }
+  const lapsheet=lapReadout(s)
+  t.diagnostic(JSON.stringify({max,turns,sheltered,lapsheet,seconds:s.elapsed,heading:origin.heading}))
+  assert.equal(s.result?.grade,'Finish')
+  assert.ok(max<1.4)
+  assert.ok(sheltered>=230*laps)
+  assert.equal(turns,0)
+  assert.equal(lapsheet.times.length,laps)
+  assert.equal(s.splits.length,16*laps)
 })

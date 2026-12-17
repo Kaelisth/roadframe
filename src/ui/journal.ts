@@ -18,7 +18,7 @@ const postcards:Record<string,LightingPreset>={
   tokyo:'night',gate:'dusk',fuji:'day',
   'new-york':'dusk',brooklyn:'day','tokyo-tower':'night',
   paris:'dusk','san-francisco':'day',eiffel:'dusk',
-  bixby:'day',iroha:'day',monument:'dusk',furka:'day',
+  monaco:'day',bixby:'day',iroha:'day',monument:'dusk',furka:'day',
 }
 const paints=Object.keys(rewards) as Reward[]
 const places=Object.keys(postcards).map(id=>DEPARTURES.find(d=>d.id===id)!)

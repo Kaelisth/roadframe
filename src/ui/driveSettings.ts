@@ -1,4 +1,4 @@
-import { customDestination, departureByName,STREET_STARTS, ROAD_TRIPS, EXCURSIONS, DESTINATIONS, type Destination } from '../core/cities'
+import { customDestination, departureByName,STREET_STARTS, CIRCUITS, ROAD_TRIPS, EXCURSIONS, DESTINATIONS, type Destination } from '../core/cities'
 import type { CameraMode } from '../core/scene'
 import type { WeatherKind } from '../visuals/atmosphere'
 import type { RadioState } from '../audio/localRadio'
@@ -65,6 +65,9 @@ export function driveSettingsMarkup() {
       </div>
       <div class="rf-destination-controls"><select name="destination" id="rf-destination">
         ${DESTINATIONS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
+        <optgroup label="Closed circuits">
+          ${CIRCUITS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
+        </optgroup>
         <optgroup label="Scenic drives">
           ${[...EXCURSIONS,...ROAD_TRIPS].map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
         </optgroup>
@@ -268,6 +271,12 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
     update(state: DriveSettingsState, translated = false) {
       if (city !== state.city) {
         city = state.city
+        realBuildings.disabled=!!city.circuit
+        if(city.circuit){
+          keyInput.value=''
+          keyForm.hidden=true
+          realBuildings.setAttribute('aria-expanded','false')
+        }
         destination.value = city.stop??city.id
         lat.value = String(city.lat)
         lon.value = String(city.lon)
@@ -309,7 +318,7 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
       const tileStatus = state.google.status
       const enabled = tileStatus === 'loading' || tileStatus === 'ready'
       realBuildings.setAttribute('aria-pressed', String(enabled))
-      const tilesLabel = t(tileStatus === 'loading' ? 'Loading' : tileStatus === 'ready' ? 'On' : 'Off')
+      const tilesLabel = t(city?.circuit?'Open streets only':tileStatus === 'loading' ? 'Loading' : tileStatus === 'ready' ? 'On' : 'Off')
       if (realBuildings.textContent !== tilesLabel) realBuildings.textContent = tilesLabel
       if (translated || googleStatus.dataset.state !== tileStatus) {
         googleStatus.dataset.state = tileStatus

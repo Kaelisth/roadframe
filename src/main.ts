@@ -225,7 +225,7 @@ function start(boot: Startup) {
       view?.setCinematic(enabled)
       drawHud()
     },
-    onGoogleApply(key) { void google?.enable(key); drawHud() },
+    onGoogleApply(key) { if(!city.circuit)void google?.enable(key); drawHud() },
     onGoogleDisable() { google?.disable(); drawHud() },
     onCamera(next) {
       cameraMode = next
@@ -316,10 +316,13 @@ function start(boot: Startup) {
     hud.clearMap()
     city = destination
     frame.reset(city.lon, city.lat)
-    stream.setRegion(city.countryCode,city.id)
+    stream.setRegion(city.countryCode,city.id,city.circuit)
     scenery?.rebase()
     landmarks?.rebase()
-    google?.teleport()
+    // Photogrammetric terrain closes the hotel tunnel and covers the
+    // race-day surface. The public Monte Carlo departure supports it.
+    if(city.circuit)google?.disable()
+    else google?.teleport()
     stream.reset()
     configureCar()
     car.reset(city.heading)
@@ -465,7 +468,7 @@ function start(boot: Startup) {
     if(view)grid?.update(runs.guiding?runs.race:undefined,car.position,view.camera.position,atmospheres[preset].nightFactor,stream.grade)
     ghost?.update(runs.guiding?runs.rival:undefined,photo?undefined:runs.guiding?.rival,car.position,stream.grade)
     guidance?.update(movingDt,photo||runs.touring?undefined:runs.guiding,runs.active?.trip.mode==='delivery',stream.grade)
-    const closed=!!runs.guiding?.pack
+    const closed=!!stream.circuit||!!runs.guiding?.pack
     stream.advanceStreetLife(movingDt, weather === 'rain',closed)
     traffic.grade=stream.grade
     if(closed&&!racingStreet)traffic.reset()
@@ -512,9 +515,9 @@ function start(boot: Startup) {
       stream.setCarReflection(tailLeft, tailRight, photo && !photo.showCar ? 0 : car.braking ? 1 : .4,model==='s72')
     }
     if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
-      !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt,quality==='high')
+      !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt,quality==='high',runs.race?.countdown??-1)
     if (view) {
-      view.inlet=!!scenery?.inlet && !!current?.crossing?.bay
+      view.inlet=!!scenery?.inlet && (!!current?.crossing?.bay||!!stream.circuit)
       view.baseMap(scenery?.baseMap,scenery?.baseMapRadius)
       view.auxiliary=scenery?.auxiliary
       view.lookingGlass=cabin?.auxiliary
@@ -527,7 +530,7 @@ function start(boot: Startup) {
     district?.update(car.position, city.id, quality === 'high' && googleState.status !== 'ready', atmospheres[preset].nightFactor)
     // Keep the lightweight startup screen until the centre has geometry.
     // Compiling an empty city can otherwise starve local map decoding.
-    if (!boot.waiting || index.readyAt(car.position.x,car.position.z)) {
+    if (!boot.waiting || (index.readyAt(car.position.x,car.position.z)&&(!scenery||scenery.arrivalReady))) {
       castShadows()
       view?.render(stream, wet, index.revision, paused)
       if (boot.waiting) boot.ready()

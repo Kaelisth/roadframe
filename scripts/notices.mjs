@@ -9,6 +9,13 @@ export async function notices() {
     '© Ministry of Land, Infrastructure, Transport and Tourism, Japan · Project PLATEAU\n' +
     'https://www.mlit.go.jp/plateau/open-data/ · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/\n' +
     'Converted from LoD2 buildings, aggregate floor colours and LoD3 transport geometry, simplified, clipped, reprojected and styled.',
+    'Port Hercule · © OpenStreetMap contributors · ODbL 1.0 · https://www.openstreetmap.org/copyright\n' +
+    'Extract from Geofabrik · https://download.geofabrik.de/europe/monaco.html · Dec 2026.\n' +
+    '© IGN France · BD TOPO®, BD ORTHO® and LiDAR HD terrain and surface grids accessed 17 December 2026.\n' +
+    'https://geoservices.ign.fr/ · https://data.geopf.fr/ · Licence Ouverte / Open Licence 2.0\n' +
+    'https://www.etalab.gouv.fr/licence-ouverte-open-licence/ · Maps reprojected, filtered and joined with OSM.\n' +
+    'Course, terrain and roof shapes, material classes, berths and vegetation derived by Roadframe.\n' +
+    'Distant elevation from Mapzen terrain tiles. All circuit furniture and events are artistic interpretations.',
     'New York · City of New York · Office of Technology and Innovation · NYC Open Data\n' +
     'NYC 3-D Building Model · https://data.cityofnewyork.us/d/tnru-abg2 · DA12 + DA19 (2014 survey)\n' +
     'Building Footprints · https://data.cityofnewyork.us/d/5zhs-2jue\n' +

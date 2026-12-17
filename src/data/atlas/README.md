@@ -62,3 +62,13 @@ Both use the departure coordinates in `core/cities.ts`. The Eiffel departure is 
 - The road grades in `../relief/` combine the centreline data with Terrarium, GSI, © swisstopo or USGS elevation fields. These derived databases are also licensed under ODbL 1.0. The synthetic shoulder, curve graphics, bridge designs, vegetation and traffic are game elements.
 
 See [survey reconstruction](../../../scripts/geodata/README.md) for the commands and elevation format.
+
+## Port Hercule and Monte Carlo
+
+The open-street departure (`monte-carlo`) loads `monaco.bin`, four ordinary OpenFreeMap z14 records. The event departure (`monaco`) uses a separate survey in `harbour/`. Its centre is 7.4212652 E, 43.7350269 N. All surface offsets are metres east and south in a local Mercator frame at that latitude. The asphalt, geometry, timing gates, ambient sounds and rain use the same chainage.
+
+- `lap.bin` contains 2,048 signed little-endian 16-bit records of four values each. X/Z deltas use 1/1024 m, surface height and width 1/512 m. The horizontal polyline closes at 3,308.413 m. The surface profile, transition curves and widths are fitted for driving. They do not represent a homologation survey.
+- `coast.bin` (MCO1) joins an irregular terrain mesh, water polygons and quantised material fields. `inlet.webp` is a 1536 × 1536 numerical map of ground cover, ambient occlusion and paving. It also describes waterline shadows for the same 196 modelled berths.
+- `blocks.bin` (MCT1) includes courtyards, storeys, roof forms and setback parts in 3,998 solids. `berths.bin` (QUAY) contains inferred waterline boxes, 25 pontoons and quay walls. `jardins.bin` stores 2,046 planting sites including 516 individual OSM observations. Heights, vessel type, architectural treatments and species are approximations.
+- Sources include [Geofabrik's Monaco extract](https://download.geofabrik.de/europe/monaco.html) © OpenStreetMap contributors, OpenFreeMap and OpenMapTiles (ODbL 1.0), [IGN France](https://geoservices.ign.fr/) BD TOPO®, BD ORTHO® and LiDAR HD terrain and surface **grids** via the [Géoplateforme](https://data.geopf.fr/) on 17 December 2026 ([Open Licence 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/)), and Mapzen / Tilezen Terrarium for the far coast. The mixed databases are published under ODbL 1.0. Source licences continue to apply to their individual contents.
+- See [the rebuild procedure](../../../scripts/geodata/README.md). No orthoimages, point cloud or third-party vehicle models are required at runtime.

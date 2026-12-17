@@ -1,3 +1,4 @@
+import { CircuitFrame } from './harbour'
 import island from '../data/city/yerba.bin?url&inline'
 import hills from '../data/nob-hill.bin?url&inline'
 import { mercatorOf, tileCorner, WORLD_SIZE, type LocalFrame } from '../core/geo'
@@ -81,7 +82,15 @@ export class Grade {
   readonly highX:number
   readonly highZ:number
   readonly heights:Float32Array
-  private constructor(region:typeof districts[number],x:number,z:number,unit:number) {
+  static circuit(frame:LocalFrame) {
+    // Keep the fallback plane below sea level. The coastal TIN owns the
+    // terrain, while suspension and contact shadows sample the strip.
+    const site:typeof districts[number]={
+      lat:0,lon:0,n:1,spacing:5000,x:0,z:0,unit:1,relief:undefined,heights:new Float32Array(4).fill(-12),
+    }
+    return new Grade(site,0,0,1,new CircuitFrame(frame))
+  }
+  private constructor(region:typeof districts[number],x:number,z:number,unit:number,readonly lap?:CircuitFrame) {
     this.heights=grid(region)
     this.n=region.n
     this.step=region.spacing*unit
@@ -149,9 +158,11 @@ export class Grade {
       read(1,1)*(d+e-1)+read(1,0)*(1-e)+read(0,1)*(1-d)
   }
   elevation(x:number,z:number) {
+    if(this.lap)return this.lap.elevation(x,z)
     return this.surface((x-this.lowX)/this.step,(z-this.lowZ)/this.step,this.heights)
   }
   ground(x:number,z:number) {
+    if(this.lap)return this.lap.elevation(x,z)
     return this.surface((x-this.lowX)/this.step,(z-this.lowZ)/this.step,this.relief?.floor??this.heights)
   }
   clearance(x:number,z:number){

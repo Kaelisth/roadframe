@@ -102,6 +102,8 @@ export interface TileData {
   furniture?: TileFurniture
 }
 export interface TileJob {
+  /** Isolate the closed event from public through traffic and live map revisions. */
+  circuit?:'monaco'
   requestId: number
   planOnly?: boolean
   /** Authoring only. Export the original lane positions for survey registration. */

@@ -33,7 +33,7 @@ export class Cruise {
       const a=tangent(route,d-3.7,3.24),b=tangent(route,d+3.7,3.24)
       const curvature=Math.abs(angle(b-a))/7.4
       const p=pointAt(route,d)
-      const limit=p.absolute&&p.kind==='motorway'?24.44:p.kind==='primary'&&p.width>8?17.3:p.kind==='trunk'?15.4:p.kind==='primary'&&p.width>=6.1?13.36:p.width<6.2?8.4:12.84
+      const limit=route.lap?22.8:p.absolute&&p.kind==='motorway'?24.44:p.kind==='primary'&&p.width>8?17.3:p.kind==='trunk'?15.4:p.kind==='primary'&&p.width>=6.1?13.36:p.width<6.2?8.4:12.84
       const desired=Math.max(2.72,Math.min(limit,Math.sqrt(5.4/Math.max(.0001,curvature)),.86/Math.max(.0001,curvature)))
       this.speeds[i]=Math.min(desired,Math.sqrt(this.speeds[i+1]**2+step*9.7))
     }
@@ -54,7 +54,7 @@ export class Cruise {
     const look=clamp(2.35+speed*.424,2.73,10.6)
     const target=pointAt(route,at+look)
     const facing=tangent(route,target.s,1.64)
-    const lane=target.absolute?0:target.width>=8 ? -this.side*Math.min(1.76,target.width*.18) :
+    const lane=route.lap||target.absolute?0:target.width>=8 ? -this.side*Math.min(1.76,target.width*.18) :
       target.kind==='primary'&&target.width>=6.1 ? -this.side*target.width*.166:0
     const x=target.x+lane*Math.cos(facing)-d.x,z=target.z+lane*Math.sin(facing)-d.z
     const error=angle(Math.atan2(x,-z)-d.heading)

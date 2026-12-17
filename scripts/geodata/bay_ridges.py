@@ -52,12 +52,12 @@ def sampling(cache):
         coverage.result()
 
 
-def coastline(cache):
+def coastline(cache,fine=14):
     import json
     import shapely as sh
     tiles=json.loads((cache/'basin.json').read_text())
     water=sh.Polygon()
-    for z in (11,14):
+    for z in (11,fine):
         parts=[]
         coverage=[]
         for tile in tiles:
@@ -75,7 +75,7 @@ def coastline(cache):
     return water
 
 
-def estuary(ocean):
+def estuary(ocean,cx=3600,cz=-1600):
     import shapely as sh
     # Small cells along the driving corridor keep the non-linear depth
     # compression from bridging the near/far boundary across the bay.
@@ -84,7 +84,7 @@ def estuary(ocean):
     rect=sh.box(x,z,x+2400,z+2400)
     mask=sh.intersects(ocean,rect)
     for a,b,f in zip(x[mask],z[mask],rect[mask]):
-        delta=max(abs(a+1200-3600)-4700,abs(b+1200+1600)-2560)
+        delta=max(abs(a+1200-cx)-4700,abs(b+1200-cz)-2560)
         if delta<3000:
             step=300 if delta<1100 else 800
             i,j=np.meshgrid(np.arange(a,a+2400,step),np.arange(b,b+2400,step))

@@ -103,7 +103,7 @@ export class Recorder {
  * input. A malformed run cannot affect driving, records or other routes. */
 function valid(t:Tape) {
   if (!t || typeof t.course!=='string' || t.course.length>88 || !models.includes(t.model) ||
-    !Array.isArray(t.splits) || !t.splits.length || t.splits.length>30 ||
+    !Array.isArray(t.splits) || !t.splits.length || t.splits.length>80 ||
     t.splits.some((n,i)=> !Number.isFinite(n) || n<=0 || n>(t.splits.length>6?rallyTime:maxTime) || (i>0 && n<=t.splits[i-1]))) return false
   const count=1+Math.ceil(t.splits.at(-1)!*rate-1e-7)
   return count>1 && typeof t.data==='string' && t.data.length===count*16 && /^[A-Za-z0-9+/]+$/.test(t.data)
@@ -159,7 +159,7 @@ export class TapeShelf {
  * once to reach the final gate radius exactly at the gold target time. */
 export function paceCar(session:Session,model:VehicleModel):Rival {
   const route=session.trip.legs[0].route
-  const gates=session.checks.map(p=>Math.max(0,p.s-gateRadius(p,!!route.controls)))
+  const gates=session.checks.map(p=>Math.max(0,p.s-(route.lap?0:gateRadius(p,!!route.controls))))
   const n=Math.max(2,Math.ceil(gates.at(-1)!/3)),ds=Math.max(.01,gates.at(-1)!/n)
   const v=new Float64Array(n+1),time=new Float64Array(n+1)
   const bearing=(s:number)=>{

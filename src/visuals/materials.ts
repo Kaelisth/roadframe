@@ -6,6 +6,7 @@ import type { GroundLight } from './groundLight'
 import { makeShopfronts, type Streetscape } from './shopfronts'
 import type { Sightline } from './sightline'
 import { finishFacades } from './facades'
+import { gridPaint,galleryLamps } from './gridPaint'
 import { hazeOnPass } from './aerial'
 import { WaterFinish } from './water'
 import { detailSample,finish } from './finish'
@@ -171,7 +172,7 @@ export class TileMaterials {
           vRoad = roadInfo.y>=128.
             ? vec4(uv.x,roadInfo.x*.001,mod(roadInfo.y,64.)-8.,floor(roadInfo.y/64.)-4.)
             : vec4(uv.x, roadInfo);
-          vBayDeck = vRoad.z>=36.?2.:vRoad.z>=18.?1.:0.;
+          vBayDeck = vRoad.z>=54.?3.:vRoad.z>=36.?2.:vRoad.z>=18.?1.:0.;
           vRoad.z -= 18.*vBayDeck;
           vRoadDistance = uv.y;
           #ifdef USE_NORMALMAP
@@ -195,8 +196,10 @@ export class TileMaterials {
           ${basinNoise}`)
         .replace('#include <map_fragment>', `
           bool asphalt = vRoad.w < .5;
-          bool bridge = vBayDeck>.5;
+          bool raceway = vBayDeck>2.5;
+          bool bridge = vBayDeck>.5 && !raceway;
           float covered=0.,bore=0.;
+          if(raceway)bore=smoothstep(-3.,12.,min(vRoadDistance-1513.,1862.-vRoadDistance));
           if(bridge){
             float u=vRoadDistance;
             bore=smoothstep(-4.,14.,min(u-2912.,3086.-u));
@@ -402,6 +405,7 @@ export class TileMaterials {
                 metalDetail = mask;
               }
             #endif
+            ${gridPaint}
             // Wet binder darkens under a continuous film, polished tracks and
             // pooled water retain less diffuse response than the exposed chips.
             diffuseColor.rgb *= mix(1.0, .73, uWetness) * mix(1.0,.51,water);
@@ -409,7 +413,7 @@ export class TileMaterials {
         .replace('#include <fog_fragment>',`
           if (uRural) {
             ${hazeOnPass('(uDesert?.071:.168)')}
-          } else if (bridge) {
+          } else if (bridge || raceway) {
             ${hazeOnPass('.171')}
           } else {
             #include <fog_fragment>
@@ -518,6 +522,7 @@ export class TileMaterials {
               outgoingLight += vec3(3.6,.060,.017) * reflection * energy * visible;
             }
           #endif
+          ${galleryLamps}
           if (bridge) {
             float lateral=abs(vRoad.x-.5*vRoad.y);
             float side=1.-smoothstep(4.9,9.,lateral);
@@ -558,6 +563,12 @@ export class TileMaterials {
   }
 
   setRegion(country: string, city?: string) {
+    const {defines}=this.roads as MeshStandardMaterial & {defines:Record<string,number>}
+    if((country==='MC')!==!!defines.RF_CIRCUIT) {
+      if(country==='MC')defines.RF_CIRCUIT=1
+      else delete defines.RF_CIRCUIT
+      this.roads.needsUpdate=true
+    }
     const next = country === 'JP' ? 'jp' : country === 'US' ? 'us' : country === 'FR' ? 'fr' : 'world'
     this.desert.value = city==='monument'
     this.cityStyle.value = next==='jp' ? 0 : next==='fr' ? 1 : (city==='new-york'||city==='brooklyn') ? 3 : city==='san-francisco'?4:2

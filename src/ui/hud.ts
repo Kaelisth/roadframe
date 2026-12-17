@@ -371,7 +371,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
         if (imagerySources.textContent !== credit) imagerySources.textContent = credit
       }
       setText('district', t(state.city.district))
-      setText('cityline', [t(state.city.city), t(state.city.country)].filter(Boolean).join(language.chinese ? ' · ' : ', '))
+      setText('cityline', [...new Set([t(state.city.city), t(state.city.country)].filter(Boolean))].join(language.chinese ? ' · ' : ', '))
       activePreset = state.preset
       qualities.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.quality === state.quality)))
       lighting.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.preset === activePreset)))

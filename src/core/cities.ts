@@ -16,6 +16,8 @@ export interface Destination {
   /** Alternate drop within a district, sharing its map and travel stamps. */
   readonly stop?:string
   readonly laneOffset?:number
+  /** A closed road event is distinct from the public city below it. */
+  readonly circuit?:'monaco'
 }
 
 export const DESTINATIONS: readonly Destination[] = [
@@ -60,9 +62,14 @@ export const ROAD_TRIPS:readonly Destination[]=[
   { id:'furka',city:'Furka Pass',district:'Hôtel Belvédère',country:'Switzerland',countryCode:'CH',
     lat:46.57637126,lon:8.38856973,driveSide:-1,heading:-.81,laneOffset:-1.42 },
 ]
-export const DEPARTURES=[...DESTINATIONS,...EXCURSIONS,...ROAD_TRIPS]
+export const CIRCUITS:readonly Destination[]=[
+  {id:'monaco',city:'Monaco',district:'Harbour circuit',country:'Monaco',countryCode:'MC',
+    lat:43.7350269,lon:7.4212652,heading:-.08991,driveSide:-1,circuit:'monaco'},
+]
+export const DEPARTURES=[...DESTINATIONS,...EXCURSIONS,...ROAD_TRIPS,...CIRCUITS]
 
 export const STREET_STARTS:readonly Destination[]=[
+  {...CIRCUITS[0],stop:'monte-carlo',district:'Monte Carlo',circuit:undefined,lat:43.739476,lon:7.427199,heading:.66},
   {...ROAD_TRIPS[0],stop:'rocky-creek',district:'Rocky Creek Bridge',lat:36.38063097,lon:-121.90121765,heading:3.659},
   {...ROAD_TRIPS[3],stop:'belvedere',district:'Glacier terrace',lat:46.57718055,lon:8.3878588,heading:2.409,laneOffset:0},
   {...ROAD_TRIPS[3],stop:'gletsch',district:'Gletsch',lat:46.56229392,lon:8.36160655,heading:1.0601},

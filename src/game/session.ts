@@ -32,7 +32,20 @@ export interface Result {
 /** Avoid jumping along a folded route when two overlaid streets are close. */
 export function locate(route:Route,driver:Anchor,last=0) {
   let score=Infinity, offset=Infinity, s=last
-  for (let i=1;i<route.path.length;i++) {
+  // A multi-lap path has identical points thousands of metres apart.
+  // Bound the search around the preceding station so an overlapping
+  // lap cannot be awarded or lost at the start line.
+  let first=1
+  if(route.lap){
+    let hi=route.path.length-1
+    while(first<hi){
+      const i=(first+hi)>>1
+      if(route.path[i].s<last-42)first=i+1
+      else hi=i
+    }
+  }
+  for (let i=first;i<route.path.length;i++) {
+    if(route.lap&&route.path[i-1].s>last+42)break
     const a=route.path[i-1], b=route.path[i]
     if (driver.layer!==undefined && driver.layer!==a.layer && driver.layer!==b.layer) continue
     const dx=b.x-a.x, dz=b.z-a.z
@@ -141,8 +154,13 @@ export class Session {
     const controlled=!!this.leg.route.controls && !this.redirect
     // Successive hairpins can pass within eight metres on the same layer.
     // An adjacent arm must not collect the marker on the return leg.
-    const match=driver.layer===goal.layer && gap(driver,goal)<gateRadius(goal,controlled)
+    const lane=this.leg.route
+    let match=driver.layer===goal.layer && gap(driver,goal)<gateRadius(goal,controlled)
       && (!controlled||Math.abs(this.guide.cursor-goal.s)<11)
+    if(match&&lane.lap&&!this.redirect&&(!this.touring||this.stage+1!==this.checks.length)){
+      const back=pointAt(lane,goal.s-1)
+      match=(driver.x-goal.x)*(goal.x-back.x)+(driver.z-goal.z)*(goal.z-back.z)>=-.01
+    }
     if (this.trip.mode==='delivery') this.hold=match && speed<.65 ? this.hold+dt : 0
     const atStop=!this.touring || this.stage<this.checks.length-1 || speed<.18
     if (this.started && atStop && match && (this.trip.mode!=='delivery' || this.hold>=1)) {

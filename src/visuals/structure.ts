@@ -11,6 +11,7 @@ export function lerp(a:Point3,b:Point3,t:number):Point3 {
   return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]
 }
 
+type Component={matrix:number[];color:number[];finish:number[]}
 class Members {
   matrix:number[]=[]
   color:number[]=[]
@@ -92,6 +93,18 @@ export class Structure {
   mirrorArea=0
   private prism=new Members()
   private pipe=new Members()
+  /** Only numeric data crosses the worker boundary. Re-create the
+   * operations and materials in the receiving WebGL context. */
+  components(){
+    const copy=({matrix,color,finish}:Component)=>({matrix,color,finish})
+    return {prism:copy(this.prism),pipe:copy(this.pipe)}
+  }
+  static components(parts:ReturnType<Structure['components']>){
+    const kit=new Structure()
+    Object.assign(kit.prism,parts.prism)
+    Object.assign(kit.pipe,parts.pipe)
+    return kit
+  }
   private ox=0
   private oz=0
   offset(x:number,z:number) {this.ox=x;this.oz=z}
@@ -208,6 +221,7 @@ export class Structure {
     }
     const beams=[this.prism.build(group,material,depth,false,this.mirrorCutoff,this.mirrorArea),this.pipe.build(group,material,depth,true,this.mirrorCutoff,this.mirrorArea)]
     return {
+      batches:beams.filter((mesh):mesh is NonNullable<typeof mesh>=>!!mesh),
       light(factor:number) { night.value=factor },
       reduced(coarse:boolean,medium=false) {
         for(const mesh of beams)if(mesh){

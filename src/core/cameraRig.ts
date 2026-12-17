@@ -9,6 +9,7 @@ export type CameraMode = 'chase' | 'cockpit' | 'tiltshift'
 const viewpoints:Record<string,{fov:number;eye:number;side:number;lead:number;rise:number;back:number}>={
   paris:{fov:64,eye:1.61,side:0,lead:0,rise:1.65,back:6.93},
   'bay-bridge':{fov:51,eye:2.43,side:2.26,lead:.5,rise:.64,back:8.06},
+  monaco:{fov:54,eye:1.739,side:-2.21,lead:1.52,rise:-.514,back:6.674},
   skyway:{fov:48,eye:2.26,side:-2.21,lead:.58,rise:.53,back:8.66},
   eastbound:{fov:56,eye:1.64,side:1.53,lead:1.04,rise:.09,back:7.86},
   embarcadero:{fov:52,eye:1.85,side:-2.34,lead:.9,rise:.78,back:8.11},
@@ -96,7 +97,7 @@ export class CameraRig {
       this.resetOrbit()
     } else if (!this.canOrbit) this.resetOrbit()
     const speedRatio = Math.min(1, Math.abs(speed) / (120 / 3.6))
-    const {compact}=exposure(this.crossing,car)
+    const {compact}=this.grade?.lap?.exposure(car)??exposure(this.crossing,car)
     let targetFov: number
     switch (this.mode) {
       case 'chase': {
@@ -149,8 +150,10 @@ export class CameraRig {
           car.z + cos * orbitRadius + sin * side)
         if(compact){
           this.eye.y=Math.min(this.eye.y,car.y+4.15+(1-compact)*8)
-          // An orbit from the outer lane must stay inside the side wall.
-          const axis=this.crossing!,e=axis.east,n=axis.south
+        }
+        if(compact&&this.crossing){
+          // The Bay Bridge has its own surveyed transverse chart.
+          const axis=this.crossing,e=axis.east,n=axis.south
           const across=(car.x-this.eye.x)*n+(this.eye.z-car.z)*e
           const station=axis.offset+car.x*e+car.z*n
           const wall=axis.transverse!-car.x*n+car.z*e-(2.974+.000343*station)
@@ -170,22 +173,27 @@ export class CameraRig {
         targetFov = 70 + 5 * speedRatio
         break
       }
-      case 'tiltshift':
+      case 'tiltshift': {
         // Fixed compass bearing makes successive turns readable in the miniature.
-        this.eye.set(car.x - 49, car.y + 89, car.z + 65)
-        this.target.set(car.x + 3 * s, car.y + 1.3, car.z - 3 * c)
+        const look=this.grade?.lap?.overlook(car)
+        const x=look?.dx??-49,z=look?.dz??65,y=look?.h??89,lead=look?.lead??3
+        this.eye.set(car.x + x, car.y + y, car.z + z)
+        this.target.set(car.x + lead*s, car.y + 1.3, car.z - lead*c)
         if(compact){
           // A miniature from directly overhead would show only the upper
           // carriageway or the hill. Drop behind the car before the portal.
           const dx=-s*14.63,dz=c*14.63
-          this.eye.x+=(dx+49)*compact
-          this.eye.z+=(dz-65)*compact
-          this.eye.y-=84.83*compact
+          this.eye.x+=(dx-x)*compact
+          this.eye.z+=(dz-z)*compact
+          this.eye.y-=(y-4.17)*compact
         }
         targetFov = 29+6*compact
         break
+      }
     }
-    if(!this.crossing&&this.grade && this.mode!=='tiltshift') {
+    const lap=this.grade?.lap
+    if(lap&&this.mode!=='cockpit'&&(this.mode==='chase'||compact>.972))lap.confine(this.eye)
+    if(!this.crossing&&this.grade && (this.mode!=='tiltshift'||(lap&&compact>.972))) {
       const surface=this.grade.elevation(car.x,car.z)
       if(this.mode==='cockpit'){
         this.target.y+=20*this.grade.rise(car.x,car.z,s,-c,7.5)

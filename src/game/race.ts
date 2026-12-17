@@ -103,7 +103,7 @@ export class Race {
   private inWake=false
   award?:CupChange
   constructor(readonly route:Route,checks:readonly RoutePoint[],readonly division:Division,side:1|-1) {
-    this.timing=checks.map(p=>raceFinish(p,!!route.controls))
+    this.timing=checks.map(p=>route.lap?p.s:raceFinish(p,!!route.controls))
     this.end=this.timing.at(-1)??route.length
     this.home=-side
     this.line=opponents.map((_,i)=>survey(route,i as Competitor,division))

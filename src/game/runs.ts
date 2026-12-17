@@ -1,3 +1,4 @@
+import { qualifying } from './laps'
 import { Championship } from './cup'
 import { Race,gridHeading } from './race'
 import { aligned, Cruise } from './cruise'
@@ -45,6 +46,7 @@ class PlannerJob {
 
 export class CityRuns {
   readonly drift=new Drifting()
+  get circuit(){return this.stream.circuit}
   get position(){return this.driver}
   get readyToPlan(){
     if(!this.driver||this.driver.recovering)return false
@@ -61,7 +63,8 @@ export class CityRuns {
   }
   private cruise?:Cruise
   canCruise(trip:Trip) {
-    return !trip.cup && !trip.regularity && trip.mode!=='delivery' && !!this.driver && !this.driver.recovering && aligned(trip.legs[0].route,this.driver)
+    return !trip.cup && !trip.regularity && trip.mode!=='delivery' && !!this.driver && !this.driver.recovering &&
+      ((!!trip.legs[0].route.lap&&!!this.restore)||aligned(trip.legs[0].route,this.driver))
   }
   get touring(){return !!this.cruise}
   cruiseInput(dt:number,manual:boolean) {
@@ -91,7 +94,7 @@ export class CityRuns {
   get locked() { return !!this.race?.locked && !this.active?.stopped }
   active?:Session
   get guiding() { return this.active && !this.active.stopped ? this.active.guide : undefined }
-  constructor(private frame:LocalFrame,private index:RoadIndex,private stream:Pick<TileStream,'activeTiles'>,
+  constructor(private frame:LocalFrame,private index:RoadIndex,private stream:Pick<TileStream,'activeTiles'|'circuit'>,
     private restore?:(position:Driver)=>boolean,
     readonly cup=new Championship(),readonly region=()=>'' ) {}
 
@@ -115,6 +118,10 @@ export class CityRuns {
   async offers(pin?:Point,offset=0):Promise<Board|undefined> {
     const driver=this.driver
     if (!driver || driver.recovering) return
+    if(this.stream.circuit){
+      const sprint=qualifying(this.index.query(driver.x,driver.z,1800))
+      return {sprint,sights:[]}
+    }
     const stage=offset%3===0 && driver.source!=='mock'?stageAt(this.frame,driver):undefined
     const radius=Math.max(stage?.continuation?5300:stage?1800:840,pin?Math.min(2060,gap(pin,driver)+245):0)
     const rev=this.revision
@@ -164,7 +171,18 @@ export class CityRuns {
   }
   start(trip:Trip,tour=false) {
     let driver=this.driver
-    if (!driver || driver.recovering || gap(driver,trip.legs[0].route.path[0])>17) return false
+    if (!driver || driver.recovering) return false
+    const route=trip.legs[0].route
+    if(route.lap){
+      if(!this.stream.circuit||driver.source!=='archive')return false
+      const p=route.path[0]
+      if(!trip.cup&&this.restore){
+        const start={...driver,x:p.x,z:p.z,key:p.key,layer:p.layer,heading:gridHeading(route),
+          speed:0,vx:0,vz:0,braking:false,steering:0,sliding:false,handbrake:false}
+        if(!this.restore(start))return false
+        driver=this.driver=start
+      }
+    }else if(gap(driver,route.path[0])>17)return false
     if(tour&&!this.canCruise(trip))return false
     const path=trip.legs[0].route
     if(trip.cup){

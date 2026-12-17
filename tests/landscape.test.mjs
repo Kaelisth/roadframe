@@ -45,9 +45,9 @@ function streets(city,all=false) {
   return {frame,roads:new RoadIndex(stream,frame)}
 }
 
-test('each of thirteen compressed districts supplies local tiles and a drivable departure',()=>{
-  assert.equal(DEPARTURES.length,13)
-  assert.equal(new Set(DEPARTURES.map(d=>d.id)).size,13)
+test('each of fourteen compressed districts supplies local tiles and a drivable departure',()=>{
+  assert.equal(DEPARTURES.length,14)
+  assert.equal(new Set(DEPARTURES.map(d=>d.id)).size,14)
   for(const city of DEPARTURES) {
     assert.ok(hasDistrict(city.id))
     assert.equal(district(city.id).size,city.id==='monument'||city.id==='furka'?25:ROAD_TRIPS.includes(city)||city.id==='fuji'||city.id==='brooklyn'?9:city.id==='san-francisco'?24:city.id==='gate'?6:4)

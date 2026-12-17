@@ -1,3 +1,4 @@
+import { choices,lapReadout,stint,type Laps } from '../game/laps'
 import type { Division } from '../game/cup'
 import { allowance } from '../game/regularity'
 import { bindProfile,climbLabel,profileMarkup } from './profile'
@@ -45,6 +46,10 @@ export const runsMarkup=`
         <nav aria-label="City drives">${(Object.keys(names) as Mode[]).map(k=>
           `<button data-trip="${k}" type="button" aria-pressed="false">${icon(symbols[k],16)}<span>${names[k]}</span></button>`).join('')}</nav>
         <div class="rf-itinerary">
+          <div class="rf-lap-select" role="group" aria-label="Lap distance" hidden>
+            <span>Lap distance</span>
+            ${choices.map(n=>`<button type="button" data-laps="${n}" aria-pressed="false"></button>`).join('')}
+          </div>
           <p role="status"></p>
           <div class="rf-run-list"></div>
         </div>
@@ -82,6 +87,13 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
   const open=button('drives'), title=select('.rf-run-copy b'), subtitle=select('.rf-run-copy span')
   const turn=select('.rf-run-turn'), key=select('.rf-run-key kbd'), timer=select('.rf-run-time')
   let division:Division='club'
+  let laps:Laps=1
+  const lengthRow=select('.rf-lap-select')
+  const lengthKeys=Array.from(lengthRow.querySelectorAll('button'))
+  lengthKeys.forEach((el,i)=>el.addEventListener('click',()=>{
+    laps=choices[i]
+    render()
+  },{signal}))
   const lights=select('.rf-start-lights'), countdown=select('.rf-start-lights b')
   const bar=select('.rf-run-fill')
   const modal=select<HTMLDialogElement>('.rf-runs')
@@ -208,8 +220,21 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     if (live) stage=live.trip.cup?'cup':live.trip.regularity?'rally':live.trip.mode
     if (runs.drift.round)stage='drift'
     const lock=!!live || !!runs.drift.round
+    const circuit=!!runs.circuit
+    modal.classList.toggle('rf-circuit-day',circuit)
+    content(select('#rf-runs-title'),t(circuit?'Circuit day':'City drives'))
+    if(circuit&&(stage==='delivery'||stage==='explore'))stage='sprint'
+    lengthRow.hidden=!circuit||lock||stage==='drift'
+    if(!lengthRow.hidden){
+      content(lengthRow.querySelector('span')!,t('Lap distance'))
+      lengthKeys.forEach((el,i)=>{
+        attr(el,'aria-pressed',String(laps===choices[i]))
+        content(el,choices[i]+' '+t(choices[i]===1?'Lap':'Laps'))
+      })
+    }
     modal.classList.toggle('rf-run-result',lock)
     for (const tab of tabs) {
+      tab.hidden=circuit&&(tab.dataset.trip==='delivery'||tab.dataset.trip==='explore')
       tab.disabled=lock && tab.dataset.trip!==stage
       tab.setAttribute('aria-pressed',String(tab.dataset.trip===stage))
     }
@@ -218,11 +243,16 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     rows=board && stage==='explore' ? [...(board.pin?[board.pin]:[]),...board.sights] : []
     const offered=stage==='explore'?rows[index]:board?.[stage==='rally'||stage==='cup'?'sprint':stage]
     selected=live?.trip??(stage==='cup'&&offered?{...offered,cup:division}:stage==='rally' && offered?{...offered,regularity:true}:offered)
+    if(!live&&selected?.legs[0].route.lap)selected=stint(selected,laps)
     section.reset(selected,paint.grade,live?.guide?.cursor)
     go.disabled=!selected && !live
     const more=stage==='explore'
     content(go.querySelector('span')!,t(live?(active?'Resume':'More drives'):stage==='cup'?'Join grid':'Start drive'))
     content(other.querySelector('span')!,t(live?(active?'End drive':'Free drive'):more?'Refresh':'Change route'))
+    if(circuit&&!live){
+      content(other.querySelector('span')!,t('Free drive'))
+      if(stage==='sprint')content(go.querySelector('span')!,t('Start at the grid'))
+    }
     other.disabled=loading && !live
     chart.hidden=!selected
     info.hidden=!selected
@@ -240,12 +270,19 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       t('Gold')+'  '+clockFace(preview?.target || 0)+'   ·   '+gates(trip.legs[0].route).length+' '+t('gates') :
       trip.mode==='delivery'?t('Keep cargo intact'):label(trip.legs[0])
     info.textContent=summary+(best?'    /    '+t('Best')+'  '+score(trip,best):'')
+    const lapSummary=()=>{
+      const sheet=live&&lapReadout(live)
+      if(!sheet)return
+      if(sheet.best)row('★',t('Best lap'),clockFace(sheet.best))
+      sheet.times.forEach((time,i)=>row(String(i+1),t('Lap')+' '+(i+1),clockFace(time)))
+    }
     if (trip.cup&&!live?.ended){
       const race=runs.race
       content(hint,race?.finished?clockFace(race.clock)+'   ·   P'+race.place+' / 4   ·   '+t(live!.result!.grade):
         t('Non-contact race. Follow the gates and use the slipstream to accelerate.'))
       info.textContent=groupName(trip.cup,t)+'   ·   '+gates(trip.legs[0].route).length+' '+t('gates')
       cupDetails(list,runs,trip.cup,t,clockFace,d=>{division=d;render()})
+      lapSummary()
       paintCourse()
       return
     }
@@ -265,6 +302,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
         content(info,t(result.improved?'New personal best':'Drive complete')+'   ·   '+score(trip,result.value))
         row('✓',t(result.grade),clockFace(result.seconds))
       }
+      lapSummary()
       if (trip.mode==='delivery') row('%',t('Cargo condition'),Math.round(live.condition)+'%')
       if (trip.mode==='sprint' && runs.rival)row('◆',t('Ghost'),t(racers[runs.rival.type]))
       live.checks.forEach((gate,i)=>{
@@ -303,7 +341,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
           list.querySelector('button')?.focus({preventScroll:true})
         },choice!=='off')
         list.querySelector('button')!.dataset.action='ghost'
-        row('●',street||t('Current position'),'0 m')
+        row('●',circuit?t('Starting grid'):street||t('Current position'),'0 m')
       }
       trip.legs.forEach((leg,i)=>row(trip.mode==='delivery'?String(i+1):'◆',label(leg),distanceLabel(leg.route.length)))
       if (trip.mode==='sprint') row('◷',t('Gold target'),clockFace(preview?.target || 0))
@@ -320,7 +358,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     // is opening. Pausing the car still allows tile attachment and the
     // arrival snap. Wait for that real state, not the old departure.
     if(!runs.readyToPlan){
-      waitingForRoads=performance.now()+(runs.position?1100:7500)
+      waitingForRoads=performance.now()+(runs.position&&!runs.circuit?1100:7500)
       return
     }
     void planTrips()
@@ -331,14 +369,14 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     const data=await runs.offers(pin(),offset)
     if (request!==token || !modal.open) return
     loading=false;board=data
-    if (data && !data.sprint && (stage==='sprint'||stage==='rally'||stage==='cup')) stage=data.delivery?'delivery':'explore'
+    if (!runs.circuit && data && !data.sprint && (stage==='sprint'||stage==='rally'||stage==='cup')) stage=data.delivery?'delivery':'explore'
     render()
   }
   for (const tab of tabs) tab.addEventListener('click',()=>{
     stage=tab.dataset.trip as Mode;index=0;list.scrollTop=0;render()
   },{signal})
   other.addEventListener('click',()=>{
-    if (runs.active || stage==='drift') {runs.cancel();modal.close();return}
+    if (runs.active || stage==='drift'||runs.circuit) {runs.cancel();modal.close();return}
     offset++;void load()
   },{signal})
   button('cruise').addEventListener('click',()=>{
@@ -397,19 +435,21 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       && g.direction!=='return' && g.cursor<g.route.length-12
     const call=note&&show?(note.rating?t(note.side==='left'?'Left bend':'Right bend')+' '+note.rating:
       t(note.side==='left'?'Hairpin left':'Hairpin right'))+(meters>=6?' · '+distanceLabel(meters):''):''
+    const laps=lapReadout(s)
+    const stintLabel=laps?t('Lap')+' '+laps.num+'/'+laps.count+' · S'+laps.sector:''
     if(s.touring){
       content(title,call||t('Scenic cruise'))
       content(timer,distanceLabel(Math.max(0,g.route.length-g.cursor)))
-      content(subtitle,data && g.cursor>35?climbLabel(data.height,data.slope):t('Steer or brake to take over'))
+      content(subtitle,stintLabel|| (data && g.cursor>35?climbLabel(data.height,data.slope):t('Steer or brake to take over')))
       subtitle.dataset.delta=''
       bar.style.transform=`scaleX(${Math.min(1,g.cursor/g.route.length).toFixed(3)})`
       iconFor(show?note?.side:'drift')
       return
     }
     const delivery=s.trip.mode==='delivery'
-    const progress=(s.stage+1)+'/'+s.checks.length
+    const progress=stintLabel||(s.stage+1)+'/'+s.checks.length
     const controls=s.leg.route.controls
-    const detail=controls?t(controls[s.stage]?.label??'Finish line')+' · '+progress:s.trip.mode==='sprint'?t('Gate')+' '+progress:
+    const detail=stintLabel?stintLabel+' · '+t(controls?.[s.stage]?.label??'Finish line'):controls?t(controls[s.stage]?.label??'Finish line')+' · '+progress:s.trip.mode==='sprint'?t('Gate')+' '+progress:
       (delivery ? t(s.stage===0?'Collect':'Deliver')+' · ' : '')+label(s.leg)
     content(title,!s.started?t('Accelerate to start'):s.hold>0?t('Stay stopped'):g.lost?t('Recalculating…'):
       (call||t(instruction[g.direction])+' · '+distanceLabel(g.distance)))
@@ -485,7 +525,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       if (!s||s.stopped)subtitle.dataset.delta=''
       if(sliding)showDrift()
       else if (!s) {
-        content(title,t('City drives'));content(subtitle,street);iconFor(undefined)
+        content(title,t(runs.circuit?'Circuit day':'City drives'));content(subtitle,street);iconFor(undefined)
       } else if(s.result && race){
         content(title,t(race.place===1?'Winner':'Race results')+' · '+clockFace(s.result.seconds))
         content(subtitle,race.award?.unlocked?t('Unlocked')+' · '+t('cobalt'):

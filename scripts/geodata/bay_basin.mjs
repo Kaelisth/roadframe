@@ -1,4 +1,4 @@
-// OSM water contours, in the same Bay datum as the elevation survey.
+// OSM water contours in each elevation survey's Mercator chart.
 import { writeFile,mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { VectorTile, classifyRings } from '@mapbox/vector-tile'
@@ -7,11 +7,14 @@ import { parent } from './source.mjs'
 
 const [cache,out]=process.argv.slice(2)
 await mkdir(out,{recursive:true})
-const lat=37.7913*Math.PI/180
+const riviera=process.argv[4]==='monaco'
+const extents=riviera?[[11,-12500,23000,-14600,14800],[13,-4800,6300,-5400,4800]]:
+  [[11,-16200,22400,-19980,15700],[14,-345,9340,-3880,1730]]
+const lat=(riviera?43.7350269:37.7913)*Math.PI/180
 const unit=40075016.68557849*Math.cos(lat)
-const cx=(180-122.4014)/360,cy=(1-Math.asinh(Math.tan(lat))/Math.PI)*.5
+const cx=(180+(riviera?7.4212652:-122.4014))/360,cy=(1-Math.asinh(Math.tan(lat))/Math.PI)*.5
 const result=[]
-for(const [z,sx,ex,sy,ey] of [[11,-16200,22400,-19980,15700],[14,-345,9340,-3880,1730]]){
+for(const [z,sx,ex,sy,ey] of extents){
   const tiles=2**z,t=unit/tiles
   for(let y=Math.floor(cy*tiles+sy/t);y<=Math.floor(cy*tiles+ey/t);y++){
     for(let x=Math.floor(cx*tiles+sx/t);x<=Math.floor(cx*tiles+ex/t);x++){

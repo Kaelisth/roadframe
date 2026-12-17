@@ -190,6 +190,13 @@ const zh: Record<string, string> = {
   'Shibuya 109':'涩谷 109', 'Empire State Building':'帝国大厦', 'Transamerica Pyramid':'泛美金字塔',
   'Three-dimensional city driving view': '三维城市驾驶画面',
 }
+Object.assign(zh,{
+  'Lap distance':'比赛圈数','Starting grid':'发车区','Lap':'圈','Laps':'圈','Best lap':'最快圈',
+  'Lap line':'计时线','Harbour starting grid':'港湾发车区','Pole position':'杆位视角',
+  'Start on Albert Ier. Complete each lap in order through the harbour and hotel tunnel.':'从阿尔贝一世大道发车，依次通过酒店隧道和港口，冲过计时线完成一圈。',
+  'Start at the grid':'从发车区起步','Circuit day':'赛道日','Flying lap':'飞驰圈',
+  Monaco:'摩纳哥','Harbour circuit':'港湾环道','Monte Carlo':'蒙特卡洛','Closed circuits':'封闭赛道','Open streets only':'开放街道可用',
+})
 for (const { city, district } of [...DEPARTURES,...STREET_STARTS]) zh[`${city} · ${district}`] = `${zh[city]} · ${zh[district]}`
 for (const time of ['night', 'dusk', 'day']) {
   zh[`${time} lighting`] = zh[time]

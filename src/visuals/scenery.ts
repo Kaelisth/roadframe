@@ -13,6 +13,10 @@ import type { Exhibit } from './exhibits'
 export class Scenery {
   private anchors:{site:Sight;x:number;z:number;scale:number}[]=[]
   private current?:Exhibit
+  private port?:import('./harbour/town').Harbour
+  private riviera?:typeof import('./harbour/town')
+  private meeting=false
+  private harbourLoad?:number
   private bay?:import('./baySpan').BaySpan
   private bayRecipe?:typeof import('./baySpan')
   private bayPending=false
@@ -29,6 +33,7 @@ export class Scenery {
     },()=>{})
   }
   rebase() {
+    this.port?.rebase(this.frame)
     this.bay?.rebase(this.frame)
     this.skyline?.rebase()
     this.quarter.rebase()
@@ -49,15 +54,16 @@ export class Scenery {
     this.current.root.scale.set(anchor.scale,1,anchor.scale)
     this.current.rebase(this.frame)
   }
-  get inlet(){return this.bay?.basin?.loaded??false}
-  get baseMap(){return this.inlet?this.bay!.root:this.quarter.baseMap}
+  get inlet(){return this.bay?.basin?.loaded??this.port?.basin?.loaded??false}
+  get baseMap(){return this.inlet?(this.bay??this.port)!.root:this.quarter.baseMap}
   get baseMapRadius(){return this.inlet?12000:this.quarter.baseMapRadius}
   get auxiliary(){return this.quarter.auxiliary}
-  get revision(){return this.quarter.revision}
+  get arrivalReady(){return !this.stream.circuit || !!this.port?.ready || (this.harbourLoad!==undefined&&performance.now()-this.harbourLoad>3650)}
+  get revision(){return this.quarter.revision+(this.port?.revision??0)*1000000}
   get field(){return this.quarter.field}
   castShadows(field:import('./travellingShade').TravellingShade){this.quarter.castShadows(field)}
-  prepareView(camera:Camera,shade?:import('./soilShade').SoilShade) {this.skyline?.prepareView(camera);this.quarter.prepareView(camera,shade)}
-  update(x:number,z:number,allow:boolean,preset:LightingPreset,weather:WeatherKind,city:string,revision:number,dt:number,high=true) {
+  prepareView(camera:Camera,shade?:import('./soilShade').SoilShade) {this.port?.prepareView(camera);this.skyline?.prepareView(camera);this.quarter.prepareView(camera,shade)}
+  update(x:number,z:number,allow:boolean,preset:LightingPreset,weather:WeatherKind,city:string,revision:number,dt:number,high=true,lights=-1) {
     if (this.disposed) return 0
     this.quarter.update(x,z,allow,dt,atmospheres[preset].nightFactor,weather==='rain',high)
     this.skyline?.update(allow?city:'',x,z,preset,weather)
@@ -75,6 +81,22 @@ export class Scenery {
     }else if(this.bay){
       this.bay.dispose()
       this.bay=undefined
+    }
+    if(this.stream.circuit)this.harbourLoad??=performance.now()
+    else this.harbourLoad=undefined
+    if(allow&&this.stream.circuit){
+      if(!this.riviera&&!this.meeting){
+        this.meeting=true
+        void import('./harbour/town').then(mod=>this.riviera=mod,()=>{})
+      }
+      if(this.riviera){
+        this.port??=new this.riviera.Harbour(this.scene,this.frame,this.stream.water)
+        this.port.update(dt,x,z,preset,weather,high,lights)
+        clarity=1
+      }
+    }else if(this.port){
+      this.port.dispose()
+      this.port=undefined
     }
     const point=allow ? this.anchors.find(a=>
       (a.x-x)**2+(a.z-z)**2<(a.site.radius+(this.current?.site===a.site?100:0))**2
@@ -97,6 +119,8 @@ export class Scenery {
   }
   dispose() {
     this.disposed=true
+    this.port?.dispose()
+    this.port=undefined
     this.bay?.dispose()
     this.bay=undefined
     this.quarter.dispose()
