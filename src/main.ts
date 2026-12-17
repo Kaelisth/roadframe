@@ -7,6 +7,7 @@ import { DrivingScene, type CameraMode } from './core/scene'
 import { TileStream } from './map/stream'
 import { RoadIndex } from './map/roadIndex'
 import { Google3dTiles, type Google3dState } from './map/google3dTiles'
+import { District } from './visuals/district'
 import { Landmarks } from './visuals/landmarks'
 import { RoadConstraint } from './vehicle/roadConstraint'
 import { RoadDebug } from './ui/roadDebug'
@@ -35,6 +36,7 @@ function start(boot: Startup) {
   const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view)
   const landmarks = view && new Landmarks(scene, frame)
   const index = new RoadIndex(stream, frame)
+  const district = view && new District(scene, frame, stream, index)
   const constraint = new RoadConstraint(index, CAR_HALF_WIDTH)
   const debug = new RoadDebug(scene, index, CAR_HALF_WIDTH)
   const traffic = new Traffic(scene, index, stream.crossings)
@@ -299,6 +301,7 @@ function start(boot: Startup) {
       car.getTailLightSpan(tailLeft, tailRight)
       stream.setCarReflection(tailLeft, tailRight, car.braking ? 1 : .4)
     }
+    district?.update(car.position, city.id, quality === 'high' && googleState.status !== 'ready', atmospheres[preset].nightFactor)
     view?.render(stream, wet, index.revision, paused)
     hud.instruments(time, car.position.x, car.position.z, car.heading, car.speed, car.throttle)
     if (boot.waiting && index.readyAt(car.position.x,car.position.z)) boot.ready()
@@ -371,6 +374,7 @@ function start(boot: Startup) {
     document.removeEventListener('focusin', onFocus)
     document.removeEventListener('visibilitychange', onVisibility)
     google?.dispose()
+    district?.dispose()
     landmarks?.dispose()
     traffic.dispose()
     debug.dispose()

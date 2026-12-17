@@ -14,9 +14,11 @@ export interface MeshData {
   blocks?: Float32Array
   /** Position along the original wall, width, height in 1/32 m, and building finish seed. */
   facade?: Uint16Array
+  /** First vertex of each near-field eligible wall, independent of index reordering. */
+  wallStarts?: Uint32Array
   /** Physical texture coordinates in metres, interleaved U/V. */
   uvs?: Float32Array
-  /** Road batch only: width in metres, lanes, finish (0 asphalt, 1 paint, 2 kerb, 3 guardrail). */
+  /** Road batch only: width in metres, lanes, finish (-1 plaza, 0 asphalt, 1 paint, 2 kerb, 3 guardrail). */
   roadInfo?: Float32Array
 }
 export const roadClasses = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'] as const
@@ -25,6 +27,9 @@ export type RoadClass = (typeof roadClasses)[number]
  * Original line direction is retained, including reverse-only OSM ways. */
 export interface RoadLine {
   id: string
+  /** Original road name, plus the international variant when present. */
+  name?: string
+  nameEn?: string
   points: Float32Array
   roadClass: RoadClass
   width: number
@@ -54,11 +59,28 @@ export interface TileFurniture {
   /** Roof obstruction light centres: x, z, elevation in metres. */
   beacons?: Float32Array
 }
+export type PlaceKind = 'metro' | 'bus' | 'culture' | 'park' | 'stay' | 'cafe' | 'food' | 'shop' | 'bike' | 'parking'
+/** Points and lines use the same NW anchor. All labels are untrusted text. */
+export interface Place {
+  x: number
+  z: number
+  name: string
+  nameEn?: string
+  kind: PlaceKind
+}
+export interface Portal {
+  x: number; z: number; tx: number; tz: number
+  width: number; length: number; name: string; nameEn?: string
+}
 export interface TileData {
   id: TileId
   source: Source
   meshes: Partial<Record<GroupName, MeshData>>
   centerlines: RoadLine[]
+  /** PLATEAU sections present in this live child tile. */
+  surveyCount?: number
+  places?: Place[]
+  portals?: Portal[]
   /** Per ring: signed vertex count (negative for holes), height in metres
    * or -1 for water / -2 for park, then x,z in eighths of a metre. */
   plan?: Int16Array

@@ -237,7 +237,7 @@ export class FurnitureSampler {
   }
 
   street(a: Point, nx: number, nz: number, length: number, distance: number,
-    half: number, deck: number, seed: number, plant: boolean, shops = plant) {
+    half: number, deck: number, seed: number, plant: boolean, shops = plant, plaza = false) {
     if (shops) {
       const tx = nz, tz = -nx
       const bx = a.x + tx * length, bz = a.z + tz * length
@@ -245,6 +245,7 @@ export class FurnitureSampler {
       this.register(this.shopRoads, Math.min(a.x, bx) - pad, Math.min(a.z, bz) - pad,
         Math.max(a.x, bx) + pad, Math.max(a.z, bz) + pad, { a, tx, tz, length, half })
     }
+    if (plaza) return
     const spacing = 38 + (seed % 5)
     const phase = 13 + (seed % 14)
     for (let i = Math.ceil((distance - phase) / spacing); ; i++) {

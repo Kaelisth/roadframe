@@ -5,6 +5,10 @@ import { readFile } from 'node:fs/promises'
 export async function notices() {
   const entries = [
     'Roadframe · Third-party notices',
+    'Shibuya building and street sections · Derived by Roadframe from 3D City Model (Shibuya, 2025)\n' +
+    '© Ministry of Land, Infrastructure, Transport and Tourism, Japan · Project PLATEAU\n' +
+    'https://www.mlit.go.jp/plateau/open-data/ · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/\n' +
+    'Converted from LoD2 buildings and LoD3 transport geometry, simplified, clipped, reprojected and styled.',
     '© OpenStreetMap contributors · https://www.openstreetmap.org/copyright\n' +
     '© OpenMapTiles · https://openmaptiles.org/\nOpenFreeMap · https://openfreemap.org/',
   ]

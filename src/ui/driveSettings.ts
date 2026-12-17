@@ -103,7 +103,7 @@ export function driveSettingsMarkup() {
       </form>
     </section>
     <div id="rf-utilities-slot"></div>
-    <footer class="rf-settings-credits" aria-label="Data providers"><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather by Open-Meteo</a><span>·</span><a href="https://www.radio-browser.info/" target="_blank" rel="noopener noreferrer">Radio Browser</a></footer>
+    <footer class="rf-settings-credits" aria-label="Data providers"><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather by Open-Meteo</a><span>·</span><a href="https://www.radio-browser.info/" target="_blank" rel="noopener noreferrer">Radio Browser</a><span>·</span><a href="https://www.mlit.go.jp/plateau/open-data/" target="_blank" rel="noopener noreferrer">© MLIT PLATEAU</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></footer>
     </div>
   </section>`
 }

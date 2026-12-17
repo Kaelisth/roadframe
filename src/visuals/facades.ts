@@ -72,7 +72,7 @@ const surface = /* glsl */ `
     float facadeX = lengthX - vWall.x;
     float y = vFacadeUV.y;
     float seed = floor(vWall.w+.5);
-    float style = rfHash(vec2(seed,7.21));
+    float style = fract((seed*251.+83.)/1024.);
     bool paris = uCityStyle==1.;
     bool manhattan = uCityStyle==3.;
     bool tower = vWall.z>26.;
@@ -193,15 +193,15 @@ const surface = /* glsl */ `
         pane=entrance;
       }
     } else if (lengthX > 5. && y > lobby && y < 24. && vWall.z>10.) {
-      float adType = rfHash(vec2(seed+37.,floor(lengthX)));
+      float adType = fract(((seed+37.+floor(lengthX))*251.+83.)/1024.);
       float density = paris ? .028 : manhattan ? .59 : uCityStyle==0. ? .49 : .18;
       float w = min(lengthX*.79,min(10.6,(vWall.z-lobby-.6)*.63));
       float h = w*1.46;
-      float anchor = (lengthX-w)*mix(.12,.88,rfHash(vec2(seed,13.)));
+      float anchor = (lengthX-w)*mix(.12,.88,fract(((seed+13.)*251.+83.)/1024.));
       vec2 p = vec2((facadeX-anchor)/w,(y-lobby-.24)/h);
       if (adType < density && min(p.x,p.y)>0. && max(p.x,p.y)<1.) {
         float panel = rfBand(p.x,.02,.98,.007)*rfBand(p.y,.015,.985,.006);
-        float art = floor(10.*rfHash(vec2(seed+2.,floor(lengthX*3.))));
+        float art = mod(seed+floor(lengthX*3.)+floor(vWall.z)+floor(abs(vFacadeSurface.x)*2.),10.);
         vec3 printColor = cityPrint(art,vec2(1.-p.y,p.x));
         pane = panel;
         skin = mix(vec3(.06),printColor*.73,panel);

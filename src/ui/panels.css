@@ -88,7 +88,7 @@
 .rf-google-key [role=status] { font-size:11px; line-height:1.5; color:#c0cada }
 .rf-google-key [data-state=unavailable] { color:#ffb583 }
 .rf-settings-credits {
-  border-top:1px solid var(--rf-rule); display:flex; gap:6px; padding:13px 0 15px;
+  border-top:1px solid var(--rf-rule); display:flex; flex-wrap:wrap; gap:6px; padding:13px 0 15px;
   justify-content:center; color:#acbbd1; font-size:10.5px;
 }
 #rf-lighting-slot:not(:empty) { border-block:1px solid var(--rf-rule); padding:12px 0 }

@@ -4,6 +4,11 @@ import { BUILDING_COLORS } from '../core/palette'
 import { generateMock } from '../map/mock'
 import { roadClasses, type RoadClass, type TileData, type TileJob } from '../map/types'
 import { signedArea, type Point } from './clipping'
+import { portalFor } from './transit'
+import type { Portal } from '../map/types'
+import { label, readPlaces, StreetNames } from './locality'
+import { Scramble } from './scramble'
+import { shibuyaSurvey } from './shibuya'
 import { TileBuilder, type RoadOptions } from './geometry'
 
 type Tags = VectorTileFeature['properties']
@@ -34,7 +39,7 @@ function roadOptions(tags: Tags, featureId: string): RoadOptions | undefined {
     class: roadClass as RoadClass, width: Math.max(2.2, Math.min(50, width)), lanes,
     layer: numeric(tags.layer) ?? (bridge ? 1 : tunnel ? -1 : 0),
     oneWay: way === '-1' || way === 'reverse' ? -1 : ['1', 'yes', 'true'].includes(way) ? 1 : 0,
-    id: featureId, access: access || 'unspecified', bridge, tunnel,
+    ...label(tags), id: featureId, access: access || 'unspecified', bridge, tunnel,
   }
 }
 
@@ -55,12 +60,20 @@ export function buildLive(job: TileJob, compact = false): TileData {
   const childX = ((job.id.x % factor) + factor) % factor
   const childY = job.id.y % factor
   const builder = new TileBuilder(job.size, job.id, job.planOnly, compact)
+  const local = (extent: number) => {
+    const m = factor * job.size / extent
+    return (p: {x: number; y: number}) => ({ x: p.x * m - childX * job.size, z: p.y * m - childY * job.size })
+  }
+  const poi = tile.layers.poi
+  const places = poi && readPlaces(poi, local(poi.extent), job.size)
+  const entrances = places?.filter(p=>p.kind === 'metro') ?? []
+  const portals: Portal[] = []
+  const survey = tile.layers.building && shibuyaSurvey(job.id, job.size, builder)
+  const plaza = survey && tile.layers.transportation && Scramble.forTile(job.id, job.size)
   for (const name of ['building', 'transportation', 'landcover', 'park', 'water'] as const) {
     const layer = tile.layers[name]
     if (!layer) continue
-    const scale = factor * job.size / layer.extent
-    const project = (p: { x: number; y: number }): Point =>
-      ({ x: p.x * scale - childX * job.size, z: p.y * scale - childY * job.size })
+    const project = local(layer.extent)
     for (let index = 0; index < layer.length; index++) {
       const feature = layer.feature(index)
       const props = feature.properties
@@ -75,9 +88,10 @@ export function buildLive(job: TileJob, compact = false): TileData {
             p.x > 0 && p.y > 0 && p.x < layer.extent && p.y < layer.extent
           for (const line of feature.loadGeometry()) {
             if (line.length < 2) continue
-            builder.road(line.map(project), {
-              ...opts, startNode: insideNative(line[0]), endNode: insideNative(line[line.length - 1]),
-            })
+            const path = line.map(project)
+            const road = { ...opts, startNode: insideNative(line[0]), endNode: insideNative(line[line.length - 1]) }
+            if (plaza) plaza.road(builder, path, road)
+            else builder.road(path, road)
           }
         }
         continue
@@ -88,17 +102,35 @@ export function buildLive(job: TileJob, compact = false): TileData {
       for (const polygon of classifyRings(feature.loadGeometry())) {
         const rings = polygon.map(ring => ring.map(project))
         if (name === 'building') {
+          if (survey?.replaces(rings)) continue
           const base = Math.max(0, numeric(props.render_min_height) ?? numeric(props.min_height) ?? 0)
           const tagged = numeric(props.render_height) || numeric(props.height)
           const anchor = polygon[0][0]
           const noise = footprintNoise(source.x * layer.extent + anchor.x, source.y * layer.extent + anchor.y)
           const height = tagged && tagged > 0 ? tagged : base + Math.min(45, 6 + Math.sqrt(Math.abs(signedArea(rings[0]))) * (0.2 + noise * 0.9))
+          const portal = height <= 5 && base === 0 ? portalFor(rings[0],entrances,job.size) : undefined
+          if (portal) {
+            builder.portal(portal,rings)
+            portals.push(portal)
+            continue
+          }
           builder.building(rings, height, base, BUILDING_COLORS[Math.floor(noise * BUILDING_COLORS.length)], Math.floor(noise * 4096) * 2.8)
         } else builder.area(name === 'water' ? 'water' : 'park', rings)
       }
     }
   }
-  return builder.finish(job.id, 'live')
+  if (plaza) builder.plaza(plaza)
+  const data = builder.finish(job.id, 'live')
+  if (survey?.count) data.surveyCount = survey.count
+  const names = tile.layers.transportation_name
+  if (names) {
+    const matcher = new StreetNames()
+    matcher.read(names, local(names.extent), job.size)
+    for (const line of data.centerlines) matcher.assign(line)
+  }
+  if (places?.length) data.places = places
+  if (portals.length) data.portals = portals
+  return data
 }
 
 export function buildMock(job: TileJob, compact = false): TileData {

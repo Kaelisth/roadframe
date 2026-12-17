@@ -202,7 +202,7 @@ export class TileMaterials {
             float fromTrack = abs(fromCentre - min(.80, lane*.24));
             float aa = fwidth(vRoad.x);
             wheelWear = (1.0-smoothstep(.12,.48+aa,fromTrack)) * (1.0-smoothstep(.4,1.5,aa));
-            float fromEdge = min(vRoad.x, width-vRoad.x);
+            float fromEdge = vRoad.w < -.5 ? 4. : min(vRoad.x, width-vRoad.x);
             edgeAO = 1.0-smoothstep(.06,.58+aa,fromEdge);
             #ifdef USE_NORMALMAP
               if (uWetness > 0.0) {
@@ -238,7 +238,7 @@ export class TileMaterials {
               }
               vec2 cap = vec2(vRoad.x-lane*.53, mod(vRoadDistance+11.2,28.)-14.);
               float d = length(cap);
-              if (d < .45) {
+              if (d < .45 && vRoad.w > -.5) {
                 float aa = min(.12,edgeSoft+alongSoft);
                 float mask = (1.-smoothstep(.32-aa,.335+aa,d))*(1.-smoothstep(.075,.12,aa));
                 float circle = 1.-smoothstep(.006,.018+aa,abs(d-.282));

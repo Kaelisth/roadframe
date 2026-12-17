@@ -1,3 +1,6 @@
+import { stationShell } from './transit'
+import type { Portal } from '../map/types'
+import type { Scramble } from './scramble'
 import { roofDetails, setback } from './roof'
 import { landmarkFootprints, overlapsLandmark } from '../map/landmarkFootprints'
 import { GROUND_COLOR } from '../core/palette'
@@ -16,10 +19,13 @@ export interface RoadOptions {
   oneWay?: -1 | 0 | 1
   access?: string
   id?: string
+  name?: string
+  nameEn?: string
   startNode?: boolean
   endNode?: boolean
   bridge?: boolean
   tunnel?: boolean
+  plaza?: boolean
 }
 
 const srgb = Array.from({ length: 256 }, (_, value) => {
@@ -49,6 +55,7 @@ class Batch {
 
   private readonly uvs?: number[]
   private readonly roadInfo?: number[]
+  private readonly near: number[] = []
   private readonly wallSpans: number[] = []
   private roadWidth = 0
   private laneCount = 0
@@ -107,6 +114,7 @@ class Batch {
   }
 
   wall(start: number, a: number, b: number, length: number, height: number, phase: number) {
+    if (b-a >= 2.9 && this.positions[3*start+1] < 17) this.near.push(start)
     this.wallSpans.push(start,a,b,length,height,phase)
   }
 
@@ -139,6 +147,7 @@ class Batch {
       }
     }
     return {
+      ...(this.near.length && { wallStarts: Uint32Array.from(this.near) }),
       ...(this.wallSpans.length && { facade: this.facadeData() }),
       positions: Float32Array.from(this.positions), normals, colors, indices: Uint32Array.from(this.indices),
       ...(this.uvs && { uvs: Float32Array.from(this.uvs) }),
@@ -197,12 +206,13 @@ export class TileBuilder {
     }
   }
 
-  building(input: Point[][], height: number, base = 0, tint = 0xe1e2df, facadePhase = ((tint ^ Math.round(height * 10)) & 1023) * 2.8) {
+  building(input: Point[][], height: number, base = 0, tint = 0xe1e2df, facadePhase = ((tint ^ Math.round(height * 10)) & 1023) * 2.8,
+    surveyedHeight?: number) {
     const shadowLength = base === 0 ? Math.max(0.75, Math.min(3.4, height * 0.10)) : 0
     if (!(height > base) || !input.length || !overlapsTile(input[0], this.span, shadowLength)) return
     const rings = input.map(cleanRing).filter(r => r.length >= 3 && Math.abs(signedArea(r)) > 1e-6)
     if (!rings.length || this.landmarks.some(site => overlapsLandmark(site, rings))) return
-    this.trace(rings, Math.min(32767, Math.max(1, Math.round(height))))
+    if (!surveyedHeight || base === 0) this.trace(rings, Math.min(32767, Math.max(1, Math.round(surveyedHeight ?? height))))
     if (this.planOnly) return
     if (base < 6) {
       this.furniture.footprint(rings)
@@ -211,9 +221,9 @@ export class TileBuilder {
     this.furniture.frontage(rings[0], base, height, facadePhase)
     const batch = this.batches.buildings
     const phase = ((Math.round(facadePhase / 2.8) * 131) >>> 0) % 257 / 256
-    const upper = height >= 32 ? setback(rings,phase) : undefined
+    const upper = !surveyedHeight && height >= 32 ? setback(rings,phase) : undefined
     const shoulder = upper ? height - (height-base) * (.20 + .08*phase) : height
-    this.walls(rings,base,shoulder,height,base,tint,facadePhase,shadowLength)
+    this.walls(rings,base,shoulder,surveyedHeight ?? height,surveyedHeight ? 0 : base,tint,facadePhase,shadowLength)
     if (upper) {
       // The lower slab continues beneath the upper volume; its only exposed
       // part is the horizontal terrace. Both tiers respect courtyard holes.
@@ -222,6 +232,7 @@ export class TileBuilder {
     }
     const roof = upper ?? rings
     this.surface(batch,roof,height,tint)
+    if (surveyedHeight && height < surveyedHeight) return
     const mast = roofDetails(batch,roof,height,phase,this.span)
     if (mast) this.furniture.beacon(mast.p,mast.top)
   }
@@ -281,6 +292,18 @@ export class TileBuilder {
       kind === 'park' ? 0.025 : 0.04, tint ?? (kind === 'park' ? 0x9fb59b : 0x93b7bd))
   }
 
+  portal(portal: Portal, rings: Point[][]) {
+    this.trace(rings,4)
+    if (this.planOnly) return
+    this.edges.footprint(rings)
+    this.furniture.footprint(rings)
+    stationShell(this.batches.buildings,portal,this.span)
+  }
+
+  plaza(area: Scramble) {
+    if (!this.planOnly) area.add(this.batches.roads, this.furniture)
+  }
+
   road(input: Point[], options: RoadOptions) {
     const half = options.width * 0.5
     const rank = roadRank[options.class]
@@ -318,17 +341,17 @@ export class TileBuilder {
       this.edges.add({
         a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
         width: options.width, lanes, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
-        distance: length, length: seg.len, curb: rank >= 1, paint: rank >= 2,
-        sidewalk: rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !!options.bridge || options.class === 'motorway',
+        distance: length, length: seg.len, curb: !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
+        sidewalk: !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !!options.bridge || options.class === 'motorway',
       })
-      batch.setFinish(options.width, lanes, 0)
+      batch.setFinish(options.width, lanes, options.plaza ? -1 : 0)
       batch.roadTriangle(a[0], a[1], b[0], options.width, 0, length, length + seg.len, y, tint, this.span)
       batch.roadTriangle(b[1], b[0], a[1], 0, options.width, length + seg.len, length, y, tint, this.span)
       if (!options.tunnel) {
         this.furniture.roadway(points[i], points[i + 1], half)
         if (rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
           y, seed, !options.bridge && !(options.layer ?? 0),
-          !options.bridge && !(options.layer ?? 0) && options.class !== 'motorway' && options.class !== 'trunk')
+          !options.bridge && !(options.layer ?? 0) && options.class !== 'motorway' && options.class !== 'trunk', !!options.plaza)
       }
       length += seg.len
     }
@@ -345,6 +368,7 @@ export class TileBuilder {
         id: opts.id ?? '', roadClass: opts.class, width: opts.width, layer: opts.layer ?? 0,
         oneWay: opts.oneWay ?? 0, access: opts.access ?? 'unspecified',
         startNode, endNode,
+        ...(opts.name && { name: opts.name, nameEn: opts.nameEn }),
         brunnel: opts.bridge ? 'bridge' : opts.tunnel ? 'tunnel' : '',
       })
       part = []
