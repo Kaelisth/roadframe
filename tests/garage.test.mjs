@@ -7,6 +7,8 @@ const server = await createServer({server:{middlewareMode:true,hmr:false,ws:fals
 after(()=>server.close())
 const load = module => server.ssrLoadModule('/src/'+module+'.ts')
 const { Coupe } = await load('vehicle/coupe')
+const {gearText}=await load('vehicle/gearbox')
+const {GamepadInput}=await load('vehicle/gamepad')
 const { models } = await load('vehicle/garage')
 const { TestCar, CAR_HALF_WIDTH } = await load('vehicle/testCar')
 
@@ -89,20 +91,26 @@ test('garage changes replace only retired meshes and switching traffic side move
   for (const count of watched.values()) assert.equal(count,1)
 })
 
-test('different driving profiles change acceleration while retaining the same boost ceiling',t=>{
+function withCar(t,dispose=true){
   const orig=[globalThis.document,globalThis.window]
   const sink=new EventTarget()
   globalThis.window=sink
   globalThis.document=Object.assign(new EventTarget(),{createElement:()=>({getContext:()=>({
     createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){},
   })})})
+  const car=new TestCar()
   t.after(()=>{
+    if(dispose)car.dispose()
     for(const [i,name] of ['document','window'].entries()) {
       if (orig[i]) globalThis[name]=orig[i]
       else delete globalThis[name]
     }
   })
-  const car=new TestCar(), speeds={}
+  return car
+}
+
+test('different driving profiles change acceleration while retaining the same boost ceiling',t=>{
+  const car=withCar(t,false), speeds={}
   try {
     for(const model of models) {
       car.reset()
@@ -121,4 +129,74 @@ test('different driving profiles change acceleration while retaining the same bo
     }
     assert.ok(speeds.apex>speeds.gt && speeds.gt>speeds.spyder && speeds.spyder>speeds.s72)
   } finally {car.dispose()}
+})
+
+test('sequential drive · five ratios, rev matching, torque cut and redline protection share the same 120 km/h ceiling',t=>{
+  const car=withCar(t),box=car.gearbox
+  const caps=new Set()
+  for(const model of models){
+    car.reset();car.configure(model,1)
+    box.setManual(true,0)
+    assert.equal(box.shift(1,car.speed),'stopped')
+    assert.equal(gearText(0,0,box.reading),'M1')
+    car.setInput('forward',true)
+    for(let gear=1;gear<=5;gear++){
+      for(let i=0;i<90;i++)car.update(.05)
+      const n=box.reading
+      assert.equal(n.gear,gear-1)
+      assert.equal(gearText(car.speed,1,n),'M'+gear)
+      assert.ok(Math.abs(car.speed-Math.min(120/3.6,box.limit))<.001)
+      if(gear===1)caps.add(Math.round(car.speed*3.6))
+      if(gear>1)assert.equal(box.shift(-1,car.speed),'redline')
+      if(gear===5){
+        assert.equal(n.light,false)
+        assert.equal(box.shift(1,car.speed),'limit')
+        break
+      }
+      assert.ok(n.light && n.rpm>5980)
+      const speed=car.speed,rpm=n.rpm
+      assert.equal(box.shift(1,car.speed),'shifted')
+      assert.equal(box.shift(1,car.speed),'busy')
+      car.update(.04)
+      assert.ok(car.speed<=speed && n.coupling===0 && n.rpm<rpm)
+    }
+    assert.ok(Math.abs(car.speed*3.6-120)<.001)
+    car.setInput('forward',false)
+    car.setInput('backward',true)
+    for(let j=0;j<80;j++)car.update(.05)
+    assert.equal(gearText(car.speed,1,box.reading),'R')
+    assert.equal(box.reading.gear,0)
+  }
+  assert.ok(caps.size>=4)
+})
+
+test('sequential drive · a cruise takes temporary control and hands back a usable gear while rolling',t=>{
+  const car=withCar(t),box=car.gearbox
+  assert.equal(box.shift(1,15),'off')
+  box.setManual(true,0)
+  box.assisted=true
+  car.setAnalog({steering:0,pedal:1,handbrake:false,boost:true})
+  for(let j=0;j<64;j++)car.update(.05)
+  assert.equal(box.reading.manual,false)
+  assert.ok(car.speed*3.6>100)
+  box.assisted=false;car.clearInput()
+  car.update(.05)
+  assert.ok(box.reading.manual && box.limit>=car.speed && box.reading.gear>=3)
+  const old=car.speed
+  car.update(0)
+  assert.equal(car.speed,old)
+  box.setManual(false,car.speed)
+  assert.equal(box.reading.manual,false)
+})
+
+test('standard pad · shift paddles use edges and cannot queue an input while paused',()=>{
+  const pad=new GamepadInput(),buttons=Array.from({length:10},()=>({pressed:false,value:0}))
+  const device={index:0,mapping:'standard',connected:true,axes:[0],buttons}
+  const log=[],tick=(active=true)=>pad.sample([device],active,key=>log.push(key))
+  buttons[5].pressed=true;tick();tick();tick()
+  buttons[5].pressed=false;tick()
+  buttons[4].pressed=true;tick(false);tick()
+  buttons[4].pressed=false;tick()
+  buttons[4].pressed=true;tick()
+  assert.deepEqual(log,['shiftUp','shiftDown'])
 })

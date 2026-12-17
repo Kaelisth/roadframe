@@ -2,7 +2,7 @@ import {
   CanvasTexture,CylinderGeometry,DoubleSide,DynamicDrawUsage,InstancedMesh,LinearFilter,
   Mesh,MeshBasicMaterial,Object3D,PlaneGeometry,SRGBColorSpace,
 } from 'three'
-import { engineNote } from '../../audio/engineAudio'
+import {engineNote,gearText,type TachReading} from '../../vehicle/gearbox'
 import { Panels,type Point } from '../../vehicle/panels'
 import { Trim,black,steel,shadow,tau,ring } from './trim'
 
@@ -68,8 +68,8 @@ export function analogue(){
   mesh.add(needles)
   const pose=new Object3D()
   let gear=0,v=0,revs=810,last=''
-  function update(dt:number,speed:number,throttle:number,brake:boolean,cruise:boolean){
-    const note=engineNote(speed,throttle,gear)
+  function update(dt:number,speed:number,throttle:number,brake:boolean,cruise:boolean,tach?:TachReading){
+    const note=tach??engineNote(speed,throttle,gear)
     gear=note.gear
     const target=Math.abs(speed)*3.6
     const f=dt>0 ? 1-Math.exp(-19*dt):last?0:1
@@ -82,7 +82,7 @@ export function analogue(){
       needles.setMatrixAt(i,pose.matrix)
     }
     needles.instanceMatrix.needsUpdate=true
-    const letter=speed<-.1?'R':Math.abs(speed)<.12&&!throttle?'N':String(gear+1)
+    const letter=gearText(speed,throttle,note)
     const kmh=String(Math.round(target)).padStart(3,'0')
     const key=kmh+letter+Number(brake)+Number(cruise)
     if(key===last)return

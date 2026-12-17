@@ -176,6 +176,15 @@ function start(boot: Startup) {
       castShadows()
       return view.takePhoto(stream,wet,index.revision,car.position)
     },
+    onTransmission(){
+      car.gearbox.setManual(!car.gearbox.selected,car.speed)
+      drawHud()
+      return car.gearbox.selected
+    },
+    onShift(direction) {
+      if(paused||document.hidden||constraint.recovering||runs.touring)return 'busy'
+      return car.gearbox.shift(direction,car.speed)
+    },
     onModel(next) {
       model=next
       car.configure(model,city.driveSide)
@@ -356,7 +365,7 @@ function start(boot: Startup) {
     hud.update({
       ...stats, source: stats.source==='live'?'OSM Live':stats.source==='archive'?'OSM Offline':'Mock Fallback',
       road, sliding: constraint.sliding, boundaries: debug.enabled, preset, wet, quality,
-      cameraMode, weather, weatherSync, muted, radio: radioState, city, finish, model, cinematic, google: googleState,
+      cameraMode, weather, weatherSync, muted, radio: radioState, city, finish, model, manual:car.gearbox.selected, cinematic, google: googleState,
       fps, triangles: info?.render.triangles ?? 0, drawCalls: info?.render.calls ?? 0, geometries: info?.memory.geometries ?? 0,
       latitude: lat, longitude: lon, speedKmh: Math.abs(car.speed) * 3.6,
       headingDeg: (car.heading * 180 / Math.PI + 360) % 360, paused,
@@ -384,6 +393,7 @@ function start(boot: Startup) {
     const manual=car.manualInput || !!(gamepad&&(gamepad.pedal || gamepad.steering || gamepad.boost || gamepad.handbrake))
     const touring=runs.touring
     car.setAnalog(paused || document.hidden ? undefined : runs.cruiseInput(dt,manual)??gamepad)
+    car.gearbox.assisted=runs.touring
     const wasPlaced = !!constraint.road
     const x=car.position.x,z=car.position.z
     const driving=wasPlaced && !paused && !document.hidden && !constraint.recovering
@@ -452,11 +462,11 @@ function start(boot: Startup) {
     wipe=cameraMode==='cockpit' && !photo && weather==='rain'?Math.max(0,wipe)+movingDt:-1
     const modeled=!!(view && cabin?.update(view.camera,cameraMode==='cockpit' && !photo && quality==='high'?{
       model,side:city.driveSide,steering:car.steering,speed:car.speed,dt:movingDt,throttle:car.throttle,
-      braking:car.braking,cruise:runs.touring,preset,wipe,
+      braking:car.braking,cruise:runs.touring,preset,wipe,tach:car.gearbox.reading,
     }:undefined))
     const film=view?.glass(modeled?wipe:-1,city.driveSide,car.speed)
-    cockpit?.update(movingDt, car.steering, car.speed, weather === 'rain' && !(film&&modeled), city.driveSide, car.throttle, preset, modeled, wipe)
-    audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice)
+    cockpit?.update(movingDt, car.steering, car.speed, weather === 'rain' && !(film&&modeled), city.driveSide, car.throttle, preset, modeled, wipe,car.gearbox.reading)
+    audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice,car.gearbox.reading)
     if (view && (cameraMode !== 'cockpit' || photo)) stream.reflectStreet(car.reflections,car.position,index.revision)
     if (view && quality === 'high' && wet) {
       car.getTailLightSpan(tailLeft, tailRight)
@@ -478,7 +488,7 @@ function start(boot: Startup) {
       view?.render(stream, wet, index.revision, paused)
       if (boot.waiting) boot.ready()
     }
-    hud.instruments(time, car.position.x, car.position.z, car.heading, car.speed, car.throttle)
+    hud.instruments(time, car.position.x, car.position.z, car.heading, car.speed, car.throttle,car.gearbox.reading)
     elapsed += duration
     frames++
     if (elapsed >= 0.25) {

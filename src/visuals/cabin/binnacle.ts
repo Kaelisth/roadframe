@@ -71,7 +71,7 @@ export function binnacle(scene:Scene,model:DrivingSeat['model'],side:1|-1){
       arm.rotation.z=angle*.59
     }
     armsOnGlass.place(drive.wipe,side,camera.aspect)
-    gauge.update(dt,speed,throttle,braking,cruise)
+    gauge.update(dt,speed,throttle,braking,cruise,drive.tach)
     mirror.fit(camera.aspect,side,window.innerHeight<470)
     root.updateMatrixWorld()
   }

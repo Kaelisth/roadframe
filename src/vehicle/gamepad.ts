@@ -6,7 +6,7 @@ export interface AnalogDrive {
   boost: boolean
   handbrake: boolean
 }
-export type PadCommand = 'camera' | 'recenter' | 'pause'
+export type PadCommand = 'camera' | 'recenter' | 'pause' | 'shiftUp' | 'shiftDown'
 
 function deadzone(value: number, threshold: number) {
   if (!Number.isFinite(value) || Math.abs(value) < threshold) return 0
@@ -46,6 +46,7 @@ export class GamepadInput {
     const steer = deadzone(pad.axes[0],.135)
     const pedal = deadzone(b[7]?.value ?? 0,.045) - deadzone(b[6]?.value ?? 0,.045)
     const buttons = (b[3]?.pressed ? 1 : 0) | (b[1]?.pressed ? 2 : 0) | (b[9]?.pressed ? 4 : 0)
+      | (b[4]?.pressed ? 8 : 0) | (b[5]?.pressed ? 16 : 0)
     const pressed = buttons & ~this.buttons
     this.buttons = buttons
     if (!enabled) {
@@ -57,6 +58,8 @@ export class GamepadInput {
     if (pressed & 4) command('pause')
     else if (pressed & 1) command('camera')
     else if (pressed & 2) command('recenter')
+    else if ((pressed&24)===8) command('shiftDown')
+    else if ((pressed&24)===16) command('shiftUp')
     if (!pedal) this.locked = false
     this.drive.pedal = this.locked ? 0 : pedal
     this.drive.steering = steer*(.48+.52*Math.abs(steer))

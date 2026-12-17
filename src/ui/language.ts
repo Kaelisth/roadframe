@@ -4,6 +4,10 @@ export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  Transmission:'变速箱',Automatic:'自动挡','Manual · 5 speed':'手动五速','Manual · Q down / E up':'手动五速 · Q 降挡 / E 升挡',
+  'Slow down before downshifting':'转速过高，请先减速','Press V for manual transmission':'按 V 切换到手动挡',
+  'Auto / manual':'切换自动或手动挡','Shift down / up':'降挡 / 升挡',Downshift:'降挡',Upshift:'升挡',
+  'Q / E or LB / RB to shift. Accelerate through five gears.':'用 Q / E、手柄肩键或屏幕 − / + 换挡。手动挡踩油门即可提速，无需按 Shift。',
   Rally:'准点赛','Regularity rally':'准点拉力赛','Target time':'目标时刻',
   'On time':'准点',Early:'提前',Late:'晚到','Gate times':'检查点时刻',
   'Hit each gate within ±0.6 s. Follow the suggested speed. Both early and late arrivals lose points.':'按建议车速通过每个检查点。误差在 ±0.6 秒内得满分，早到和晚到都会扣分。',

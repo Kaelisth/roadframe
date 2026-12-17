@@ -209,6 +209,16 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     if (tap?.id === e.pointerId && Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<6) photoMode(false)
     tap = undefined
   }, { signal })
+  function paddle(d:1|-1) {
+    const state=actions.onShift(d)
+    if(state==='redline')notify('Slow down before downshifting')
+    else if(state==='off')notify('Press V for manual transmission')
+  }
+  for(const b of root.querySelectorAll<HTMLButtonElement>('.rf-touch [data-shift]')){
+    const select=()=>paddle(b.dataset.shift==='1'?1:-1)
+    b.addEventListener('pointerdown',e=>{e.preventDefault();select()},{signal})
+    b.addEventListener('click',e=>{if(!e.detail)select()},{signal})
+  }
   window.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || dialog.open || studio.open) return
     if (journal.open && event.code!=='KeyL') return
@@ -216,9 +226,12 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     if (atlas.open && event.code !== 'KeyG') return
     if (event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return
-    if (!['KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','KeyJ','KeyK','KeyL','Escape','Slash'].includes(event.code)) return
+    if (!['KeyV','KeyQ','KeyE','KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','KeyJ','KeyK','KeyL','Escape','Slash'].includes(event.code)) return
     event.preventDefault()
     switch (event.code) {
+      case 'KeyV': notify(actions.onTransmission()?'Manual · Q down / E up':'Automatic');break
+      case 'KeyQ': paddle(-1);break
+      case 'KeyE': paddle(1);break
       case 'KeyB': actions.onToggleBoundaries(); break
       case 'KeyR': actions.onRecenter(); break
       case 'KeyM': actions.onToggleMute(); break
@@ -307,16 +320,18 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
       return !journal.open && !studio.open && !dialog.open && !atlas.open && !trips.open && !root.classList.contains('rf-configuring')
     },
     gamepad(command: PadCommand) {
+      if (command==='shiftDown'||command==='shiftUp')paddle(command==='shiftUp'?1:-1)
       if (command === 'pause') actions.onPause()
       if (command === 'camera' && !mapOnly) settings.cycleCamera()
       if (command === 'recenter') actions.onRecenter()
     },
-    instruments(time:number,x:number,z:number,heading:number,speed:number,throttle:number) {
+    instruments(time:number,x:number,z:number,heading:number,speed:number,throttle:number,tach:import('../vehicle/gearbox').TachReading) {
       atlas.update(x,z,heading,speed)
-      instruments.update(time,x,z,heading,speed,throttle,runs.guiding?undefined:atlas.point,runs.guiding)
+      instruments.update(time,x,z,heading,speed,throttle,runs.guiding?undefined:atlas.point,runs.guiding,tach)
       trips.update(time)
     },
     update(state: HudState, translated = false) {
+      root.classList.toggle('rf-sequential',state.manual)
       lastState = state
       if(studio.open) studio.update()
       journal.update(studio.open || trips.open || journal.open || atlas.open,notify)

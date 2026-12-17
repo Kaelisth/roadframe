@@ -99,3 +99,32 @@
 @media (any-pointer:coarse) and (max-width:415px) {
   .rf-touch { --rf-key:clamp(49px,14.5vw,59px); --rf-gap:10px; bottom:calc(29px + var(--rf-below)) }
 }
+
+.rf-gear.rf-manual { width:19cqw; font-size:7.8cqw; color:#0f2230; background:#85f8d6; box-shadow:0 1px 12px #67ffe43d }
+.rf-gear.rf-upshift { color:#fff; background:#f14721; box-shadow:0 0 12px #ff5d357d }
+.rf-transmission .rf-live[aria-pressed=true] { color:#93f9db; border-color:#59e2c785 }
+.rf-transmission small { display:block; font-size:12px; color:#c0d2e2; margin-top:9px; line-height:1.5 }
+.rf-touch [data-shift],.rf-sequential .rf-touch [data-drive=ShiftLeft] { display:none }
+.rf-sequential .rf-touch [data-shift] {
+  display:flex; align-items:center; justify-content:center; font:600 23px/1 Inter,sans-serif;
+  border-radius:38%; width:max(42px,.82 * var(--rf-key));height:max(42px,.82 * var(--rf-key));
+  color:#9dfbe2; border-color:#a3f4e09c; background:#0d2831d9;
+  bottom:calc(var(--rf-key) + var(--rf-gap))
+}
+.rf-sequential .rf-touch [data-shift="-1"] { right:calc(1.09 * var(--rf-key) + var(--rf-gap)) }
+.rf-sequential .rf-touch [data-shift="1"] { right:calc(.09 * var(--rf-key)); bottom:calc(1.35 * var(--rf-key) + var(--rf-gap)) }
+.rf-sequential .rf-touch [data-shift]:active { background:#b4fce7; color:#0c1f2a }
+@media(any-pointer:coarse) and (max-height:520px) and (min-width:485px) {
+  .rf-sequential .rf-touch [data-shift="-1"] { right:calc(2 * (var(--rf-key) + var(--rf-gap))); bottom:0 }
+  .rf-sequential .rf-touch [data-shift="1"] { right:calc(1.09 * var(--rf-key) + var(--rf-gap)); bottom:calc(var(--rf-key) + var(--rf-gap)) }
+}
+
+@media(pointer:coarse), (any-pointer:coarse) {
+  #ui .rf-toast { bottom:calc(var(--rf-below) + clamp(195px,22vw,255px)); pointer-events:none }
+}
+@media(any-pointer:coarse) and (max-height:520px) {
+  #ui .rf-toast { bottom:calc(var(--rf-below) + 150px) }
+}
+@media(any-pointer:coarse) and (max-height:520px) and (max-width:425px) {
+  .rf-touch [data-drive=Space] { bottom:calc(var(--rf-key) + var(--rf-gap)); left:0 }
+}

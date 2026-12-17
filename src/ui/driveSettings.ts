@@ -19,6 +19,7 @@ export interface DriveSettingsState {
   radio: RadioState
   city: Destination
   finish: Finish
+  manual:boolean
   model: VehicleModel
   cinematic: boolean
   quality: Quality
@@ -27,6 +28,8 @@ export interface DriveSettingsState {
 
 export interface DriveSettingsActions {
   passport:Passport
+  onTransmission():boolean
+  onShift(direction:1|-1):import('../vehicle/gearbox').ShiftStatus
   onModel(model:VehicleModel):void
   onFinish(finish: Finish): void
   onCamera(mode: CameraMode): void
@@ -77,6 +80,14 @@ export function driveSettingsMarkup() {
       </fieldset>
     </form>
     ${garageOptions()}
+    <section class="rf-panel-section rf-transmission">
+      <div class="rf-panel-heading"><h3>Transmission</h3>
+        <button type="button" class="rf-live" data-action="transmission" aria-pressed="false" aria-keyshortcuts="V">
+          <span>Automatic</span><kbd>V</kbd>
+        </button>
+      </div>
+      <small hidden>Q / E or LB / RB to shift. Accelerate through five gears.</small>
+    </section>
     <section class="rf-panel-section rf-paint">
       <div class="rf-panel-heading"><h3>Paint finish</h3><span data-field="finish">Ember</span></div>
       <div class="rf-colours" role="group" aria-label="Paint finish">
@@ -131,6 +142,9 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
   const toggle = root.querySelector<HTMLButtonElement>('[data-action="settings"]')!
   const button = (name: string) => panel.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!
   const cameras = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-camera]'))
+  const transmission=button('transmission')
+  transmission.addEventListener('click',()=>actions.onTransmission(),{signal})
+  const hint=panel.querySelector<HTMLElement>('.rf-transmission small')!
   const choices=Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-model]'))
   const modelName=panel.querySelector<HTMLElement>('[data-field=modelName]')!
   choices.forEach(el=>el.addEventListener('click',()=>actions.onModel(el.dataset.model as VehicleModel),{signal}))
@@ -258,6 +272,12 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
         lon.value = String(city.lon)
         side.value = String(city.id === 'custom' ? city.driveSide : -1)
         showCustom()
+      }
+      if(translated||transmission.dataset.shift!==String(state.manual)){
+        transmission.setAttribute('aria-pressed',String(state.manual))
+        transmission.dataset.shift=String(state.manual)
+        transmission.querySelector('span')!.textContent=t(state.manual?'Manual · 5 speed':'Automatic')
+        hint.hidden=!state.manual
       }
       const title=t(garage[state.model].title)
       if (modelName.textContent!==title) modelName.textContent=title

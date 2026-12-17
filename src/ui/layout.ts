@@ -111,6 +111,8 @@ function help() {
       <div><dt>Accelerate / reverse</dt><dd><kbd>W</kbd><kbd>S</kbd><span>or</span><kbd>↑</kbd><kbd>↓</kbd></dd></div>
       <div><dt>Steer left / right</dt><dd><kbd>A</kbd><kbd>D</kbd><span>or</span><kbd>←</kbd><kbd>→</kbd></dd></div>
       <div><dt>High speed</dt><dd><kbd>Shift</kbd><span>+</span><kbd>W</kbd></dd></div>
+      <div><dt>Auto / manual</dt><dd><kbd>V</kbd></dd></div>
+      <div><dt>Shift down / up</dt><dd><kbd>Q</kbd><kbd>E</kbd><span>or</span><kbd>LB</kbd><kbd>RB</kbd></dd></div>
       <div><dt>Handbrake / drift</dt><dd><kbd>Space</kbd></dd></div>
       <div><dt>Recenter on road</dt><dd><kbd>R</kbd></dd></div>
       <div><dt>Road boundaries</dt><dd><kbd>B</kbd></dd></div>
@@ -132,7 +134,9 @@ function help() {
         <div><dt>Accelerate / reverse</dt><dd><kbd>RT</kbd><kbd>LT</kbd></dd></div>
         <div><dt>Steer left / right</dt><dd>Left stick</dd></div>
         <div><dt>Boost</dt><dd><kbd>A</kbd></dd></div>
-        <div><dt>Handbrake / drift</dt><dd><kbd>X</kbd></dd></div>
+        <div><dt>Auto / manual</dt><dd><kbd>V</kbd></dd></div>
+      <div><dt>Shift down / up</dt><dd><kbd>Q</kbd><kbd>E</kbd><span>or</span><kbd>LB</kbd><kbd>RB</kbd></dd></div>
+      <div><dt>Handbrake / drift</dt><dd><kbd>X</kbd></dd></div>
         <div><dt>Recenter on road</dt><dd><kbd>B</kbd></dd></div>
         <div class="rf-camera-key"><dt>Cycle camera</dt><dd><kbd>Y</kbd></dd></div>
         <div><dt>Pause / resume</dt><dd><kbd>Start</kbd></dd></div>
@@ -160,6 +164,8 @@ export function layout() {
       <span><kbd>C</kbd> Camera</span>
     </div>
     <div class="rf-touch" aria-label="Touch driving controls">
+      <button type="button" data-shift="-1" aria-label="Downshift" aria-keyshortcuts="Q">−</button>
+      <button type="button" data-shift="1" aria-label="Upshift" aria-keyshortcuts="E">+</button>
       ${directions.map(([code, name, label]) => `<button type="button" data-drive="${code}" aria-label="${label}">${icon(name, 25)}</button>`).join('')}
     </div>
     <button type="button" class="rf-halt" data-action="resume" aria-label="Resume simulation" hidden>${icon('play',16)} Resume</button>

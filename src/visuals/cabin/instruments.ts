@@ -1,7 +1,7 @@
 import { CanvasTexture, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
 import { analogue } from './analogue'
 import { garage,type VehicleModel } from '../../vehicle/garage'
-import { engineNote } from '../../audio/engineAudio'
+import {engineNote,gearText,type TachReading} from '../../vehicle/gearbox'
 
 /** Just the luminous LCD is a canvas. The sunshade, surround, aluminium
  * insert, paddles, wheel and gloves are physical moving parts. */
@@ -40,11 +40,11 @@ export function instruments(model:VehicleModel){
     g.fillText(txt,x,y)
   }
   let last='',gear=0,hold=.06
-  function update(dt:number,speed:number,throttle:number,brake:boolean,cruise:boolean) {
-    const note=engineNote(speed,throttle,gear)
+  function update(dt:number,speed:number,throttle:number,brake:boolean,cruise:boolean,tach?:TachReading) {
+    const note=tach??engineNote(speed,throttle,gear)
     gear=note.gear
     const speedLabel=String(Math.round(Math.abs(speed)*3.6))
-    const letter=speed<-.1?'R':Math.abs(speed)<.12 && !throttle?'N':String(gear+1)
+    const letter=gearText(speed,throttle,note)
     hold+=dt
     const key=[speedLabel,Math.floor(note.rpm/32),letter,+brake,+cruise].join('/')
     if(last===key || (hold<1/30 && dt>0))return

@@ -1,6 +1,6 @@
 import type { Guide } from '../game/session'
 import { drawGuidance } from './routePaint'
-import { engineNote } from '../audio/engineAudio'
+import {engineNote,gearText,type TachReading} from '../vehicle/gearbox'
 import type { LocalFrame } from '../core/geo'
 import type { RoadIndex } from '../map/roadIndex'
 import { landmarkSites } from '../map/landmarkFootprints'
@@ -173,11 +173,13 @@ export function bindInstruments(root: HTMLElement, index: RoadIndex, frame: Loca
   const speedo = root.querySelector<HTMLElement>('[data-field=speed]')!
   const gear = root.querySelector<HTMLElement>('[data-field=gear]')!
   let lastGear=0, lastRPM=0
-  const update = (time: number, x: number, z: number, heading: number, speed: number, throttle: number, pin?: {x:number; z:number},guide?:Guide) => {
+  const update = (time: number, x: number, z: number, heading: number, speed: number, throttle: number, pin?: {x:number; z:number},guide?:Guide,tach?:TachReading) => {
     radar.draw(time,x,z,heading,speed,pin,guide)
-    const note = engineNote(speed,throttle,lastGear)
+    const note = tach??engineNote(speed,throttle,lastGear)
     lastGear = note.gear
-    const label = speed < -.1 ? 'R' : speed < .1 && !throttle ? 'N' : String(lastGear+1)
+    const label=gearText(speed,throttle,note)
+    gear.classList.toggle('rf-manual',!!tach?.manual)
+    gear.classList.toggle('rf-upshift',!!tach?.light)
     if (gear.textContent !== label) gear.textContent = label
     const digits = String(Math.round(Math.abs(speed)*3.6))
     if (digits !== speedo.textContent) speedo.textContent = digits

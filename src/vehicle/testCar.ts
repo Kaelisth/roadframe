@@ -6,6 +6,7 @@ import { setIncline } from './attitude'
 import { garage, type VehicleModel } from './garage'
 import { roadSurfaceY } from '../map/roadSurface'
 import { Coupe, WHEEL_RADIUS, type Finish } from './coupe'
+import { Gearbox } from './gearbox'
 import type { AnalogDrive } from './gamepad'
 import type { RoadConstraint } from './roadConstraint'
 
@@ -53,6 +54,7 @@ const approach = (value: number, target: number, limit: number) =>
 
 export class TestCar {
   readonly mesh = new Group()
+  readonly gearbox=new Gearbox()
   private profile:typeof garage[VehicleModel]=garage.gt
   private readonly coupe = new Coupe()
   private readonly body = this.coupe.body
@@ -97,6 +99,7 @@ export class TestCar {
 
   configure(model:VehicleModel,side:1|-1) {
     this.profile=garage[model]
+    this.gearbox.configure(model)
     this.coupe.configure(model,side)
   }
   setFinish(finish: Finish) { this.coupe.setFinish(finish) }
@@ -179,11 +182,21 @@ export class TestCar {
       let longitudinal = oldX * sin - oldZ * cos
       const lateral = (oldX * cos + oldZ * sin) * Math.exp(-(handbrake ? profile.drift : profile.grip) * h)
       this.serviceBrakeActive = longitudinal * throttle < 0
-      if (throttle) {
+      const manual=this.gearbox.manual
+      if(manual)this.gearbox.update(longitudinal,this.serviceBrakeActive?0:Math.abs(throttle),h)
+      if(manual && throttle>0 && !this.serviceBrakeActive){
+        // In sequential mode the selected ratio sets the speed ceiling.
+        // A shift briefly interrupts torque but never removes braking.
+        const cap=Math.min(MAX_SPEED,this.gearbox.limit)
+        const gain=profile.acceleration*this.gearbox.multiplier*throttle
+        const drag=.25+.0024*longitudinal*longitudinal
+        const coast=Math.max(0,longitudinal-drag*h)
+        longitudinal=coast>cap?coast:Math.min(cap,Math.max(0,longitudinal+(gain-drag)*h))
+      } else if (throttle) {
         const target = throttle > 0 ? limit : -8
         longitudinal = approach(longitudinal, target, (this.serviceBrakeActive ? profile.brakes : profile.acceleration) * Math.abs(throttle) * h)
       } else {
-        longitudinal = approach(longitudinal, 0, (1.05 + 0.003 * longitudinal ** 2) * h)
+        longitudinal = approach(longitudinal, 0, ((manual?this.gearbox.coast:1.05) + 0.003 * longitudinal ** 2) * h)
       }
       if (handbrake) longitudinal = approach(longitudinal, 0, (throttle ? 6 : 12) * h)
 
@@ -230,6 +243,7 @@ export class TestCar {
       this.wheels.position.y = deck - this.position.y
       this.shadow.position.y = deck + SHADOW_LIFT - this.position.y
     }
+    if(!this.gearbox.manual)this.gearbox.update(this.speed,this.throttle,elapsed)
     this.coupe.animateWheels(this.steering, this.wheelAngle)
     this.coupe.setBraking(this.braking)
     this.ground=grade?.elevation(this.position.x,this.position.z)??0
@@ -249,6 +263,7 @@ export class TestCar {
     this.clearInput()
     this.heading = heading
     this.speed = this.vx = this.vz = 0
+    this.gearbox.reset()
     this.steerInput = this.rollRate = this.pitchRate = this.wheelAngle = 0
     this.coupe.animateWheels(0,0)
     this.position.set(0, roadSurfaceY('minor', 0), 0)

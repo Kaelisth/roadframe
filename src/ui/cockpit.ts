@@ -1,7 +1,7 @@
 import type { CameraMode } from '../core/cameraRig'
 import { armRatio, bezel, swingAt } from '../core/wipers'
 import { Cabin } from './interior'
-import { engineNote } from '../audio/engineAudio'
+import {engineNote,gearText,type TachReading} from '../vehicle/gearbox'
 import type { LightingPreset } from '../visuals/atmosphere'
 import './cockpit.css'
 
@@ -195,7 +195,7 @@ export class CockpitOverlay {
     }
   }
 
-  update(dt: number, steering: number, speed: number, raining: boolean, driveSide: 1 | -1 = 1, throttle = 0, preset: LightingPreset = 'night', modeled=false, wipe=0) {
+  update(dt: number, steering: number, speed: number, raining: boolean, driveSide: 1 | -1 = 1, throttle = 0, preset: LightingPreset = 'night', modeled=false, wipe=0, tach?:TachReading) {
     if (this.mode !== 'cockpit') return
     if(modeled!==this.modeled) {
       this.modeled=modeled
@@ -207,9 +207,9 @@ export class CockpitOverlay {
     this.rainStep = raining ? this.rainStep + Math.min(.12,Math.max(0,dt)) : 0
     if (!this.dirty && raining && this.rainy && dt > 0 && this.rainStep < 1/30) return
     const kmh = Math.round(Math.abs(speed)*3.6)
-    const note = engineNote(speed,throttle,this.gear)
+    const note = tach??engineNote(speed,throttle,this.gear)
     this.gear = note.gear
-    const label = speed<-.1 ? 'R' : speed<.1 && !throttle ? 'N' : String(note.gear+1)
+    const label=gearText(speed,throttle,note)
     const gauge = `${kmh}/${label}/${Math.round(note.rpm/25)}/${driveSide}/${preset}`
     if (!this.dirty && (modeled || (gauge === this.lastGauge && steering === this.lastSteer)) &&
         raining === this.rainy && (!raining || dt === 0)) return

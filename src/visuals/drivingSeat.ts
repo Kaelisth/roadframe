@@ -3,6 +3,7 @@ import type { LightingPreset } from './atmosphere'
 import type { VehicleModel } from '../vehicle/garage'
 
 export interface DrivingSeat {
+  tach?:import('../vehicle/gearbox').TachReading
   dt:number;model:VehicleModel;side:1|-1
   steering:number;speed:number;throttle:number;braking:boolean
   cruise:boolean;preset:LightingPreset;wipe:number

@@ -1,16 +1,5 @@
-const upshifts = [8.5, 15, 22, 29]
-const ratios = [3.35, 2.25, 1.65, 1.30, 1.04]
-
-/** Shaft speed in RPM. Different downshift points keep the engine from hunting on a threshold. */
-export function engineNote(speed: number, throttle: number, previousGear: number) {
-  const v = Math.abs(speed)
-  let gear = previousGear
-  while (gear < upshifts.length && v > upshifts[gear]) gear++
-  while (gear && v < upshifts[gear - 1] - 1.8) gear--
-  if (speed < -.1) gear = 0
-  const rpm = 810 + v * ratios[gear] * 91 + throttle * (125 + 740 * Math.exp(-v / 4))
-  return { gear, rpm: Math.min(6100, rpm) }
-}
+import {engineNote,type TachReading} from '../vehicle/gearbox'
+export {engineNote} from '../vehicle/gearbox'
 
 function makeNoise(ctx: AudioContext, drops: boolean) {
   const buffer = ctx.createBuffer(2, Math.ceil(ctx.sampleRate * 2.7), ctx.sampleRate)
@@ -138,16 +127,16 @@ export class EngineAudio {
     return this.active
   }
 
-  update(speed: number, throttle: number, handbrake: boolean, raining: boolean, paused: boolean, voice=1) {
+  update(speed: number, throttle: number, handbrake: boolean, raining: boolean, paused: boolean, voice=1, reading?:TachReading) {
     if (this.paused !== paused) { this.paused = paused; this.volume() }
     const ctx = this.context, g = this.graph
     if (!ctx || !g || !this.active || paused || ctx.state !== 'running') return
     const now = ctx.currentTime
     if (now - this.lastUpdate < 1 / 30) return
     this.lastUpdate = now
-    const load = Math.min(1, Math.abs(throttle))
+    const load = Math.min(1, Math.abs(throttle))*(reading?.coupling??1)
     const v = Math.min(1, Math.abs(speed) / (120 / 3.6))
-    const note = engineNote(speed, load, this.gear)
+    const note = reading??engineNote(speed, load, this.gear)
     this.gear = note.gear
     // Four cylinders firing twice per crank revolution, plus a quieter subharmonic.
     g.crank.frequency.setTargetAtTime(note.rpm / 30 * voice, now, .085)
