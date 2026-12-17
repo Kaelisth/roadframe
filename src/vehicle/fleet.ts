@@ -97,7 +97,10 @@ export function bodyGeometry() {
     shell(roof,ring(.603,1.461,-.407,1.026,.141),'#fdfdfd',true),
   ]
   function trim(w: number,h: number,d: number,x: number,y: number,z: number,hex: string, roll=0, part=Part.trim) {
-    parts.push(painted(new BoxGeometry(w,h,d,Math.abs(z)>2 && w>.3 ? 6 : 1).rotateZ(roll).translate(x,y,z),hex,part))
+    // Only the wide bumper pieces bend around the corners. A straight
+    // bracket or badge does not need intermediate rib stations.
+    const divisions=Math.abs(z)>2 ? (w>.64?4:w>.3?2:1) : 1
+    parts.push(painted(new BoxGeometry(w,h,d,divisions).rotateZ(roll).translate(x,y,z),hex,part))
   }
   function bar(a:Point,b:Point,w:number,d:number,color:string,part=Part.trim) {
     const start=new Vector3(...a), delta=new Vector3(...b).sub(start)
@@ -161,6 +164,15 @@ export function bodyGeometry() {
     for (const z of [-wheelBase,wheelBase]) {
       const circle=(r:number,d:number,x:number,c:string,part:number,sides=22) => {
         const wheel=new CylinderGeometry(r,r,d,sides).rotateZ(Math.PI/2)
+        // The rotor and hub backplates sit entirely inside the next
+        // cylinder. Keep both tire faces but skip those hidden discs.
+        if(r<.33) {
+          const [edge,left,right]=wheel.groups
+          const face=side>0?right:left
+          const original=wheel.index!.array
+          wheel.setIndex([...original.slice(edge.start,edge.start+edge.count),
+            ...original.slice(face.start,face.start+face.count)])
+        }
         parts.push(painted(wheel.translate(side*x,wheelY,z),c,part))
       }
       circle(.335,.199,.813,'#111317',Part.rubber)
