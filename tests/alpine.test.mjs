@@ -18,6 +18,8 @@ const {hotel,toPass,toInn,hotelFootprint,SWISS_WIDTH}=await load('map/belvedere'
 const {Masonry}=await load('visuals/masonry')
 const {Landscape}=await load('visuals/landscape')
 const {huts}=await load('workers/chalets')
+const {paceNotes,roadReading,surveyRoute}=await load('game/roadbook')
+const {reliefPixels}=await load('ui/reliefMap')
 const site=DEPARTURES.find(d=>d.id==='furka')
 const frame=new LocalFrame(site.lon,site.lat)
 const source=gunzipSync(readFileSync('src/data/relief/furka.bin'))
@@ -133,4 +135,51 @@ test('Terrain · all visible sample faces survive oblique, far, reverse and narr
   }
   land.dispose()
   assert.equal(scene.children.length,0)
+})
+
+
+test('Roadbook · rates signed changes over metres and ignores very short tile cuts',()=>{
+  function make(direction,cuts=0) {
+    const path=[]
+    const add=(x,z)=>{
+      const t=path.at(-1),s=t?t.s+Math.hypot(x-t.x,z-t.z):0
+      path.push({x,z,s,y:.34})
+    }
+    add(0,64)
+    for(let n=0;n<=80;n++){
+      const a=Math.PI*n/80
+      const x=direction*16*(1-Math.cos(a)),z=-16*Math.sin(a)
+      if(cuts&&n%3===0){
+        const p=path.at(-1)
+        add(p.x+.97*(x-p.x),p.z+.97*(z-p.z))
+      }
+      add(x,z)
+    }
+    add(direction*32,64)
+    return {path,length:path.at(-1).s}
+  }
+  for(const d of [-1,1]){
+    const smooth=paceNotes(make(d)),cut=paceNotes(make(d,true))
+    assert.equal(smooth.length,1)
+    assert.equal(cut.length,1)
+    const [n]=cut
+    assert.ok(Math.abs(n.degrees-180)<2 && Math.abs(n.degrees-smooth[0].degrees)<.001)
+    assert.equal(n.side,d>0?'right':'left')
+    assert.equal(n.rating,0)
+    assert.ok(n.entry<n.apex && n.end>n.apex)
+    const profile=surveyRoute(make(d),grade)
+    assert.ok(roadReading(profile,-50).next)
+    assert.equal(roadReading(profile,500).next,undefined)
+    assert.equal(surveyRoute(make(d)),undefined)
+  }
+})
+
+test('Mountain chart · hillshade is stable, opaque in the playable centre and feathered at the edge',()=>{
+  const px=reliefPixels(survey),size=769
+  assert.equal(px.length,4*size*size)
+  assert.equal(px[3],0)
+  assert.equal(px[(384*size+384)*4+3],255)
+  const hues=new Set()
+  for(let i=268;i<500;i+=3)for(let j=268;j<500;j+=4)hues.add(px[(i+j*size)*4+1])
+  assert.ok(hues.size>48)
 })

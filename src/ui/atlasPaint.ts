@@ -1,3 +1,4 @@
+import { ReliefMap } from './reliefMap'
 import type { Guide } from '../game/session'
 import { drawGuidance } from './routePaint'
 import type { LocalFrame } from '../core/geo'
@@ -97,6 +98,8 @@ function vehicle(g: CanvasRenderingContext2D, x:number, z:number, angle:number, 
 /** The driving fallback and the explorable map share this projection.
  * No second tile source or GPU buffers. Payloads are the weak cache keys. */
 export class AtlasPaint {
+  private terrain=new ReliefMap()
+  get grade(){return this.stream.grade}
   private paths = new WeakMap<Readonly<TileData>, ReturnType<typeof pathsFor>>()
 
   constructor(private frame: LocalFrame, private stream: TileStream, private traffic: Traffic) {}
@@ -125,7 +128,9 @@ export class AtlasPaint {
       g.lineCap = 'round'
       for (const field of ['park','water','low','tower'] as const) {
         g.fillStyle = pal[field]
+        if(overview && this.grade?.relief && field==='park')g.globalAlpha=.32
         g.fill(tile[field])
+        g.globalAlpha=1
         if (zoom>.47 && (field==='tower' || field==='low')) {
           g.strokeStyle = pal.stroke
           g.lineWidth = .7/zoom
@@ -217,6 +222,7 @@ export class AtlasPaint {
     g.scale(zoom,zoom)
     g.translate(-view.x,-view.z)
     const extent = Math.hypot(w,h)*.5/zoom
+    if(overview && this.grade?.relief)this.terrain.draw(g,this.grade)
     if (overview) this.paintBlocks(g,view,style,true,extent)
     else this.background(g,view,style,extent,revision)
     if (guide) drawGuidance(g,guide,zoom)
@@ -258,6 +264,7 @@ export class AtlasPaint {
   }
 
   clear() {
+    this.terrain.clear()
     this.paths = new WeakMap()
     if (this.plate) this.plate.image.width = this.plate.image.height = 0
     this.plate = undefined

@@ -1,3 +1,4 @@
+import { gateRadius, Schedule } from './regularity'
 import { sameNetwork } from '../map/types'
 import { arrival, gates, pointAt, type Start, type Trip } from './itinerary'
 import { gap, type Anchor, type Point, type Route, type RoutePoint } from './roadGraph'
@@ -84,6 +85,7 @@ const turn=(a:number,b:number)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b))
  * losing focus and a blocked page cannot add time or complete a pickup. */
 export class Session {
   readonly checks:RoutePoint[]
+  readonly schedule?:Schedule
   readonly target:number
   readonly splits:number[]=[]
   stage=0
@@ -100,8 +102,9 @@ export class Session {
   private prev?:{ x:number; z:number; speed:number; heading:number }
 
   constructor(readonly trip:Trip,readonly source:Start['source'],heading:number,readonly touring=false) {
-    this.target=timings(trip)
     this.checks=trip.mode==='sprint'?gates(trip.legs[0].route):trip.legs.map(l=>({...arrival(l.route)}))
+    if(trip.regularity && trip.mode==='sprint' && !touring)this.schedule=new Schedule(this.leg.route,this.checks)
+    this.target=this.schedule?.target??timings(trip)
     this.guide=guideAt(this.leg.route,0,this.goal,heading,trip.mode==='delivery',false)
   }
   get goal() { return this.checks[this.stage] }
@@ -137,7 +140,7 @@ export class Session {
     const controlled=!!this.leg.route.controls && !this.redirect
     // Successive hairpins can pass within eight metres on the same layer.
     // An adjacent arm must not collect the marker on the return leg.
-    const match=driver.layer===goal.layer && gap(driver,goal)<(controlled?Math.max(4.1,goal.width*.59):Math.max(7.25,goal.width*.54+2))
+    const match=driver.layer===goal.layer && gap(driver,goal)<gateRadius(goal,controlled)
       && (!controlled||Math.abs(this.guide.cursor-goal.s)<11)
     if (this.trip.mode==='delivery') this.hold=match && speed<.65 ? this.hold+dt : 0
     const atStop=!this.touring || this.stage<this.checks.length-1 || speed<.18
@@ -166,6 +169,11 @@ export class Session {
     this.missed=0
   }
   private finish() {
+    if(this.schedule){
+      const value=this.schedule.score(this.splits)
+      this.result={seconds:this.elapsed,value,grade:value>=900?'Gold':value>=725?'Silver':value>=500?'Bronze':'Finish'}
+      return
+    }
     const ratio=this.elapsed/this.target
     const delivery=this.trip.mode==='delivery'
     const score=delivery?Math.max(1,Math.round(this.condition*8+200*Math.min(1,1/ratio))):this.elapsed
@@ -192,7 +200,7 @@ export function recordId(session:Session, toGeo:(x:number,z:number)=>{lat:number
     const {lat,lon}=toGeo(p.x,p.z)
     for (const n of [lat*1e5,lon*1e5,p.layer]) hash=Math.imul(hash^Math.round(n),16777619)
   }
-  return (session.source==='archive'?'live':session.source)+'-'+session.trip.mode+'-'+(hash>>>0).toString(36)
+  return (session.source==='archive'?'live':session.source)+'-'+(session.schedule?'regularity':session.trip.mode)+'-'+(hash>>>0).toString(36)
 }
 
 export class Records {
@@ -211,7 +219,7 @@ export class Records {
   save(session:Session,id:string) {
     if (!session.result || session.trip.mode==='explore') return
     const prior=this.best(id), value=session.result.value
-    const better=prior===undefined || (session.trip.mode==='delivery'?value>prior:value<prior)
+    const better=prior===undefined || (session.schedule||session.trip.mode==='delivery'?value>prior:value<prior)
     session.result.improved=better
     if (better) {
       this.items.delete(id); this.items.set(id,value)

@@ -1,4 +1,5 @@
 const paths = {
+  watch:'<circle cx="12" cy="14" r="8"/><path d="M10 2h4M12 2v4M19 8l2-2m-5 4-4 4v2"/>',
   star:'<path d="M12 2.5 15 9l7 .8-5.2 4.9 1.4 7L12 18l-6.2 3.7 1.4-7L2 9.8 9 9Z"/>',
   center:'<circle cx="12" cy="12" r="6.5"/><path d="M3 12h5m13 0h-5M12 3v5m0 13v-5"/>',
   album:'<rect x="7" y="3" width="14" height="14" rx="2"/><path d="M3 8v11q0 2 2 2h11M7 14l4-4 3 3 2-2 5 4"/><circle cx="15.5" cy="7" r=".78"/>',

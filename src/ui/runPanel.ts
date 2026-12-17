@@ -1,3 +1,6 @@
+import { allowance } from '../game/regularity'
+import { bindProfile,climbLabel,profileMarkup } from './profile'
+import { roadReading } from '../game/roadbook'
 import { heatSeconds, levels } from '../game/drift'
 import type { Activity, Board, Trip } from '../game/itinerary'
 import { arrival, gates } from '../game/itinerary'
@@ -11,9 +14,9 @@ import { drawRoute } from './routePaint'
 import { icon } from './icons'
 import './runPanel.css'
 
-type Mode=Activity|'drift'
-const names={sprint:'Time trial',delivery:'Delivery',explore:'Explore',drift:'Drift'}
-const symbols={sprint:'flag',delivery:'package',explore:'compass',drift:'steer'} as const
+type Mode=Activity|'drift'|'rally'
+const names={sprint:'Time trial',rally:'Rally',delivery:'Delivery',explore:'Explore',drift:'Drift'}
+const symbols={sprint:'flag',rally:'watch',delivery:'package',explore:'compass',drift:'steer'} as const
 const actionIcon={left:'turnLeft',right:'turnRight',straight:'straight',return:'uturn',arrive:'flag',stop:'brake'} as const
 const instruction={left:'Turn left',right:'Turn right',straight:'Continue',return:'Turn around',arrive:'Checkpoint',stop:'Stop here'}
 const racers={best:'Personal best',gold:'Gold pace',off:'Off'}
@@ -47,6 +50,7 @@ export const runsMarkup=`
         <canvas aria-label="Route preview"></canvas>
         <span class="rf-run-total"></span>
         <div class="rf-run-info"></div>
+        ${profileMarkup}
       </div>
     </div>
     <footer>
@@ -85,11 +89,12 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
   let glyph='flag', lastDraw=-Infinity
   let selected:Trip|undefined
   const label=(p:{name?:string;nameEn?:string})=>!language.chinese && p.nameEn ? p.nameEn : t(p.name || 'Street stop')
-  const score=(trip:Trip,n:number)=>trip.mode==='delivery'?Math.round(n)+' / 1000':clockFace(n)
+  const score=(trip:Trip,n:number)=>trip.regularity||trip.mode==='delivery'?Math.round(n)+' / 1000':clockFace(n)
   const show=bindDrivingDialog(modal,signal,togglePause,()=>{
     request++
-    chart.width=chart.height=0;board=undefined;selected=undefined;rows=[]
+    section.reset();chart.width=chart.height=0;board=undefined;selected=undefined;rows=[]
   })
+  const section=bindProfile(root,signal,paintCourse,t)
   function paintCourse() {
     if (!modal.open || !chart.clientWidth) return
     if(stage==='drift'){
@@ -101,12 +106,12 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       return
     }
     if (!selected) return
-    const w=chart.clientWidth,h=chart.clientHeight
+    const w=chart.clientWidth,h=chart.clientHeight,inset=section.inset
     const all=selected.legs.flatMap(l=>l.route.path)
     const loX=Math.min(...all.map(p=>p.x)),hiX=Math.max(...all.map(p=>p.x))
     const loZ=Math.min(...all.map(p=>p.z)),hiZ=Math.max(...all.map(p=>p.z))
-    const scale=Math.max(.038,Math.min((w-56)/Math.max(96,hiX-loX),(h-90)/Math.max(96,hiZ-loZ),1.38))
-    const x=(loX+hiX)*.5,z=(loZ+hiZ)*.5-4/scale
+    const scale=Math.max(.006,Math.min((w-56)/Math.max(96,hiX-loX),Math.max(28,h-inset-76)/Math.max(96,hiZ-loZ),1.38))
+    const x=(loX+hiX)*.5,z=(loZ+hiZ)*.5+(inset*.5-7)/scale
     const start=all[0]
     paint.draw(chart,{x,z,scale,bearing:0},{x:start.x,z:start.z,heading:0},
       {preset:'night',finish:'ember',boundaries:false},true)
@@ -124,13 +129,19 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       }
       g.restore()
     }
-    mark(start,'#f97130',6)
+    const pin=section.pin()
+    mark(start,pin?'#243546':'#f97130',6)
     const points=selected.mode==='sprint'?gates(selected.legs[0].route):selected.legs.map(l=>arrival(l.route))
     points.forEach((p,i)=>{
       const last=i+1===points.length
       const small=points.length>8&&!last
       mark(p,last?'#ffad70':'#71f0cf',small?2.55:9.5,small?undefined:last&&points.length>8?'⚑':String(i+1))
     })
+    if(pin){
+      g.beginPath();g.arc(pin.x,pin.z,13/scale,0,Math.PI*2)
+      g.fillStyle='#ff883f66';g.fill()
+      mark(pin,'#ff732b',6.6)
+    }
     g.restore()
   }
   const observer=new ResizeObserver(paintCourse)
@@ -187,7 +198,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     const cruise=button('cruise')
     cruise.hidden=true
     retry.hidden=!runs.retriable
-    if (live) stage=live.trip.mode
+    if (live) stage=live.trip.regularity?'rally':live.trip.mode
     if (runs.drift.round)stage='drift'
     const lock=!!live || !!runs.drift.round
     modal.classList.toggle('rf-run-result',lock)
@@ -195,10 +206,12 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       tab.disabled=lock && tab.dataset.trip!==stage
       tab.setAttribute('aria-pressed',String(tab.dataset.trip===stage))
     }
-    if (stage==='drift'){renderDrift();return}
+    if (stage==='drift'){section.reset();renderDrift();return}
     list.replaceChildren()
     rows=board && stage==='explore' ? [...(board.pin?[board.pin]:[]),...board.sights] : []
-    selected=live?.trip??(stage==='explore'?rows[index]:board?.[stage])
+    const offered=stage==='explore'?rows[index]:board?.[stage==='rally'?'sprint':stage]
+    selected=live?.trip??(stage==='rally' && offered?{...offered,regularity:true}:offered)
+    section.reset(selected,paint.grade,live?.guide?.cursor)
     go.disabled=!selected && !live
     const more=stage==='explore'
     content(go.querySelector('span')!,t(live?(active?'Resume':'More drives'):'Start drive'))
@@ -213,10 +226,10 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     }
     const trip=selected
     cruise.hidden=!!live||!runs.canCruise(trip)
-    total.textContent=distanceLabel(trip.length)+'  ·  '+t(names[trip.mode])
+    total.textContent=distanceLabel(trip.length)+'  ·  '+t(trip.regularity?names.rally:names[trip.mode])
     const preview=runs.preview(trip)
     const best=preview?.best
-    const summary=trip.mode==='sprint'?
+    const summary=trip.regularity?t('Target time')+'  '+clockFace(preview?.target||0):trip.mode==='sprint'?
       t('Gold')+'  '+clockFace(preview?.target || 0)+'   ·   '+gates(trip.legs[0].route).length+' '+t('gates') :
       trip.mode==='delivery'?t('Keep cargo intact'):label(trip.legs[0])
     info.textContent=summary+(best?'    /    '+t('Best')+'  '+score(trip,best):'')
@@ -243,8 +256,18 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
         const name=controls ? t(controls[i]?.label??'Finish line') :
           trip.mode==='sprint'?t('Checkpoint')+' '+(i+1):label(trip.legs[i])
         const diff=runs.split(i)
-        row(String(i+1),name,live.splits[i] ? clockFace(live.splits[i])+(diff!==undefined?'  '+delta(diff):''):distanceLabel(gate.s))
+        const target=live.schedule?.splits[i]
+        row(String(i+1),name,live.splits[i]?clockFace(live.splits[i])+(diff!==undefined?'  '+delta(diff):''):
+          target!==undefined?clockFace(target):distanceLabel(gate.s))
       })
+    } else if (trip.regularity && preview?.schedule) {
+      content(hint,t('Hit each gate within ±0.6 s. Follow the suggested speed. Both early and late arrivals lose points.'))
+      const route=trip.legs[0].route
+      gates(route).forEach((p,i)=>{
+        const marker=route.controls?.[i]?.label
+        row(String(i+1),marker?t(marker):distanceLabel(p.s),clockFace(preview.schedule!.splits[i]))
+      })
+      if(best)row('★',t('Best'),score(trip,best))
     } else if (more) {
       content(hint,t(pin()&&!board?.pin?'The pin is outside the reachable streets.':activityHint.explore))
       rows.forEach((trip,i)=>row(trip===board?.pin?'◆':String(i+1),label(trip.legs[0]),distanceLabel(trip.length),()=>{
@@ -280,7 +303,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     const data=await runs.offers(pin(),offset)
     if (request!==token || !modal.open) return
     loading=false;board=data
-    if (data && !data.sprint && stage==='sprint') stage=data.delivery?'delivery':'explore'
+    if (data && !data.sprint && (stage==='sprint'||stage==='rally')) stage=data.delivery?'delivery':'explore'
     render()
   }
   for (const tab of tabs) tab.addEventListener('click',()=>{
@@ -339,13 +362,20 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     iconFor('drift',!!r?.ended)
   }
   function updateRun(s:Session,g:Guide) {
+    const chart=s.trip.mode==='sprint'&&!g.lost?section.get(g.route,paint.grade):undefined
+    const data=chart&&roadReading(chart,g.cursor),note=data?.next
+    const meters=note?Math.max(0,note.entry-g.cursor):Infinity
+    const show=!!note && meters<=Math.max(90,Math.abs(runs.position?.speed??0)*5.6)
+      && g.direction!=='return' && g.cursor<g.route.length-12
+    const call=note&&show?(note.rating?t(note.side==='left'?'Left bend':'Right bend')+' '+note.rating:
+      t(note.side==='left'?'Hairpin left':'Hairpin right'))+(meters>=6?' · '+distanceLabel(meters):''):''
     if(s.touring){
-      content(title,t('Scenic cruise'))
+      content(title,call||t('Scenic cruise'))
       content(timer,distanceLabel(Math.max(0,g.route.length-g.cursor)))
-      content(subtitle,t('Steer or brake to take over'))
+      content(subtitle,data && g.cursor>35?climbLabel(data.height,data.slope):t('Steer or brake to take over'))
       subtitle.dataset.delta=''
       bar.style.transform=`scaleX(${Math.min(1,g.cursor/g.route.length).toFixed(3)})`
-      iconFor('drift')
+      iconFor(show?note?.side:'drift')
       return
     }
     const delivery=s.trip.mode==='delivery'
@@ -354,17 +384,33 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     const detail=controls?t(controls[s.stage]?.label??'Finish line')+' · '+progress:s.trip.mode==='sprint'?t('Gate')+' '+progress:
       (delivery ? t(s.stage===0?'Collect':'Deliver')+' · ' : '')+label(s.leg)
     content(title,!s.started?t('Accelerate to start'):s.hold>0?t('Stay stopped'):g.lost?t('Recalculating…'):
-      t(instruction[g.direction])+' · '+distanceLabel(g.distance))
+      (call||t(instruction[g.direction])+' · '+distanceLabel(g.distance)))
     const road=!controls&&g.street.name&&['left','right'].includes(g.direction)?' · '+label(g.street):''
     const diff=runs.split(s.stage-1)
     const split=diff!==undefined && s.elapsed-s.splits[s.stage-1]<4.7
+    if(s.schedule){
+      const target=s.schedule.splits[s.stage]
+      const lead=s.schedule.read(s.redirect?s.goal.s-(s.redirect.length-g.cursor):g.cursor,s.elapsed)
+      const d=split?diff!:lead.diff
+      const onTime=Math.abs(d)<=allowance
+      const pace=onTime?t('On time'):(d<0?t('Early'):t('Late'))+' '+Math.abs(d).toFixed(1)+' s'
+      content(subtitle,g.lost?progress:split?t('Gate')+' '+s.stage+' · '+pace:
+        s.started?lead.kmh+' km/h · '+pace:t('Regularity rally')+' · '+progress)
+      subtitle.dataset.delta=onTime?'early':'late'
+      const left=target-s.elapsed
+      content(timer,(left>=0?'':'−')+clockFace(Math.abs(left)).slice(0,-1))
+      const low=s.stage?s.schedule.splits[s.stage-1]:0
+      bar.style.transform=`scaleX(${Math.max(0,Math.min(1,(s.elapsed-low)/(target-low))).toFixed(3)})`
+      iconFor(s.started?show?note?.side:g.direction:undefined)
+      return
+    }
     subtitle.dataset.delta=!split?'':diff>0?'late':'early'
     const race=!s.started && runs.rival?t(racers[runs.rival.type])+' · ':''
     content(subtitle,split?t('Split')+'  '+delta(diff)+'   ·   '+detail:race+detail+road)
     content(timer,delivery && s.stage===1 ? Math.round(s.condition)+'%' :
       s.trip.mode==='explore'?distanceLabel(Math.max(0,g.goal.s-g.cursor)):clockFace(s.elapsed))
     bar.style.transform=`scaleX(${(s.hold>0?s.hold:s.progress).toFixed(3)})`
-    iconFor(s.started?g.direction:undefined)
+    iconFor(s.started?show?note?.side:g.direction:undefined)
   }
   return {
     get open() {return modal.open},

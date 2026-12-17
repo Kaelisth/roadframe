@@ -4,6 +4,12 @@ export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  Rally:'准点赛','Regularity rally':'准点拉力赛','Target time':'目标时刻',
+  'On time':'准点',Early:'提前',Late:'晚到','Gate times':'检查点时刻',
+  'Hit each gate within ±0.6 s. Follow the suggested speed. Both early and late arrivals lose points.':'按建议车速通过每个检查点。误差在 ±0.6 秒内得满分，早到和晚到都会扣分。',
+  'Elevation profile':'海拔剖面','Drag to inspect the route':'拖动查看沿途海拔和坡度',
+  'Total ascent and descent':'累计爬升和下降','Hairpin left':'左发卡弯','Hairpin right':'右发卡弯',
+  'Left bend':'左弯','Right bend':'右弯',
   Departures:'出发区','Shot list':'摄影挑战',Album:'本地相册',stars:'颗星',flare:'流霞金',
   'Photo challenge':'摄影挑战','Face subject':'朝向主体','Start here':'返回取景地','In frame':'主体已入镜',
   'Wait for the fog to lift':'请先切换到晴朗天气','Ready to shoot':'构图就绪，按下快门',

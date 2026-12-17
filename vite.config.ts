@@ -19,6 +19,7 @@ export default defineConfig(({ command }) => ({
         if (id.endsWith('/src/visuals/sky.ts') || id.endsWith('/src/visuals/observatory.ts')) return 'celestial'
         if (id.endsWith('/src/visuals/landscape.ts')) return 'landscape'
         if (id.endsWith('/src/vehicle/garage.ts')) return 'garage'
+        if (id.includes('/src/ui/')) return 'instruments'
         if (id.includes('/src/game/')) return 'expedition'
         if (id.includes('/src/vehicle/')) return 'vehicles'
       },

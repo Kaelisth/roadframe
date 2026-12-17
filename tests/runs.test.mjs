@@ -181,3 +181,58 @@ test('a local OSM snapshot and the live service share a trial, but an unrelated 
   back.step(.05,sample(2,20,{source:'mock'}))
   assert.equal(back.ended,'newSource')
 })
+
+test('regularity · variable absolute targets reward precision equally on either side of the slot',()=>{
+  const trip={...trial,regularity:true}
+  const s=new Session(trip,'mock',origin.heading)
+  const c=s.schedule
+  assert.ok(c && c.target>trial.length/16 && c.target<trial.length/8)
+  assert.equal(c.splits.length,s.checks.length)
+  assert.equal(c.splits.at(-1),c.target)
+  assert.ok(c.splits.every((v,i)=>v>(c.splits[i-1]??0)))
+  assert.equal(c.score(c.splits.map(t=>t+.59)),1000)
+  assert.equal(c.score(c.splits.map(t=>t-1.55)),c.score(c.splits.map(t=>t+1.55)))
+  assert.ok(c.score(c.splits.map(t=>t+3))<650)
+  assert.ok(c.read(80,c.at(80)-1).kmh<c.read(80,c.at(80)+1).kmh)
+  assert.equal(c.at(-1),0)
+  assert.equal(c.at(trial.length*2),c.target)
+  assert.ok(c.read(60,c.at(60)).kmh!==c.read(210,c.at(210)).kmh)
+})
+
+test('regularity · full run uses simulation time, separates PBs, disallows cruise, never spawns a ghost and survives retry',()=>{
+  const f=new LocalFrame(),idx={revision:2,readyAt:()=>true}
+  const run=new CityRuns(f,idx,{activeTiles:()=>[]},()=>true)
+  const trip={...trial,regularity:true}
+  run.update(.05,sample(0,0))
+  assert.equal(run.canCruise(trip),false)
+  assert.equal(run.start(trip,true),false)
+  assert.ok(run.start(trip))
+  assert.equal(run.rival,undefined)
+  const active=run.active
+  for(let i=0;i<90;i++)run.update(.05,sample(0,0))
+  assert.equal(active.elapsed,0)
+  const clock=active.schedule
+  const dt=.05
+  let last=0
+  for(let t=dt;t<=clock.target+.2 && !active.stopped;t+=dt){
+    let lo=last,hi=trip.length
+    for(let j=0;j<20;j++){
+      const mid=(lo+hi)*.5
+      if(clock.at(mid)<t)lo=mid
+      else hi=mid
+    }
+    const x=Math.min(last+1,hi)
+    run.update(0,sample(last))
+    run.update(dt,sample(x,(x-last)/dt))
+    last=x
+  }
+  assert.equal(active.result?.grade,'Gold')
+  assert.equal(active.result.value,1000)
+  assert.ok(active.splits.every((_,i)=>Math.abs(run.split(i))<.11))
+  assert.equal(run.preview(trip).best,1000)
+  assert.equal(run.preview(trial).best,undefined)
+  assert.ok(run.retry())
+  assert.ok(run.active.schedule)
+  assert.equal(run.active.elapsed,0)
+  run.reset()
+})

@@ -18,6 +18,7 @@ const {TestCar,CAR_HALF_WIDTH}=await load('vehicle/testCar')
 const {RoadConstraint}=await load('vehicle/roadConstraint')
 const {stageAt,extendStage}=await load('game/roadTrips')
 const {plan}=await load('game/itinerary')
+const {surveyRoute,roadReading}=await load('game/roadbook')
 const {locate}=await load('game/session')
 const {aligned,Cruise}=await load('game/cruise')
 const {CityRuns}=await load('game/runs')
@@ -204,7 +205,14 @@ test('US 163 · the road book reaches the same seven controls with only the depa
 for(const [code,model,metres,gates] of [
   ['furka','s72',2919,9],['belvedere','gt',2878,8],['gletsch','apex',10450,19],
 ])test(`${code} · follows surveyed grades through a real moving 3×3, bridge ends and the hotel hairpin`,t=>{
-  const {car,advance,origin,state,runs,trip,route}=course(code,model,t)
+  const {car,advance,origin,state,runs,trip,route,terrain}=course(code,model,t)
+  const relief=surveyRoute(route,terrain)
+  const start=roadReading(relief,0),end=roadReading(relief,route.length)
+  const hairpins=relief.notes.filter(n=>n.rating===0)
+  assert.ok(hairpins.length>0)
+  assert.ok(Math.abs(relief.climb-relief.descent-(end.height-start.height))<1.05)
+  assert.ok(Math.abs(end.height-2428)<4)
+  t.diagnostic(`${start.height} m to ${end.height} m, ${Math.round(relief.climb)} ascent, ${relief.notes.length} calls, ${hairpins.length} hairpins`)
   assert.ok(Math.abs(route.length-metres)<3,route.length+' m')
   assert.ok(runs.start(trip,true))
   const run=runs.active,ref={x:origin.x,z:origin.z}
@@ -233,6 +241,7 @@ for(const [code,model,metres,gates] of [
   assert.ok(shifts>=(code==='gletsch'?2:1))
   assert.ok(worst<2.15 && maxRise<.31)
   assert.ok(finish-floor>(code==='gletsch'?665:150))
+  assert.deepEqual(roadReading(relief,route.length),end)
   assert.equal(run.splits.length,gates)
   const shelf=new TapeShelf()
   shelf.replace(code,trace.finish(code,run.splits))

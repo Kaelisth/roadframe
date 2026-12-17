@@ -1,3 +1,4 @@
+import { gateRadius } from './regularity'
 import { gap, type Point } from './roadGraph'
 import { pointAt } from './itinerary'
 import type { Driver, Session } from './session'
@@ -148,7 +149,7 @@ export class TapeShelf {
  * once to reach the final gate radius exactly at the gold target time. */
 export function paceCar(session:Session,model:VehicleModel):Rival {
   const route=session.trip.legs[0].route
-  const gates=session.checks.map(p=>Math.max(0,p.s-(route.controls?Math.max(4.1,p.width*.59):Math.max(7.25,p.width*.54+2))))
+  const gates=session.checks.map(p=>Math.max(0,p.s-gateRadius(p,!!route.controls)))
   const n=Math.max(2,Math.ceil(gates.at(-1)!/3)),ds=Math.max(.01,gates.at(-1)!/n)
   const v=new Float64Array(n+1),time=new Float64Array(n+1)
   const bearing=(s:number)=>{

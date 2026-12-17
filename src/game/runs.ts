@@ -52,7 +52,7 @@ export class CityRuns {
   }
   private cruise?:Cruise
   canCruise(trip:Trip) {
-    return trip.mode!=='delivery' && !!this.driver && !this.driver.recovering && aligned(trip.legs[0].route,this.driver)
+    return !trip.regularity && trip.mode!=='delivery' && !!this.driver && !this.driver.recovering && aligned(trip.legs[0].route,this.driver)
   }
   get touring(){return !!this.cruise}
   cruiseInput(dt:number,manual:boolean) {
@@ -118,7 +118,7 @@ export class CityRuns {
     const session=new Session(trip,this.driver.source,this.driver.heading)
     const id=this.id(session)
     const best=this.records.best(id)
-    return {target:session.target,best,ghost:this.tapes.matches(id,best)}
+    return {target:session.target,schedule:session.schedule,best,ghost:this.tapes.matches(id,best)}
   }
   racing(ghost:boolean) {
     return this.selection==='off'?'off':ghost && this.selection==='auto'?'best':'gold'
@@ -144,7 +144,7 @@ export class CityRuns {
     return this.rival?.sample(seconds,this.startLine)
   }
   split(i:number) {
-    const t=this.active?.splits[i],target=this.rival?.splits[i]
+    const t=this.active?.splits[i],target=this.active?.schedule?.splits[i]??this.rival?.splits[i]
     if(t===undefined || target===undefined)return
     return t-target
   }
@@ -156,6 +156,7 @@ export class CityRuns {
     this.active=new Session(trip,driver.source,driver.heading,tour)
     this.course=this.id(this.active)
     if(tour)this.cruise=new Cruise(trip.legs[0].route,driver.driveSide??-1)
+    else if(this.active.schedule)this.startLine={...driver}
     else if(trip.mode==='sprint') {
       this.startLine={...driver}
       this.recorder=new Recorder(driver,!!trip.legs[0].route.controls)
