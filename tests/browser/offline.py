@@ -13,7 +13,10 @@ READY = """document.querySelector('[data-field=loadedTiles]')?.textContent==='9'
 
 def verify(page):
     page.wait_for_function(READY)
-    assert page.locator('[data-field=source]').text_content() == 'Mock Fallback'
+    assert page.locator('[data-field=source]').text_content() == 'OSM Offline'
+    # Also exercise the last-resort grid on demand without an HTTP request.
+    page.locator('[data-mode=mock]').evaluate('b=>b.click()')
+    page.wait_for_function("document.querySelector('[data-field=source]').textContent==='Mock Fallback'")
     page.keyboard.down('w')
     page.wait_for_function("+document.querySelector('[data-field=speed]').textContent>7")
     page.keyboard.up('w')

@@ -96,6 +96,7 @@ export function initialLanguage(locale: string, saved?: string | null): Language
 export function readLanguage() {
   let saved: string | null = null
   try { saved = sessionStorage.getItem(preference) } catch { /* Sandboxed previews may not allow storage. */ }
+  if (!saved && typeof location!=='undefined') saved=new URLSearchParams(location.search).get('lang')
   return initialLanguage(navigator.language, saved)
 }
 

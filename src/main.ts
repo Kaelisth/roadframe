@@ -5,7 +5,8 @@ import type { PhotoLens } from './core/photo'
 import { Startup, useMapMode } from './core/startup'
 import { AtlasPaint } from './ui/atlasPaint'
 import { LocalFrame } from './core/geo'
-import { DESTINATIONS, type Destination } from './core/cities'
+import type { Destination } from './core/cities'
+import { departure } from './core/departure'
 import { DrivingScene, type CameraMode } from './core/scene'
 import { TileStream } from './map/stream'
 import { RoadIndex } from './map/roadIndex'
@@ -34,11 +35,13 @@ function start(boot: Startup) {
   const context = useMapMode() ? null : canvas.getContext('webgl2', {alpha:true, powerPreference:'high-performance'})
   const view = context ? new DrivingScene(canvas, context) : undefined
   const scene = view?.scene ?? new Scene()
-  const frame = new LocalFrame()
+  const launch=departure(location.search)
+  let city=launch.city
+  const frame = new LocalFrame(city.lon,city.lat)
   const car = new TestCar()
   const controls = new GamepadInput()
   scene.add(car.mesh)
-  const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view)
+  const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view, {...city,mode:launch.mode})
   const scenery=view && new Scenery(scene,frame,stream)
   const landmarks = view && new Landmarks(scene, frame)
   const index = new RoadIndex(stream, frame)
@@ -59,21 +62,20 @@ function start(boot: Startup) {
   const touch: Record<string, DriveAction> = {
     KeyW: 'forward', KeyS: 'backward', KeyA: 'left', KeyD: 'right', ShiftLeft: 'boost', Space: 'handbrake',
   }
-  let finish: Finish = 'ember'
-  let model:VehicleModel='gt'
+  let finish: Finish = launch.finish
+  let model:VehicleModel=launch.model
   const tailLeft = new Vector3(), tailRight = new Vector3()
-  let preset: LightingPreset = 'night'
-  let quality: Quality = 'high'
+  let preset: LightingPreset = launch.preset
+  let quality: Quality = launch.quality
   let cinematic = true
   let googleState: Google3dState = { status: 'off', attribution: '' }
-  let city = DESTINATIONS[0]
   let cameraMode: CameraMode = 'chase'
-  let weather: WeatherKind = 'clear'
-  let manualWeather: WeatherKind = 'clear'
+  let weather: WeatherKind = launch.weather
+  let manualWeather: WeatherKind = launch.weather
   let weatherSync: 'manual' | 'syncing' | 'live' = 'manual'
   let weatherRevision = 0
-  let wet = true
-  let manualWet = true
+  let wet = launch.wet
+  let manualWet = launch.wet
   let wetEdit = 0
   let muted = true
   let driveAudioRequested = false
@@ -418,9 +420,18 @@ function start(boot: Startup) {
   }
   document.addEventListener('focusin', onFocus)
   document.addEventListener('visibilitychange', onVisibility)
+  car.configure(model,city.driveSide)
+  car.setFinish(finish)
+  car.reset(city.heading)
+  traffic.setDriveSide(city.driveSide)
+  traffic.setDistrict(city.id)
+  constraint.reset(city.id==='fuji'?1.84:0)
+  view?.arrive(city.id)
+  stream.setQuality(quality)
+  view?.setQuality(quality)
   applyLighting(preset)
-  stream.setWetness(wet ? 0.85 : 0)
-  view?.follow(car.position, car.heading, 0, true)
+  applyWeather(weather,wet)
+  view?.follow(car.position, car.heading, 0, true, 0, city.driveSide)
   drawHud()
   animation = requestAnimationFrame(tick)
 

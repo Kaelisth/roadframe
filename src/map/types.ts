@@ -1,6 +1,9 @@
 export interface TileId { z: number; x: number; y: number }
 export type Source = 'live' | 'mock' | 'archive'
 export type SourceMode = 'auto' | 'mock' | 'atlas'
+/** A bundled excerpt and a live update can meet on the same geographic
+ * route. Generated streets have a different topology and cannot. */
+export function sameNetwork(a:Source,b:Source) { return (a==='mock')===(b==='mock') }
 // Readers also accept phase-1 payloads with separate water / parks buffers.
 export const groups = ['buildings', 'roads', 'surfaces', 'water', 'parks'] as const
 export type GroupName = (typeof groups)[number]

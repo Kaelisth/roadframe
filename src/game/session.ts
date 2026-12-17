@@ -1,3 +1,4 @@
+import { sameNetwork } from '../map/types'
 import { arrival, gates, pointAt, type Start, type Trip } from './itinerary'
 import { gap, type Anchor, type Point, type Route, type RoutePoint } from './roadGraph'
 
@@ -110,7 +111,7 @@ export class Session {
 
   step(dt:number,driver:Driver) {
     if (this.stopped || dt<=0) return
-    if (driver.source!==this.source) { this.ended='newSource';return }
+    if (!sameNetwork(driver.source,this.source)) { this.ended='newSource';return }
     if (driver.recovering) { this.prev=undefined;return }
     if (this.prev && gap(driver,this.prev)>Math.max(4,dt*38+1)) {
       this.prev=undefined
@@ -181,7 +182,7 @@ export function recordId(session:Session, toGeo:(x:number,z:number)=>{lat:number
     const {lat,lon}=toGeo(p.x,p.z)
     for (const n of [lat*1e5,lon*1e5,p.layer]) hash=Math.imul(hash^Math.round(n),16777619)
   }
-  return session.source+'-'+session.trip.mode+'-'+(hash>>>0).toString(36)
+  return (session.source==='archive'?'live':session.source)+'-'+session.trip.mode+'-'+(hash>>>0).toString(36)
 }
 
 export class Records {

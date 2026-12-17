@@ -125,6 +125,7 @@ def check(url, live, archive):
             page.evaluate('runDrive.advance(2,true)')
             checkline="!!cityProbe.scene.getObjectByName('City run')"
             assert page.evaluate(checkline)
+            page.locator('[data-quality=fast]').evaluate('e=>e.click()')
             page.bring_to_front()
             print('Follow',page.evaluate(FOLLOW),flush=True)
             page.evaluate('runDrive.advance(3)')

@@ -50,7 +50,8 @@ def check(url,live):
                 page.add_init_script(path=HERE/f)
             page.add_init_script(PAD)
             page.add_init_script(CLOCK)
-            page.goto(url,wait_until='domcontentloaded')
+            # Explicit grid case alongside the live-road and bundled tests.
+            page.goto(url if live else url+('&' if '?' in url else '?')+'source=mock',wait_until='domcontentloaded')
             page.wait_for_function('runDrive.ready')
             page.bring_to_front()
 

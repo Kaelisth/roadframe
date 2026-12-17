@@ -195,7 +195,7 @@ export class TileStream {
   // Own caster programs so a hot reload can release them without losing the
   // context. Three r180 keeps its default opaque depth material private.
   private readonly depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
-  private district='tokyo'
+  private district='custom'
   private readonly archive=new DistrictArchive()
   private readonly native = new NativeTiles()
   private readonly materials?: TileMaterials
@@ -219,11 +219,16 @@ export class TileStream {
   private disposed = false
 
   constructor(private scene: THREE.Scene, private frame: LocalFrame, maxAnisotropy = 1,
-    private light?: GroundLight, private readonly planOnly = false) {
+    private light?: GroundLight, private readonly planOnly = false,
+    launch?:{id:string;countryCode:string;mode:SourceMode}) {
     if (!planOnly) {
       this.furniture = new StreetFurniture(this.sightline)
       this.materials = new TileMaterials(maxAnisotropy, light, this.sightline)
       this.materials?.setRoadFrame(frame)
+    }
+    if(launch) {
+      this.mode=launch.mode
+      this.setRegion(launch.countryCode,launch.id)
     }
     this.current = frame.tileAt(0, 0)
     this.update(0, 0, 0, 0)

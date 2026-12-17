@@ -318,3 +318,25 @@ test('Water Street traffic cannot project through Brooklyn Bridge and remains on
     assert.equal(scene.children[0].count,1)
   } finally {traffic.dispose();roads.dispose()}
 })
+
+test('auto can bootstrap each named departure from disk and launch options are whitelisted',async()=>{
+  const {departure}=await load('core/departure')
+  for(const d of DEPARTURES) {
+    assert.ok(preferArchive(d.id,'auto'))
+    assert.equal(departure('?city='+d.id).city,d)
+  }
+  assert.equal(preferArchive('custom','auto'),false)
+  const start=departure('?city=fuji&car=spyder&paint=alpine&time=day&source=atlas&weather=rain&quality=fast')
+  assert.equal(start.model,'spyder')
+  assert.equal(start.finish,'alpine')
+  assert.equal(start.mode,'atlas')
+  assert.equal(start.preset,'day')
+  assert.equal(start.wet,true)
+  assert.equal(start.quality,'fast')
+  const blank=departure('')
+  assert.equal(blank.city.id,'tokyo')
+  assert.equal(blank.mode,'auto')
+  assert.equal(blank.wet,true)
+  const malformed=departure('?city=__proto__&quality=b&car=constructor&audio=on&key=secret&fm=on&source=invalid')
+  assert.deepEqual(malformed,blank)
+})

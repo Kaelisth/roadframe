@@ -170,3 +170,14 @@ test('blocked workers still provide a playable route and session reset clears a 
   assert.equal(await waiting,undefined)
   assert.equal(runs.guiding,undefined)
 })
+
+test('a local OSM snapshot and the live service share a trial, but an unrelated grid still invalidates it',()=>{
+  const run=new Session(trial,'archive',origin.heading)
+  for(let x=0;x<=705;x++) run.step(.05,sample(x,20,{source:x<115?'archive':'live'}))
+  assert.equal(run.result.grade,'Gold')
+  const back=new Session(trial,'live',origin.heading)
+  back.step(.05,sample(1,20,{source:'archive'}))
+  assert.ok(!back.ended)
+  back.step(.05,sample(2,20,{source:'mock'}))
+  assert.equal(back.ended,'newSource')
+})

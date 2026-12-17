@@ -1,3 +1,4 @@
+import { sameNetwork } from '../map/types'
 import Planner from '../workers/routeWorker.ts?worker&inline'
 import { plan, type Board, type Plan, type Reply, type Trip } from './itinerary'
 import { gap, type Point } from './roadGraph'
@@ -54,7 +55,7 @@ export class CityRuns {
   private collect(driver:Driver,r:number,places=false):Plan {
     const poi:Place[]=[]
     if (places) for (const tile of this.stream.activeTiles()) {
-      if (tile.source!==driver.source || !tile.places) continue
+      if (!sameNetwork(tile.source,driver.source) || !tile.places) continue
       const pose=this.frame.tileTransform(tile.id)
       for (const p of tile.places) {
         if (!p.name) continue
@@ -62,7 +63,7 @@ export class CityRuns {
         if ((x-driver.x)**2+(z-driver.z)**2<r*r) poi.push({...p,x,z})
       }
     }
-    const roads=this.index.query(driver.x,driver.z,r).filter(h=>h.source===driver.source)
+    const roads=this.index.query(driver.x,driver.z,r).filter(h=>sameNetwork(h.source,driver.source))
     // Tile attachment order is nondeterministic. Use numeric tile/segment
     // order as the final tie-breaker when two routes have identical cost.
     roads.sort((a,b)=>a.tile.y-b.tile.y||a.tile.x-b.tile.x)
@@ -74,7 +75,7 @@ export class CityRuns {
     const radius=pin?Math.max(840,Math.min(2060,gap(pin,driver)+245)):840
     const rev=this.revision
     const reply=await this.jobs.run({...this.collect(driver,radius,true),pin,offset})
-    if (rev===this.revision && this.driver?.source===driver.source && reply && 'board' in reply) return reply.board
+    if (rev===this.revision && this.driver && sameNetwork(this.driver.source,driver.source) && reply && 'board' in reply) return reply.board
   }
 
   private id(s:Session) { return recordId(s,(x,z)=>this.frame.toGeo(x,z)) }

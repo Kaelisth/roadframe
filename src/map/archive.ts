@@ -1,13 +1,12 @@
 import { LocalFrame } from '../core/geo'
-import { DEPARTURES, EXCURSIONS } from '../core/cities'
+import { DEPARTURES } from '../core/cities'
 import type { SourceMode, TileId } from './types'
 
 const files=import.meta.glob<string>('../data/atlas/*.bin',{query:'?url',import:'default',eager:true})
-const scenic=new Set(EXCURSIONS.map(d=>d.id))
 
 export function hasDistrict(city:string) {return !!files['../data/atlas/'+city+'.bin']}
 export function preferArchive(city:string,mode:SourceMode) {
-  return mode==='atlas' || (mode==='auto' && scenic.has(city))
+  return mode!=='mock' && hasDistrict(city)
 }
 
 /** Golden Gate's north anchorage lies outside the initial 3x3. Keep a
