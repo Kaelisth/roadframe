@@ -9,7 +9,7 @@ import { precincts } from '../map/woodland'
 import type { TreeChart } from '../map/woodland'
 import { Sections } from '../workers/sections'
 import { leafTexture } from './foliage'
-import { swath, trainCrown } from './arbor'
+import { swath, trainCrown, treeFinish } from './arbor'
 import sf from '../data/atlas/canopy/san-francisco.bin?url&inline'
 import arc from '../data/atlas/canopy/paris.bin?url&inline'
 import seine from '../data/atlas/canopy/eiffel.bin?url&inline'
@@ -38,6 +38,7 @@ export function inventory(id:TreeChart){
 export class AvenueTrees {
   readonly trees:ReturnType<typeof inventory>
   private readonly wind={value:0}
+  private readonly bark=treeFinish()
   private readonly map=leafTexture()
   private readonly material=new MeshLambertMaterial({map:this.map,vertexColors:true,side:DoubleSide,alphaTest:.315})
   private readonly depth=new MeshDepthMaterial({map:this.map,alphaTest:.315,side:DoubleSide,depthPacking:RGBADepthPacking})
@@ -49,11 +50,12 @@ export class AvenueTrees {
   constructor(private parent:Group,id:TreeChart) {
     this.trees=inventory(id)
     this.material.name='Plane, lime and cherry · measured canopy'
-    this.material.onBeforeCompile=shader=>trainCrown(shader,this.wind)
-    this.depth.onBeforeCompile=this.material.onBeforeCompile
+    this.material.onBeforeCompile=shader=>trainCrown(shader,this.wind,this.bark)
+    this.depth.onBeforeCompile=shader=>trainCrown(shader,this.wind)
     this.bands=([0,1,2,3] as const).map(k=>swath(parent,this.material,this.depth,k,k===3?26:this.trees.length))
   }
   update(dt:number,high:boolean) {
+    this.bark.enable(high)
     this.wind.value+=dt*1.4
     if(this.high!==high) {this.high=high;this.x=Infinity}
   }
@@ -104,6 +106,7 @@ export class AvenueTrees {
     }
     this.depth.dispose()
     this.material.dispose()
+    this.bark.dispose()
     this.map.dispose()
   }
 }

@@ -1,7 +1,9 @@
 import {
-  BufferGeometry,Color,DoubleSide,DynamicDrawUsage,Float32BufferAttribute,IcosahedronGeometry,
+  BufferGeometry,Color,DoubleSide,DynamicDrawUsage,Float32BufferAttribute,
   InstancedBufferAttribute,InstancedMesh,Matrix4,MeshLambertMaterial,type Camera,type Group,type Texture,
 } from 'three'
+import { foothold } from '../map/foothold'
+import { rockKit } from './scans'
 import type { Habitat } from '../map/habitat'
 import { landUse } from '../map/habitat'
 import type { Grade } from '../map/grade'
@@ -57,23 +59,6 @@ export function grass(annuals:boolean){
   return g
 }
 
-export function outcrop(){
-  const rock=new IcosahedronGeometry(1,1)
-  const p=rock.getAttribute('position')
-  const colors:number[]=[]
-  for(let i=0;i<p.count;i++){
-    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
-    const f=Math.pow(Math.abs(x)**4+Math.abs(y)**4+Math.abs(z)**4,-.25)
-    const s=f*(1+.16*Math.sin(13*x+2*y+19*z)+.087*Math.sin(8*y-27*z))
-    const l=.86+.39*y+.095*Math.sin(x*22+6*z)
-    p.setXYZ(i,x*s+.21*y,y*s-x*.141,z*s)
-    colors.push(l,l*.981,l*.931)
-  }
-  rock.setAttribute('color',new Float32BufferAttribute(colors,3))
-  rock.computeVertexNormals()
-  return rock
-}
-
 const grassland=[0xcac051,0xd0a558,0xa69549,0x9ca14a,0xbbae63]
 const floorFerns=[0x748137,0x9e933b,0x7a7330,0x9b6f28,0x5a702d,0xac6d23,0xb64425]
 const heath=[0x5d6628,0x89923a,0x667736,0x738547,0x9d983e,0x6b7e5e]
@@ -94,7 +79,39 @@ function plot(parent:Group,title:string,geo:BufferGeometry,material:MeshLambertM
 }
 type Stamp={x:number;z:number;y:number;angle:number;w:number;h:number;d:number;tint:number;band:number}
 
-function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean) {
+// A shelf must intersect both the low-water band and a measured rock
+// formation. Use local gradients for the bearing, clustering and scale,
+// never throw arbitrary islands into the Pacific.
+export function shelves(chart:Habitat,grade:Grade) {
+  const found:Stamp[]=[],mesh=grade.relief?.coast
+  if(!mesh)return found
+  const p=mesh.vertices
+  const occupied=new Set<number>()
+  for(let k=0;k<p.length;k+=3){
+    const x=p[k],y=p[k+1],z=p[k+2]
+    if(y<.47||y>48.||Math.max(Math.abs(x),Math.abs(z))>1450||x>318)continue
+    const reef=y<3.3
+    const spacing=reef?26:21
+    const index=Math.floor(x/spacing)+Math.floor(z/spacing)*512+(reef?100000:0)
+    if(occupied.has(index)||chart.margin(x,z)<12||grade.clearance(x,z)<21)continue
+    const level=(u:number,v:number)=>foothold(grade,x+u,z+v,true)
+    const e=level(6,0),w=level(-6,0),n=level(0,-6),s=level(0,6)
+    const dx=(e-w)/12,dz=(s-n)/12,slope=Math.hypot(dx,dz)
+    if(reef?Math.min(e,w,n,s)>.04:slope<.861||y-(e+w+s+n)/4<.63)continue
+    if(vegetationAt(grade.relief!,x,z)>.61)continue
+    const random=seeds(x,z,7)
+    if(random()>(reef?.079:.134))continue
+    occupied.add(index)
+    const size=reef?4.7+7.17*random():3.38+4.1*random()
+    const h=reef?.14*size:size*(.64+.524*random())
+    const a=Math.atan2(-dx,-dz)+.58*(random()-.5)
+    found.push({x,z,y:reef?.34+random()*.34:y-.423*h,w:size,h,d:size*(reef?1.214:.685),
+      angle:a,tint:choose(reef?[0x504941,0x534a42,0x62594c]:stones,random()),band:reef?9:7})
+  }
+  return found
+}
+
+function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean,high:boolean) {
   const patches:Stamp[]=[],coast=chart.id==='bixby'
   const random=seeds(i,j,detail?1:9)
   const x0=i*32,z0=j*32
@@ -108,7 +125,7 @@ function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean) {
     const room=chart.margin(x,z)
     if(room<.53)continue
     const colony=.24*Math.sin(x*.43+1.13*Math.sin(z*.247))+.23*Math.cos(z*.68-x*.21)+.5
-    const y=grade.ground(x,z)
+    const y=foothold(grade,x,z,high)
     const mass=vegetationAt(grade.relief!,x,z)
     if(detail){
       if(coast&&(y<3.5||cover===landUse.ocean))continue
@@ -120,14 +137,15 @@ function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean) {
       patches.push({x,z,y:y-.061,w,h,d:w*.812,tint,band:flowers?1:0,angle:random()*6.283})
       continue
     }
-    const gradeX=grade.rise(x,z,1,0,3),gradeZ=grade.rise(x,z,0,1,3)
+    const gradeX=(grade.ground(x+3,z)-grade.ground(x-3,z))/6
+    const gradeZ=(grade.ground(x,z+3)-grade.ground(x,z-3))/6
     const slope=Math.hypot(gradeX,gradeZ)
     if(coast && y<1 && slope<.26)continue
     if((cover===landUse.rock || (slope>.61 && random()>.3+mass*.41) || (room<5&&random()>.76))&&room>.938){
       const bulk=coast?Math.min(y>56?1.05:2.1,.61+1.84*slope):.96
       const w=Math.min(room*.53,(.325+random())*bulk)
       const h=w*(.45+.83*random())
-      patches.push({x,z,y:y-h*.39-.17*slope,w,h,d:w*(.415+.313*random()),band:3,tint:choose(stones,random()),
+      patches.push({x,z,y:y-h*.39-.17*slope,w,h,d:w*(.415+.313*random()),band:(Math.sin(x*5+z*4)<0?3:5),tint:choose(stones,random()),
         angle:Math.atan2(gradeX,gradeZ)+.65*(random()-.5)})
     }else if(cover!==landUse.ocean && slope<.81 && random()<colony*.52+.65*mass){
       const w=Math.min(room*.61,.497+.66*random()+.195*mass)
@@ -140,6 +158,7 @@ function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean) {
 }
 
 export class Understory {
+  private shelves:Stamp[]=[]
   private branches=new MeshLambertMaterial({map:null,alphaTest:.28,vertexColors:true,side:DoubleSide})
   private stems=new MeshLambertMaterial({side:DoubleSide,vertexColors:true})
   private stone=new MeshLambertMaterial({vertexColors:true})
@@ -156,11 +175,14 @@ export class Understory {
   private high=true
   constructor(private parent:Group,private chart:Habitat,private grade:Grade,map:Texture){
     this.branches.map=map
+    const rocks=rockKit(chart.id==='bixby')
+    this.shelves=shelves(chart,grade)
+    const caps=[580,27,520,23,67,8,21]
     this.bands=[
       plot(parent,'Fescue · bent blades',grass(false),this.stems,440),
       plot(parent,'Coastal poppies',grass(true),this.stems,130),
       plot(parent,'Undergrowth · leaf sprays',leafCards(true),this.branches,1120),
-      plot(parent,'Scree and outcrops',outcrop(),this.stone,1000),
+      ...rocks.map((rock,i)=>plot(parent,'Scan · '+rock.name,rock,this.stone,caps[i])),
       plot(parent,'Chaparral · branch and bud',twigs(true),this.stems,125),
     ]
     this.stems.onBeforeCompile=s=>{
@@ -186,12 +208,19 @@ export class Understory {
           float grit=fract(sin(dot(floor(vStone*32.),vec3(12.81,58.33,26.8)))*138.87);
           float strata=sin(vein*14.+1.297*sin(vein*3.7)+.622*grit);
           diffuseColor.rgb*=.86+.093*strata+.22*grit;`)
+        .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+          vec3 facet=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
+          normal=normalize(mix(normal,facet,.356));`)
         .replace('#include <fog_fragment>',mountainHaze)
     }
   }
   update(dt:number,high:boolean){
     this.wind.value+=dt*2.33
-    if(high!==this.high){this.high=high;this.x=Infinity}
+    if(high!==this.high){
+      this.high=high
+      this.x=Infinity
+      if(this.grade.relief?.coast)this.rocks.clear()
+    }
   }
   prepareView(camera:Camera){
     // Individual grass blades are subpixel in a small mirror. Exclude the
@@ -210,6 +239,28 @@ export class Understory {
     const cone=.48+.96/Math.max(.16,camera.projectionMatrix.elements[0])
     const coast=this.chart.id==='bixby'
     const visible=(u:number,v:number,pad:number)=>dx*dx+dz*dz<.36 || (u*dx+v*dz+pad)*cone>=Math.abs(dx*v-dz*u)-pad
+    const buds=this.bands[this.bands.length-1]
+    const place=(p:Stamp,id:number,fade:number)=>{
+      const band=this.bands[id]
+      if(band.count>=band.instanceMatrix.count)return
+      const c=Math.cos(p.angle),s=Math.sin(p.angle)
+      const spread=.47+.53*fade
+      this.matrix.set(spread*p.w*c,0,spread*p.d*s,p.x,0,p.h*fade,0,p.y,-spread*p.w*s,0,spread*p.d*c,p.z,0,0,0,1)
+      const ix=band.count++
+      band.setMatrixAt(ix,this.matrix)
+      band.setColorAt(ix,this.color.setHex(p.tint).multiplyScalar(band===buds?1.54:1))
+    }
+    if(this.high&&this.shelves.length){
+      const distance=(p:Stamp)=>(p.x-x)**2+(p.z-z)**2
+      // Keep the nearest large rock first, also when driving north.
+      this.shelves.sort((a,b)=>distance(a)-distance(b))
+    }
+    if(this.high)for(const p of this.shelves){
+      const u=p.x-x,v=p.z-z,d=u*u+v*v
+      const far=p.band===7?720:567
+      if(d>far**2||!visible(u,v,24))continue
+      place(p,p.band===7&&d<128**2&&this.bands[8].count<8?8:p.band,Math.min(1,(1-d/(far*far))*3))
+    }
     for(const detail of [true,false]){
       const bank=detail?this.grassland:this.rocks
       if(detail&&!this.high){bank.clear();continue}
@@ -227,23 +278,22 @@ export class Understory {
         const key=i+512*j
         let patch=bank.get(key)
         if(!patch){
-          patch={x:i*32+16,z:j*32+16,items:scatter(this.chart,this.grade,i,j,detail)}
+          patch={x:i*32+16,z:j*32+16,items:scatter(this.chart,this.grade,i,j,detail,this.high)}
           bank.set(key,patch)
         }
         for(const p of patch.items){
           const u=p.x-x,v=p.z-z,d=u*u+v*v
           const limit=p.band===2?(this.high?98:49):far
           if(d>=limit*limit||!visible(u,v,7))continue
-          const buds=this.bands[4]
-          const band=p.band===2&&this.high&&d<22**2&&buds.count<buds.instanceMatrix.count?buds:this.bands[p.band]
-          if(band.count>=band.instanceMatrix.count)continue
-          const fade=Math.min(1,(1-d/(limit*limit))*2.35)
-          const c=Math.cos(p.angle),s=Math.sin(p.angle)
-          const spread=(p.band===3?.96:1)*(.47+.53*fade)
-          this.matrix.set(spread*p.w*c,0,spread*p.d*s,p.x,0,p.h*fade,0,p.y,-spread*p.w*s,0,spread*p.d*c,p.z,0,0,0,1)
-          const ix=band.count++
-          band.setMatrixAt(ix,this.matrix)
-          band.setColorAt(ix,this.color.setHex(p.tint).multiplyScalar(band===buds?1.54:1))
+          let id=p.band
+          if(this.high){
+            if(id===2&&d<22**2&&buds.count<buds.instanceMatrix.count)id=this.bands.length-1
+            else if((id===3||id===5)&&d<(36*p.w+5)**2){
+              const detail=this.bands[id+1]
+              if(detail.count<detail.instanceMatrix.count)id++
+            }
+          }
+          place(p,id,Math.min(1,(1-d/(limit*limit))*2.35))
         }
       }
     }

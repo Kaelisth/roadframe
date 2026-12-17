@@ -1,6 +1,10 @@
 import {
   BufferAttribute, BufferGeometry, DataTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, RedFormat, RGBAFormat, Vector2, type Scene,
 } from 'three'
+import cliff from '../data/scans/strata.jpg'
+import granite from '../data/scans/granite.jpg'
+import soil from '../data/scans/aggregate.jpg'
+import { finish } from './finish'
 import { deposits, earthColor, earthRelief, mineral } from './strata'
 import type { LightingPreset } from './atmosphere'
 import { FIELD_SIZE, type HeadlandMesh } from '../map/terrainDecode'
@@ -151,12 +155,16 @@ function surveyMaps(grade:Grade){
   habitat.generateMipmaps=true
   habitat.needsUpdate=true
   const grain=mineral()
+  const cliffDetail=finish(grade.relief?.coast?cliff:granite,'Stone · mineral planes')
+  const verge=finish(soil,'Earth · coarse grit')
   const focus=new Vector2()
   return {
     uniforms:{uSurvey:{value:local},uRange:{value:horizon},uInset:{value:pass},uFocus:{value:focus},uLaser:{value:false},
+      uStrata:cliffDetail.map,uGrit:verge.map,uStrataReady:cliffDetail.ready,uGritReady:verge.ready,
       uHabitat:{value:habitat},uMineral:{value:grain},uLightCycle:{value:0},uLandHigh:{value:true}},
     focus,
-    dispose(){local.dispose();horizon.dispose();pass?.dispose();habitat.dispose();grain.dispose()},
+    enable(high:boolean){cliffDetail.enable(high);verge.enable(high)},
+    dispose(){cliffDetail.dispose();verge.dispose();local.dispose();horizon.dispose();pass?.dispose();habitat.dispose();grain.dispose()},
   }
 }
 
@@ -166,6 +174,7 @@ const displace=/*glsl*/`
   uniform bool uLaser;
   varying vec4 vHabitat;
   varying float vGrade;
+  varying vec3 vSlope;
   vec4 interpolateField(highp sampler2D grid, vec2 at) {
     ivec2 ij=ivec2(floor(at));
     vec2 uv=fract(at);
@@ -220,6 +229,7 @@ function earthMaterial(coast:boolean,maps:ReturnType<typeof surveyMaps>) {
           objectNormal=normalize(mix(objectNormal,normal,.91*scan));
         }
         vGrade=objectNormal.y;
+        vSlope=objectNormal;
         vHabitat=vec4(landPoint,site.xy);`)
       .replace('#include <begin_vertex>',`
         vec2 localPoint=landPoint-uFocus;
@@ -253,6 +263,7 @@ export class Landscape {
   rebase(grade:Grade){this.grade=grade}
   private build(high:boolean) {
     this.high=high
+    this.maps.enable(high)
     const scan=high?this.survey.coast:undefined
     this.maps.uniforms.uLaser.value=!!scan
     const ground=scan?headlands(scan):clipmap(this.survey.inset?1:4,high?40:28)

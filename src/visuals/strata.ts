@@ -1,5 +1,7 @@
 import {DataTexture,LinearFilter,LinearMipmapLinearFilter,RepeatWrapping} from 'three'
 
+import { detailSample } from './finish'
+
 /** One tile of weathered mineral. RG encodes a smoothly varying
  * grain and scree, B gives the edges of fractures and A a dry aggregate.
  * Hash the cells on the torus for a seamless wrap in both directions. */
@@ -46,6 +48,21 @@ export function mineral(){
 export const deposits=/*glsl*/`
   varying vec4 vHabitat;
   varying float vGrade;
+  varying vec3 vSlope;
+  uniform sampler2D uStrata,uGrit;
+  uniform bool uStrataReady,uGritReady;
+  ${detailSample}
+
+  // Project the physical scan onto the three principal planes. Retain a
+  // consistent vertical direction on tilted cliffs. Return a world-space
+  // gradient, not three interpolated tangent-space normals.
+  vec4 bedrock(vec3 p,vec3 w) {
+    vec3 x=mineralSample(texture2D(uStrata,p.zy).rgb);
+    vec3 z=mineralSample(texture2D(uStrata,p.xy+.5).rgb);
+    vec3 y=mineralSample(texture2D(uStrata,p.xz+.31).rgb);
+    return w.x*vec4(0.,x.y,x.x,x.z) + w.z*vec4(z.xy,0.,z.z) + w.y*vec4(y.x,0.,y.y,y.z);
+  }
+
   uniform sampler2D uHabitat,uMineral;
   uniform float uLightCycle;
   uniform bool uLandHigh;
@@ -77,7 +94,27 @@ export const earthColor=/*glsl*/`
   float vein=clamp(.27*facet.g+.29*cluster.g+.175*layerLine+.265*brush.r,0.,1.);
   float nearFacet=1.-smoothstep(.15,.88,fwidth(land.x)+fwidth(land.y)+fwidth(alt));
   float growth=clamp(brush.g*.5+brush.r*.29+chips.g*.21,0.,1.);
-  float mineralLift=(.53*fracture+.468)*(.69+.38*vein+.19*facet.r);
+  float mineralLift=(.21*fracture+.788)*(.81+.236*vein+.116*facet.r);
+  vec3 surfaceGradient=vec3(0.);
+  float reliefTone=1.;
+  if(uStrataReady){
+    vec3 w=vSlope*vSlope;
+    w=w*w;
+    w/=max(.0001,w.x+w.y+w.z);
+    vec3 base=vec3(land.x,rake,land.y);
+    // Separate geological beds and metre-scale fractures. Skew one
+    // chart so the repetition periods do not share an axis.
+    vec3 axis=base/vec3(53.44,31.6,43.22)+.048*(cluster.rga-.5);
+    vec4 ledge=bedrock(axis,w);
+    vec3 second=(base+vec3(.284*base.z,.146*base.x,-.27*base.x))/vec3(11.46,8.14,10.63);
+    vec4 veins=bedrock(second,w);
+    float detailFade=1.-smoothstep(.42,2.6,fwidth(alt)+length(fwidth(land)));
+    vec4 grain=ledge*.874+veins*(.86*detailFade);
+    reliefTone=clamp(1.+grain.w*2.61,.25,1.68);
+    surfaceGradient=grain.xyz*cliff*.76;
+    mineralLift=mix(mineralLift,.955*reliefTone,.94);
+    vein=mix(vein,.185+.36*brush.g+.282*cluster.g+.166*mineralLift,.83);
+  }
   float grit=chips.a*.2+chips.g*.41+chips.b*.39;
   float lake=0.;
   #ifdef PACIFIC
@@ -110,13 +147,21 @@ export const earthColor=/*glsl*/`
   float shade=clamp(.24+1.48*tone,.31,1.42);
   soil*=mix(1.,shade,coverage)*(.677+.31*grit+.22*brush.r);
   float reliefBump=0.;
+  if(uGritReady){
+    vec2 fine=mat2(.857,-.514,.514,.857)*land*.285;
+    vec3 dust=mineralSample(texture2D(uGrit,land*.108).rgb);
+    vec3 gravel=mineralSample(texture2D(uGrit,fine).rgb);
+    float weight=1.-.75*cliff;
+    soil*=clamp(1.+(dust.z*1.74+gravel.z*2.53)*weight,.35,1.71);
+    surfaceGradient+=vec3(.857*gravel.x-.514*gravel.y,0.,.514*gravel.x+.857*gravel.y)*1.14*weight;
+  }
   if(uLandHigh) {
     vec4 small=sediment((land+vec2(.13,-.43)*alt)*104.);
     // Pebbles and sandstone break up the verge without adding one mesh
     // per aggregate. Use prefiltered noise so this effect tends to zero.
     float rough=(.62*small.g+.38*small.b);
-    soil*=.72+.44*rough+.128*small.r;
-    reliefBump=nearFacet*(.0046*rough+.024*grit+.093*cliff*mineralLift+.023*brush.g);
+    soil*=.928+.116*rough+.031*small.r;
+    reliefBump=nearFacet*(.0021*rough+.013*grit+.028*cliff*mineralLift+.011*brush.g);
   }
   soil=mix(soil,vec3(.024,.139,.197)*(.9+.24*cluster.g),lake);
   diffuseColor.rgb*=soil*mix(.57,1.,smoothstep(1.5,7.3,vHabitat.w));
@@ -128,5 +173,7 @@ export const earthRelief=/*glsl*/`
   vec3 rU=cross(dv,normal),rV=cross(normal,du);
   float det=dot(du,rU);
   vec3 slope=dFdx(reliefBump)*rU+dFdy(reliefBump)*rV;
-  normal=normalize(normal-sign(det)*slope/max(abs(det),.00001));
+  vec3 strength=mat3(viewMatrix)*surfaceGradient;
+  strength-=dot(normal,strength)*normal;
+  normal=normalize(normal+strength-sign(det)*slope/max(abs(det),.00001));
 `

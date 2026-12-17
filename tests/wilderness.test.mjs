@@ -346,3 +346,88 @@ test('the laser-derived coast joins its horizon without an open seam or a triang
   ground.dispose()
   assert.equal(scene.children.length,0)
 })
+
+test('High fidelity rock and tree anchors lie on the displayed survey, even between driving grid points',async()=>{
+  const {foothold,onCliff}=await load('map/foothold')
+  const {shelves}=await load('visuals/understory')
+  const {grade,sheet,relief}=coast
+  const mesh=relief.coast,v=mesh.vertices
+  let inspected=0,gap=0
+  for(let i=0;i<v.length;i+=3){
+    const x=v[i],y=v[i+1],z=v[i+2]
+    near(onCliff(mesh,x,z),y)
+    if(Math.max(Math.abs(x),Math.abs(z))>1450)continue
+    near(foothold(grade,x,z,true),y)
+    near(foothold(grade,x,z,false),grade.ground(x,z))
+    gap=Math.max(gap,Math.abs(y-grade.ground(x,z)))
+    inspected++
+  }
+  assert.ok(inspected>35000&&gap>12)
+  assert.equal(onCliff(mesh,2500,100),undefined)
+  const hits=shelves(sheet,grade)
+  for(const band of [7,9])assert.ok(hits.filter(p=>p.band===band).length>20)
+  for(const p of hits){
+    assert.ok(sheet.margin(p.x,p.z)>=12&&grade.clearance(p.x,p.z)>=21)
+    assert.ok(Math.abs(foothold(grade,p.x,p.z,true)-p.y)<(p.band===9?3:p.h))
+  }
+  assert.deepEqual(shelves(pass.sheet,pass.grade),[])
+})
+
+test('photogrammetry meshes have complete topology, unit normals and no external materials',async()=>{
+  const {rockKit}=await load('visuals/scans')
+  for(const shore of [true,false]){
+    const rocks=rockKit(shore)
+    assert.equal(rocks.length,shore?7:4)
+    for(const g of rocks){
+      const {position:p,normal,color}=g.attributes
+      assert.equal(p.count,color.count)
+      assert.ok(g.index.count%3===0&&g.index.count<=1600*3)
+      assert.ok(Math.max(...g.index.array)<p.count)
+      assert.ok(p.array.every(k=>Math.abs(k)<=1))
+      for(let j=0;j<p.count;j++)near(Math.hypot(normal.getX(j),normal.getY(j),normal.getZ(j)),1)
+      g.dispose()
+    }
+  }
+})
+
+test('late scan decodes cannot repopulate a released scene or leak across Fast toggles',async t=>{
+  const {finish}=await load('visuals/finish')
+  const images=[]
+  const previous=globalThis.Image
+  t.after(()=>{if(previous)globalThis.Image=previous;else delete globalThis.Image})
+  globalThis.Image=class {
+    constructor(){images.push(this)}
+    removeAttribute(name){delete this[name]}
+  }
+  const surface=finish('rock.jpg','Test finish')
+  surface.enable(true)
+  surface.enable(true)
+  const late=images[0].onload
+  surface.enable(false)
+  assert.equal(images[0].src,undefined)
+  surface.enable(true)
+  late()
+  assert.equal(surface.ready.value,false)
+  assert.equal(surface.map.value,null)
+  images[1].onload()
+  assert.equal(surface.ready.value,true)
+  let released=0
+  surface.map.value.addEventListener('dispose',()=>released++)
+  surface.enable(false)
+  surface.enable(true)
+  images[2].onload()
+  surface.map.value.addEventListener('dispose',()=>released++)
+  surface.dispose()
+  surface.dispose()
+  surface.enable(true)
+  assert.equal(images.length,3)
+  assert.equal(surface.map.value,null)
+  assert.equal(released,2)
+  const missing=finish('unavailable','Test miss')
+  missing.enable(true)
+  images[3].onerror()
+  missing.enable(true)
+  assert.equal(missing.ready.value,false)
+  assert.equal(images.length,4)
+  missing.dispose()
+})

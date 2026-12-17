@@ -29,6 +29,13 @@ export async function notices() {
     'Contains modified Copernicus Sentinel data 2024, 2025\n' +
     'Vegetation, seasonal colour and shore masks derived from Sentinel-2 L2A, accessed via Earth Search.\n' +
     'https://registry.opendata.aws/sentinel-2-l2a-cogs/ · https://dataspace.copernicus.eu/',
+    'Scans · Poly Haven · CC0 1.0 · https://polyhaven.com/license · https://creativecommons.org/publicdomain/zero/1.0/\n' +
+    'Reduced meshes and baked colour · boulder_01 (Rico Cilliers), rock_07 (Jenelle van Heerden),\n' +
+    'rock_face_01 (Dario Barresi), coast_rocks_03 (Rob Tuytel, Rico Cilliers).\n' +
+    'Packed diffuse and normal detail · cliff_side (James Ray Cock, Jenelle van Heerden, Dario Barresi),\n' +
+    'rock_face_03 (Dario Barresi, Rico Cilliers), aerial_ground_rock (Rob Tuytel),\n' +
+    'trident_maple_bark (Charlotte Baglioni), asphalt_04 (Jenelle van Heerden, Sergej Majboroda).\n' +
+    'Source asset pages · https://polyhaven.com/a/ followed by the corresponding ID.',
     'Terrain · Mapzen / Tilezen, derived from open Terrarium elevation tiles on AWS.\n' +
     'United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.\n' +
     'Global ETOPO1 terrain data, U.S. National Oceanic and Atmospheric Administration.\n' +

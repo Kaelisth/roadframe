@@ -3,10 +3,11 @@ import {
   type Camera, type Group,
 } from 'three'
 import { woodlandHorizon } from './treeLine'
+import { foothold } from '../map/foothold'
 import {vegetationAt} from '../map/terrainDecode'
 import type { Grade } from '../map/grade'
 import { landUse, type Habitat } from '../map/habitat'
-import { swath, trainCrown } from './arbor'
+import { swath, trainCrown, treeFinish } from './arbor'
 import { leafTexture } from './foliage'
 import { mountainHaze } from './aerial'
 
@@ -28,7 +29,7 @@ const size=60, spacing=5
 export type TreeSeed={
   x:number;z:number;ground:number;height:number;r:number;girth:number;phase:number;genus:number;leaf:Color
 }
-export function stand(sheet:Habitat,grade:Grade,cx:number,cz:number) {
+export function stand(sheet:Habitat,grade:Grade,cx:number,cz:number,high=true) {
   const coast=sheet.id==='bixby'
   const out:TreeSeed[]=[]
   for(let j=0;j<size/spacing;j++)for(let i=0;i<size/spacing;i++){
@@ -44,7 +45,7 @@ export function stand(sheet:Habitat,grade:Grade,cx:number,cz:number) {
     if(random()>(coast?.57:.645)+.28*pocket)continue
     const room=sheet.margin(x,z)
     if(room<1.82)continue
-    const ground=grade.ground(x,z)
+    const ground=foothold(grade,x,z,high)
     if(coast && (ground<5.5 || (use===landUse.open && ground>58 && mass<.786)))continue
     const incline=Math.hypot(grade.rise(x,z,1,0,4),grade.rise(x,z,0,1,4))
     if(incline>1.43||(use===landUse.open&&incline>.61))continue
@@ -75,6 +76,7 @@ export class Groves {
   private depth=new MeshDepthMaterial({map:this.map,alphaTest:.322,side:DoubleSide,depthPacking:RGBADepthPacking})
   private readonly ridge:ReturnType<typeof woodlandHorizon>
   private bands:ReturnType<typeof swath>[]
+  private bark=treeFinish()
   private patches=new Map<number,{x:number;z:number;trees:TreeSeed[]}>()
   private matrix=new Matrix4()
   private x=Infinity
@@ -89,7 +91,7 @@ export class Groves {
     this.ridge=woodlandHorizon(parent,chart,grade,this.map)
     this.material.name='Woodland · sunlit foliage'
     this.material.onBeforeCompile=s=>{
-      trainCrown(s,this.wind)
+      trainCrown(s,this.wind,this.bark)
       s.fragmentShader=s.fragmentShader.replace('#include <fog_fragment>',mountainHaze)
         .replace('diffuseColor*=texture2D(map,vMapUv);',`
           vec4 spray=texture2D(map,vMapUv);
@@ -107,9 +109,10 @@ export class Groves {
     })
   }
   update(dt:number,high:boolean){
+    this.bark.enable(high)
     this.life+=Math.min(.1,dt)
     this.wind.value=this.life*1.18
-    if(high!==this.high){this.high=high;this.x=Infinity}
+    if(high!==this.high){this.high=high;this.x=Infinity;if(this.grade.relief?.coast)this.patches.clear()}
   }
   prepareView(camera:Camera) {
     this.ridge.prepareView(camera,this.high)
@@ -139,7 +142,7 @@ export class Groves {
       if(straight && u*u+v*v>139**2 && (dx*u+dz*v+74)*cone<Math.abs(dx*v-dz*u)-62)continue
       let chunk=this.patches.get(key)
       if(!chunk) {
-        chunk={x:a,z:b,trees:stand(this.chart,this.grade,i,j)}
+        chunk={x:a,z:b,trees:stand(this.chart,this.grade,i,j,this.high)}
         this.patches.set(key,chunk)
       }
       for(const t of chunk.trees) {
@@ -186,6 +189,7 @@ export class Groves {
     this.patches.clear()
     this.material.dispose()
     this.depth.dispose()
+    this.bark.dispose()
     this.map.dispose()
   }
 }

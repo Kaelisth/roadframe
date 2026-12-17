@@ -90,3 +90,22 @@ python scripts/geodata/wilderness.py ../elevation-cache ../urban-cache ../nature
 大苏尔另在双通道格网末尾存放高画质海岸模型。`headlands.py` 把 1 米激光高程投影到 2 米采样格，在陡崖、峡谷和海岸提高三角化密度。道路附近强制经过原有 8 米节点，分割方向和驾驶物理一致。外侧边长 4,096 米的正方形每 64 米保留一个接缝点，运行时和更大范围的地平线共用索引。Fast 档使用低分辨率的同心网格。
 
 格式依次为顶点数和三角面数（小端无符号 32 位），X、Z、Y 的行进差分（小端带符号 16 位，水平单位 1 米，垂直单位 1/32 米），每个三角形最小顶点下标的差分、其余两个顶点相对该最小下标的偏移（小端无符号 16 位）。每一列连续写入。
+
+## Material and mesh scans
+
+Run `node scripts/geodata/scan.mjs /path/to/cc0-cache` with ImageMagick 7
+and the project dev dependencies installed. The script downloads nine
+[CC0 Poly Haven assets](https://polyhaven.com/license) at 1K into the
+external cache, checks their published MD5 digests, then generates
+`src/data/scans/`. Author names and IDs are listed in
+`scripts/notices.mjs` and shipped in the web and standalone builds.
+No keys or calls to the Poly Haven API are needed at runtime.
+
+The rock meshes use vertex-welded, reduced photogrammetry and baked
+diffuse samples. They represent the *material*, not a survey of those
+individual boulders. A spatial index over the USGS-derived surface
+constrains near placement and shoreline outcrops. The road, bark and
+geological maps store the diffuse residual in JPEG Y, the mean-centred
+horizontal and vertical normals in chroma. The shaders reconstruct both
+from one texture read. Colour, height, shadows and the underlying
+vegetation maps remain independent. In Fast mode these maps can be dropped.

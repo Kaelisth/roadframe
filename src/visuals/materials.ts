@@ -8,6 +8,8 @@ import type { Sightline } from './sightline'
 import { finishFacades } from './facades'
 import { mountainHaze } from './aerial'
 import { WaterFinish } from './water'
+import { detailSample,finish } from './finish'
+import bitumen from '../data/scans/bitumen.jpg'
 import { asphaltMaps } from './asphalt'
 import type { Quality } from './quality'
 import { GROUND_COLOR } from '../core/palette'
@@ -85,6 +87,7 @@ export class TileMaterials {
   private readonly ground = { value: new Color(0x425675) }
   private readonly sourceGround = { value: new Color(GROUND_COLOR) }
   private fast = false
+  private readonly asphaltDetail:ReturnType<typeof finish>
   private readonly maps: ReturnType<typeof asphaltMaps>
   readonly rural = {value:false}
   private readonly roadChart = { value: new Vector3(0, 0, 1) }
@@ -98,6 +101,7 @@ export class TileMaterials {
   private readonly quadOptics = { value: false }
 
   constructor(maxAnisotropy: number, light?: GroundLight, sightline?: Sightline) {
+    this.asphaltDetail=finish(bitumen,'Asphalt · scan', Math.max(1, Math.min(maxAnisotropy,8)))
     this.maps = asphaltMaps(maxAnisotropy)
     this.roads = new MeshStandardMaterial({ vertexColors: true, map: this.maps.color, normalMap: this.maps.normal })
     this.buildings.name = 'City facades'
@@ -120,6 +124,9 @@ export class TileMaterials {
     }
 
     this.roads.onBeforeCompile = shader => {
+      this.asphaltDetail.enable(!this.fast)
+      shader.uniforms.uBitumen=this.asphaltDetail.map
+      shader.uniforms.uBitumenReady=this.asphaltDetail.ready
       shader.uniforms.uWetness = this.wetness
       shader.uniforms.uRainPhase = this.rainPhase
       shader.uniforms.uCityStyle = this.cityStyle
@@ -148,7 +155,9 @@ export class TileMaterials {
           uniform bool uRural;
           uniform float uWetness, uCityStyle, uNightFactor;
           #ifdef USE_NORMALMAP
-            uniform sampler2D uCityMirror;
+            uniform sampler2D uCityMirror,uBitumen;
+            uniform bool uBitumenReady;
+            ${detailSample}
             uniform mat4 uCityProjection;
             uniform bool uHasMirror, uQuadOptics;
             uniform vec3 uRoadChart, uTailLeft, uTailRight;
@@ -162,6 +171,7 @@ export class TileMaterials {
           float wheelWear = 0.0;
           float edgeAO = 0.0;
           vec2 setts = vec2(0.);
+          vec2 chipped = vec2(0.);
           float water = 0.0;
           vec2 ripple = vec2(0.);
           float outside = max(-vRoad.x, vRoad.x-vRoad.y);
@@ -244,6 +254,20 @@ export class TileMaterials {
           if (asphalt) {
             diffuseColor.rgb *= aggregate * (.6+aggregate.g);
             grain = clamp((aggregate.g - .20) * 3.0, 0.0, 1.0);
+            #ifdef USE_NORMALMAP
+              if(uBitumenReady && vRoad.w> -1.5) {
+                // Discourage repeating cross-road stripes. A scan follows
+                // the lane, the second field is continuous over tile edges.
+                vec3 pin=mineralSample(texture2D(uBitumen,vec2(vRoad.x,vRoadDistance)/4.04).rgb);
+                vec2 world=vRoadWorld.xz*uRoadChart.z+uRoadChart.xy;
+                vec3 seal=mineralSample(texture2D(uBitumen,world*(766./8192.)).rgb);
+                vec3 neutral=vec3(.335,.346,.365);
+                diffuseColor.rgb*=mix(vec3(1.),neutral/max(vec3(.2),aggregate),.52);
+                diffuseColor.rgb*=clamp(1.+1.85*pin.z+1.15*seal.z,.43,1.49);
+                grain=clamp(.34*grain+.339+2.51*pin.z+.64*seal.z,0.,1.);
+                chipped=pin.xy*.981;
+              }
+            #endif
             if(vRoad.w < -1.5) {
               // Staggered granite setts. Fade the grout and the chamfer
               // together once the camera can no longer resolve the joints.
@@ -336,6 +360,7 @@ export class TileMaterials {
           #ifdef USE_NORMALMAP_TANGENTSPACE
             if (asphalt) {
               vec3 detail = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
+              if(uBitumenReady && vRoad.w> -1.5)detail.xy=.487*detail.xy+chipped;
               detail.xy *= normalScale * (1.0-.23*uWetness) * (1.0-.23*wheelWear) * (1.0-.988*water);
               detail.xy += setts*(1.-water);
               normal = normalize(tbn * detail);
@@ -465,6 +490,7 @@ export class TileMaterials {
     // Three caches these two program variants. Fast removes the whole noise
     // block, tangent frame and normal fetch at compile time.
     this.fast = quality === 'fast'
+    this.asphaltDetail.enable(!this.fast)
     this.buildings.needsUpdate = true
     this.roads.normalMap = normal
     this.roads.needsUpdate = true
@@ -498,6 +524,7 @@ export class TileMaterials {
     this.storefronts.value?.dispose()
     this.maps.color.dispose()
     this.maps.normal.dispose()
+    this.asphaltDetail.dispose()
     this.buildings.dispose()
     this.roads.dispose()
     this.water.reflect(null)

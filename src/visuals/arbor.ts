@@ -1,3 +1,5 @@
+import bark from '../data/scans/bark.jpg'
+import { detailSample,finish } from './finish'
 import { twigs } from './botany'
 import {
   BufferGeometry, Float32BufferAttribute, Vector3, ShaderChunk,
@@ -117,7 +119,13 @@ export function branching(level:0|1|2) {
   return geometry
 }
 
-export function trainCrown(shader:WebGLProgramParametersWithUniforms,wind:{value:number}) {
+export const treeFinish=()=>finish(bark,'Trident maple · bark')
+export function trainCrown(shader:WebGLProgramParametersWithUniforms,wind:{value:number},wood?:ReturnType<typeof treeFinish>) {
+  if(wood){
+    shader.uniforms.uWood=wood.map
+    shader.uniforms.uWoodReady=wood.ready
+    shader.fragmentShader='#define BARK_SCAN\n'+shader.fragmentShader
+  }
   shader.uniforms.uGust=wind
   shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
     uniform float uGust;
@@ -157,10 +165,16 @@ export function trainCrown(shader:WebGLProgramParametersWithUniforms,wind:{value
       }
     `)
   shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
-    varying vec3 vBough;`)
+    varying vec3 vBough;
+    #ifdef BARK_SCAN
+      uniform bool uWoodReady;
+      uniform sampler2D uWood;
+      ${detailSample}
+    #endif`)
     .replace('#include <normal_fragment_begin>',ShaderChunk.normal_fragment_begin.replace(
       'normal *= faceDirection;', 'if (vMapUv.x<0.) normal *= faceDirection;'))
     .replace('#include <map_fragment>',`
+      vec2 fibers=vec2(0.);
       if(vMapUv.x>1.5){
         diffuseColor.rgb*=mix(vec3(.84),vec3(1.21,1.135,1.066),vMapUv.y);
       }else if(vMapUv.x>=0.){
@@ -172,9 +186,25 @@ export function trainCrown(shader:WebGLProgramParametersWithUniforms,wind:{value
         float m=sin(6.97*q.y+sin(q.x*12.7))+sin(q.y*17.34+q.x*29.92)+.29*n;
         vec3 wood=mix(vec3(.088,.065,.047),vec3(.185,.143,.111),.41+n*.36+.12*m);
         if(vBough.x==1.)wood=mix(wood,vec3(.39,.356,.256),.35+.42*smoothstep(.232,.37,m));
+        #ifdef BARK_SCAN
+          if(uWoodReady){
+            vec2 chart=vec2(vMapUv.x*max(1.,floor(1.91*vBough.y+.5)),vBough.z/1.8);
+            vec3 ridges=mineralSample(texture2D(uWood,chart).rgb);
+            fibers=ridges.xy;
+            wood=mix(wood,vBough.x==1.?vec3(.27,.231,.17):vec3(.117,.085,.059),.61);
+            wood*=clamp(.865+3.13*ridges.z,.32,1.7);
+          }
+        #endif
         diffuseColor.rgb*=wood;
       }
     `)
+    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      #ifdef BARK_SCAN
+        if(vMapUv.x<0. && uWoodReady){
+          vec3 up=mat3(viewMatrix)[1];
+          normal=normalize(normal+cross(up,normal)*fibers.x*1.91+up*fibers.y);
+        }
+      #endif`)
     .replace('#include <opaque_fragment>',`
       if(vMapUv.x>0.)outgoingLight+=diffuseColor.rgb*vec3(.099,.154,.062);
       #include <opaque_fragment>
