@@ -20,6 +20,7 @@ export class TireSpray {
   private remainder = 0
   private seed = 129911
   private attached = false
+  private dry=false
   readonly points: Points<BufferGeometry,ShaderMaterial>
 
   constructor(scene: Scene) {
@@ -81,18 +82,21 @@ export class TireSpray {
     this.positions.needsUpdate = true
   }
 
-  update(dt: number, car: Vector3, heading: number, speed: number, night: number, braking: boolean) {
+  update(dt: number, car: Vector3, heading: number, speed: number, night: number, braking: boolean, smoke?:number) {
     this.points.material.uniforms.night.value = night
-    if (!this.attached || car.distanceToSquared(this.last)>36) {
+    const dry=smoke!==undefined
+    if (this.dry!==dry || !this.attached || car.distanceToSquared(this.last)>36) {
       this.age.fill(life)
       this.details.fill(0)
       this.points.visible = false
+      this.dry=dry
       this.attached = true
+      this.remainder=0
       this.last.copy(car)
     }
     const h = Math.max(0,Math.min(.05,dt))
     if (h===0) return
-    const intensity = Math.max(0,Math.min(1,(speed-4)/23))
+    const intensity = Math.max(0,Math.min(1,smoke??(speed-4)/23))
     if (!intensity && !this.points.visible) {
       this.last.copy(car)
       return
@@ -100,7 +104,7 @@ export class TireSpray {
 
     // Interpolate wheel origins on slow frames so the plume stays continuous.
     const s = Math.sin(heading), c = Math.cos(heading)
-    this.remainder += intensity*h*236
+    this.remainder += intensity*h*(dry?96:236)
     const pairs = Math.floor(this.remainder)
     this.remainder -= pairs
     for (let pair=0;pair<pairs;pair++) {
@@ -115,14 +119,14 @@ export class TireSpray {
         this.xyz[j+1] = car.y+.074
         this.xyz[j+2] = z+s*lateral+c*1.49
         const across = side*(.14+this.random()*1.47)
-        const along = speed*(.18+this.random()*.34)
-        const mist = this.random()<.42
+        const along = speed*(dry?.09+.13*this.random():.18+this.random()*.34)
+        const mist = dry||this.random()<.42
         this.motion[j] = c*across + s*along
         this.motion[j+1] = (.72+1.42*this.random())*(.49+.51*intensity)
         this.motion[j+2] = s*across - c*along
         this.age[i] = -h*t
-        this.details[j] = mist ? .135+.20*this.random() : .008+.019*this.random()
-        this.details[j+2] = braking ? .85 : .41
+        this.details[j] = dry?.38+this.random()*.32:mist ? .135+.20*this.random() : .008+.019*this.random()
+        this.details[j+2] = dry?.135:braking ? .85 : .41
       }
     }
     this.last.copy(car)
@@ -137,14 +141,14 @@ export class TireSpray {
       this.xyz[j] += this.motion[j]*elapsed
       this.xyz[j+1] += this.motion[j+1]*elapsed
       this.xyz[j+2] += this.motion[j+2]*elapsed
-      this.motion[j+1] -= elapsed*(mist ? 4.5 : 9.81)
-      if (mist) this.details[j] += elapsed*2.25
+      this.motion[j+1] -= elapsed*(dry?.51:mist ? 4.5 : 9.81)
+      if (mist) this.details[j] += elapsed*(dry?3.67:2.25)
       if (fraction>=1 || this.xyz[j+1]<car.y) {
         this.details[j+1] = 0
         this.age[i] = life
         continue
       }
-      this.details[j+1] = (mist ? .068 : .48)*(1-fraction)**2
+      this.details[j+1] = (dry?.148:mist ? .068 : .48)*(1-fraction)**2
       this.details[j+2] *= 1-elapsed*4.7
       visible = true
     }

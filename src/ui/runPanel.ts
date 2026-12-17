@@ -1,3 +1,4 @@
+import { heatSeconds, levels } from '../game/drift'
 import type { Activity, Board, Trip } from '../game/itinerary'
 import { arrival, gates } from '../game/itinerary'
 import type { Point } from '../game/roadGraph'
@@ -10,8 +11,9 @@ import { drawRoute } from './routePaint'
 import { icon } from './icons'
 import './runPanel.css'
 
-const names={sprint:'Time trial',delivery:'Delivery',explore:'Explore'}
-const symbols={sprint:'flag',delivery:'package',explore:'compass'} as const
+type Mode=Activity|'drift'
+const names={sprint:'Time trial',delivery:'Delivery',explore:'Explore',drift:'Drift'}
+const symbols={sprint:'flag',delivery:'package',explore:'compass',drift:'steer'} as const
 const actionIcon={left:'turnLeft',right:'turnRight',straight:'straight',return:'uturn',arrive:'flag',stop:'brake'} as const
 const instruction={left:'Turn left',right:'Turn right',straight:'Continue',return:'Turn around',arrive:'Checkpoint',stop:'Stop here'}
 const racers={best:'Personal best',gold:'Gold pace',off:'Off'}
@@ -34,7 +36,7 @@ export const runsMarkup=`
     </header>
     <div class="rf-run-body">
       <div class="rf-run-select">
-        <nav aria-label="City drives">${(Object.keys(names) as Activity[]).map(k=>
+        <nav aria-label="City drives">${(Object.keys(names) as Mode[]).map(k=>
           `<button data-trip="${k}" type="button" aria-pressed="false">${icon(symbols[k],16)}<span>${names[k]}</span></button>`).join('')}</nav>
         <div class="rf-itinerary">
           <p role="status"></p>
@@ -77,7 +79,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
   const list=select('.rf-run-list'), hint=select('.rf-itinerary p'), info=select('.rf-run-info')
   const tabs=Array.from(modal.querySelectorAll<HTMLButtonElement>('[data-trip]'))
   const retry=button('retry-trip'), other=button('other-trip'), go=button('start-trip'), total=select('.rf-run-total')
-  let rows:Trip[]=[], board:Board|undefined, stage:Activity='sprint'
+  let rows:Trip[]=[], board:Board|undefined, stage:Mode='sprint'
   let request=0,index=0,offset=0,loading=false,street=''
   let glyph='flag', lastDraw=-Infinity
   let selected:Trip|undefined
@@ -88,7 +90,16 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     chart.width=chart.height=0;board=undefined;selected=undefined;rows=[]
   })
   function paintCourse() {
-    if (!selected || !modal.open || !chart.clientWidth) return
+    if (!modal.open || !chart.clientWidth) return
+    if(stage==='drift'){
+      const start=runs.position
+      if(!start)return
+      const scale=Math.max(.4,Math.min(chart.clientHeight,chart.clientWidth)/273)
+      paint.draw(chart,{x:start.x,z:start.z,scale,bearing:0},start,
+        {preset:'night',finish:'ember',boundaries:false},true)
+      return
+    }
+    if (!selected) return
     const w=chart.clientWidth,h=chart.clientHeight
     const all=selected.legs.flatMap(l=>l.route.path)
     const loX=Math.min(...all.map(p=>p.x)),hiX=Math.max(...all.map(p=>p.x))
@@ -133,17 +144,51 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     list.append(el)
   }
 
+  function renderDrift() {
+    const drift=runs.drift, heat=drift.round
+    const done=heat?.ended==='done'
+    list.replaceChildren()
+    selected=undefined
+    go.disabled=!runs.position
+    retry.hidden=!heat || heat.ended==='changed'
+    other.disabled=false
+    chart.hidden=total.hidden=info.hidden=!runs.position
+    content(other.querySelector('span')!,t(heat && !heat.ended?'End drive':'Free drive'))
+    content(go.querySelector('span')!,t(heat?heat.ended?'More drives':'Resume':'Start drive'))
+    content(hint,t(heat?.ended==='changed'?'The street network changed. Choose a fresh route.':
+      done?heat.improved?'New personal best':'Drive complete':
+      'Steer and tap the handbrake. Link slides within 1.8 s. A wall breaks the chain.'))
+    const pts=(n:number)=>Math.round(n).toLocaleString(language.chinese?'zh-CN':'en-US')
+    if(heat) {
+      row('✦',done?t(heat.grade!):t('Banked'),pts(heat.bank))
+      row('×',t('Chains'),String(heat.chains))
+      row('↝',t('Longest slide'),distanceLabel(heat.longest))
+      row('★',t('Best chain'),pts(heat.top))
+    } else {
+      row('◆',t('Gold'),pts(levels.Gold))
+      row('◇',t('Silver'),pts(levels.Silver))
+      row('◇',t('Bronze'),pts(levels.Bronze))
+      row('★',t('Best chain'),pts(drift.best))
+    }
+    if(drift.record)row('★',t('Personal best'),pts(drift.record))
+    total.textContent=t('Drift')+'  ·  '+clockFace(heatSeconds-(heat?.elapsed??0)).slice(0,4)
+    info.textContent=t('Free route')+'   /   '+t('Gold')+'  '+pts(levels.Gold)
+    paintCourse()
+  }
   function render() {
     if (!modal.open) return
     const live=runs.active
     const active=live && !live.stopped
     retry.hidden=!runs.retriable
     if (live) stage=live.trip.mode
-    modal.classList.toggle('rf-run-result',!!live)
+    if (runs.drift.round)stage='drift'
+    const lock=!!live || !!runs.drift.round
+    modal.classList.toggle('rf-run-result',lock)
     for (const tab of tabs) {
-      tab.disabled=!!live && tab.dataset.trip!==stage
+      tab.disabled=lock && tab.dataset.trip!==stage
       tab.setAttribute('aria-pressed',String(tab.dataset.trip===stage))
     }
+    if (stage==='drift'){renderDrift();return}
     list.replaceChildren()
     rows=board && stage==='explore' ? [...(board.pin?[board.pin]:[]),...board.sights] : []
     selected=live?.trip??(stage==='explore'?rows[index]:board?.[stage])
@@ -221,27 +266,56 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     render()
   }
   for (const tab of tabs) tab.addEventListener('click',()=>{
-    stage=tab.dataset.trip as Activity;index=0;list.scrollTop=0;render()
+    stage=tab.dataset.trip as Mode;index=0;list.scrollTop=0;render()
   },{signal})
   other.addEventListener('click',()=>{
-    if (runs.active) {runs.cancel();modal.close();return}
+    if (runs.active || stage==='drift') {runs.cancel();modal.close();return}
     offset++;void load()
   },{signal})
   retry.addEventListener('click',()=>{
-    if(runs.retry()){modal.close();return}
+    if(stage==='drift'?runs.startDrift():runs.retry()){modal.close();return}
     retry.hidden=true
     content(hint,t('The start is outside the current street network.'))
   },{signal})
   go.addEventListener('click',()=>{
+    if (stage==='drift'){
+      if(runs.drift.round?.ended){runs.cancel();stage='sprint';void load();return}
+      if(runs.drift.round || runs.startDrift())modal.close()
+      return
+    }
     if (runs.active?.stopped) { runs.cancel();offset++;void load();return }
     if (!runs.active && selected && !runs.start(selected)) {void load();return}
     modal.close()
   },{signal})
   button('close-drives').addEventListener('click',()=>modal.close(),{signal})
   modal.addEventListener('click',e=>{ if (e.target===modal) modal.close() },{signal})
-  function iconFor(name:keyof typeof actionIcon|undefined,done=false) {
-    const next=done?'check':name?actionIcon[name]:'flag'
+  function iconFor(name:keyof typeof actionIcon|'drift'|undefined,done=false) {
+    const next=done?'check':name==='drift'?'steer':name?actionIcon[name]:'flag'
     if (next!==glyph) {turn.innerHTML=icon(next,18);glyph=next}
+  }
+  function showDrift(){
+    const d=runs.drift,r=d.round
+    const linked=d.chain>=12
+    key.hidden=true
+    timer.hidden=false
+    subtitle.hidden=false
+    bar.hidden=(!r&&!linked)||!!r?.ended
+    const value=linked?Math.round(d.chain):d.last
+    const lost=!linked && d.message==='Chain lost' && d.flash>0
+    const phrase=linked?t('Drift')+'  ×'+d.multiple.toFixed(1):t(d.message)
+    subtitle.dataset.delta=lost?'late':d.lit?'early':''
+    if (r) {
+      content(title,r.ended==='changed'?t('Route expired'):r.ended?t(r.improved?'New personal best':'Drive complete'):
+        !r.elapsed?t('Accelerate to start'):d.lit?phrase+'   '+value:t('Drift')+'   '+t('Free route'))
+      content(subtitle,r.ended?t(r.grade??'More drives'):t('Banked')+'   '+r.bank+(linked?'   ·   '+Math.round(Math.abs(d.angle))+'°':''))
+      content(timer,r.ended?String(r.bank):clockFace(heatSeconds-r.elapsed).slice(0,4))
+    } else {
+      content(title,phrase)
+      content(subtitle,linked?Math.round(d.distance)+' m  ·  '+Math.round(Math.abs(d.angle))+'°':t('Best chain')+'  '+d.best)
+      content(timer,String(value))
+    }
+    bar.style.transform=`scaleX(${(linked?d.meter:r?1-r.elapsed/heatSeconds:0).toFixed(3)})`
+    iconFor('drift',!!r?.ended)
   }
   function updateRun(s:Session,g:Guide) {
     const delivery=s.trip.mode==='delivery'
@@ -266,7 +340,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     toggle(paused:boolean) {
       if (modal.open) { modal.close();return }
       show(paused)
-      if (runs.active) { loading=false;render();return }
+      if (runs.active || runs.drift.round) { loading=false;render();return }
       if (pin()) stage='explore'
       void load()
     },
@@ -275,11 +349,13 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
       if (time-lastDraw<65) return
       lastDraw=time
       const s=runs.active
-      open.classList.toggle('is-guiding',!!s)
+      const sliding=!s && !!(runs.drift.round || runs.drift.lit)
+      open.classList.toggle('is-guiding',!!s || sliding)
       key.hidden=!!s; timer.hidden=!s;bar.hidden=!s||s.stopped
       subtitle.hidden=!s&&!street
       if (!s||s.stopped)subtitle.dataset.delta=''
-      if (!s) {
+      if(sliding)showDrift()
+      else if (!s) {
         content(title,t('City drives'));content(subtitle,street);iconFor(undefined)
       } else if (s.result || s.ended) {
         content(title,t(s.result?s.result.improved?'New personal best':'Drive complete':'Route expired'))

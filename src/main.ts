@@ -1,5 +1,7 @@
 import { Passport } from './game/passport'
 import { CityRuns } from './game/runs'
+import { slip } from './game/drift'
+import { TireMarks } from './visuals/tread'
 import { GhostCar } from './visuals/ghostCar'
 import { Guidance } from './visuals/guidance'
 import { Scene, Vector3 } from 'three'
@@ -52,10 +54,12 @@ function start(boot: Startup) {
   const landmarks = view && new Landmarks(scene, frame)
   const index = new RoadIndex(stream, frame)
   const district = view && new District(scene, frame, stream, index)
+  const marks=view && new TireMarks(scene)
   const ghost=view && new GhostCar(scene)
   const runs = new CityRuns(frame,index,stream,position=>{
     const deck=constraint.restore(position)
     if(deck===undefined)return false
+    marks?.dispose()
     car.restart(position,deck,stream.grade)
     guidance?.invalidate()
     debug.invalidate()
@@ -233,7 +237,7 @@ function start(boot: Startup) {
       drawHud()
     },
     onSource(mode) {
-      if (mode!==stream.stats().mode) { runs.reset();guidance?.dispose() }
+      if (mode!==stream.stats().mode) { runs.reset();guidance?.dispose();marks?.dispose() }
       stream.setMode(mode)
     },
     onPause() {
@@ -258,6 +262,7 @@ function start(boot: Startup) {
     ++weatherRevision
     liveWeather.cancel()
     runs.reset()
+    marks?.dispose()
     guidance?.dispose()
     hud.clearMap()
     city = destination
@@ -363,6 +368,7 @@ function start(boot: Startup) {
       view?.shift(delta.x, delta.z)
       traffic.shift(delta.x, delta.z)
       runs.shift(delta.x,delta.z)
+      marks?.shift(delta.x,delta.z)
       guidance?.invalidate()
       constraint.shift(delta.x,delta.z)
       stream.rebase()
@@ -379,9 +385,12 @@ function start(boot: Startup) {
     const current=constraint.road
     runs.update(document.hidden ? 0 : movingDt,current ? {
       x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
+      vx:car.vx,vz:car.vz,handbrake:car.handbrake,
       model,deck:car.deck,steering:car.steering,braking:car.braking,
       speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
     } : undefined)
+    const round=runs.drift.round
+    if (round?.ended==='done' && round.grade!=='Finish')passport.mark(city.id,'trip',round.source)
     if (runs.active?.result) passport.mark(city.id,'trip',runs.active.source)
     ghost?.update(runs.guiding?runs.rival:undefined,photo?undefined:runs.guiding?.rival,car.position,stream.grade)
     guidance?.update(movingDt,photo?undefined:runs.guiding,runs.active?.trip.mode==='delivery',stream.grade)
@@ -403,7 +412,12 @@ function start(boot: Startup) {
     landmarks?.setGrade(stream.grade)
     google?.update(car.position)
     view?.updateWeather(movingDt)
-    view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && cameraMode === 'chase')
+    const driven=runs.position
+    const skid=driven&&!driven.sliding&&!driven.recovering&&driven.speed>5?
+      Math.max(0,Math.min(1,(Math.abs(slip(driven))-6.5)/21+(driven.handbrake?.43:0))):0
+    if(driven)marks?.update(movingDt,{x:driven.x,z:driven.z,deck:car.deck,heading:car.heading},skid,wet,stream.grade)
+    view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && cameraMode==='chase',
+      !wet && cameraMode!=='cockpit'?skid:undefined)
     cockpit?.update(movingDt, car.steering, car.speed, weather === 'rain', city.driveSide, car.throttle, preset)
     audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice)
     if (view && (cameraMode !== 'cockpit' || photo)) stream.reflectStreet(car.reflections,car.position,index.revision)
@@ -502,6 +516,7 @@ function start(boot: Startup) {
     document.removeEventListener('visibilitychange', onVisibility)
     google?.dispose()
     runs.reset()
+    marks?.dispose()
     guidance?.dispose()
     ghost?.dispose()
     district?.dispose()

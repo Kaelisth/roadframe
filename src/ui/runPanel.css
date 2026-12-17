@@ -158,3 +158,11 @@
   .rf-runs footer:has([data-action=retry-trip]:not([hidden])) svg { display:none }
   .rf-run-list > * { padding-inline:4px; gap:5px }
 }
+
+.rf-run-select nav button { padding-inline:2px; white-space:nowrap; font-size:11.8px }
+@media (min-width:596px) and (max-width:790px), (max-width:383px) {
+  .rf-run-select nav button svg { display:none }
+}
+@media (min-width:790px) {
+  .rf-run-select nav button svg { width:13px }
+}

@@ -4,6 +4,7 @@ import { gap, type Anchor, type Point, type Route, type RoutePoint } from './roa
 
 export type Driver = Start & {
   speed:number; sliding:boolean; recovering:boolean
+  handbrake?:boolean; vx?:number; vz?:number
   model?:import('../vehicle/garage').VehicleModel; deck?:number; braking?:boolean; steering?:number
 }
 export interface Guide {

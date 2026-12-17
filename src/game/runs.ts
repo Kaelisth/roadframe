@@ -1,3 +1,4 @@
+import { Drifting } from './drift'
 import { paceCar, Recorder, TapeShelf, type Rival } from './shadowRun'
 import { sameNetwork } from '../map/types'
 import Planner from '../workers/routeWorker.ts?worker&inline'
@@ -39,6 +40,14 @@ class PlannerJob {
 }
 
 export class CityRuns {
+  readonly drift=new Drifting()
+  get position(){return this.driver}
+  startDrift(){
+    if(!this.driver || this.driver.recovering)return false
+    this.cancel()
+    this.drift.begin(this.driver.source)
+    return true
+  }
   private readonly jobs=new PlannerJob()
   private readonly records=new Records()
   private readonly tapes=new TapeShelf()
@@ -158,6 +167,7 @@ export class CityRuns {
   update(dt:number,driver?:Driver) {
     this.driver=driver
     const session=this.active
+    if(!session)this.drift.update(dt,driver)
     if (!session || session.stopped || !driver || dt<=0) return
     session.step(Math.min(.05,dt),driver)
     if(this.rival && session.started) {
@@ -181,6 +191,7 @@ export class CityRuns {
   shift(dx:number,dz:number) {
     this.abort()
     this.active?.shift(dx,dz)
+    this.drift.shift(dx,dz)
     if (this.startLine) {this.startLine.x+=dx;this.startLine.z+=dz}
     if (this.driver) { this.driver.x+=dx; this.driver.z+=dz }
   }
@@ -192,6 +203,7 @@ export class CityRuns {
     this.retries=0
   }
   cancel() {
+    this.drift.reset()
     this.abort()
     this.active=undefined
     this.rival=undefined

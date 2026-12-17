@@ -140,13 +140,14 @@ export class DrivingScene {
     this.rain.update(dt, this.camera.position)
   }
 
-  updateSpray(dt:number, car:Vector3, heading:number, speed:number, braking:boolean, wet:boolean) {
-    if (!wet || this.quality==='fast') {
+  updateSpray(dt:number, car:Vector3, heading:number, speed:number, braking:boolean, wet:boolean, smoke?:number) {
+    if ((!wet && smoke===undefined) || this.quality==='fast') {
       this.clearSpray()
       return
     }
-    if (!this.spray && speed > 4) this.spray = new TireSpray(this.scene)
-    this.spray?.update(dt,car,heading,speed,atmospheres[this.preset].nightFactor,braking)
+    if (!this.spray && speed > 4 && (wet || smoke)) this.spray = new TireSpray(this.scene)
+    this.spray?.update(dt,car,heading,speed,atmospheres[this.preset].nightFactor,braking,wet?undefined:smoke)
+    if(!wet && !smoke && !this.spray?.points.visible)this.clearSpray()
   }
 
   private clearSpray() {
