@@ -51,7 +51,7 @@ export class AvenueTrees {
     this.material.name='Plane, lime and cherry · measured canopy'
     this.material.onBeforeCompile=shader=>trainCrown(shader,this.wind)
     this.depth.onBeforeCompile=this.material.onBeforeCompile
-    this.bands=([0,1,2] as const).map(k=>swath(parent,this.material,this.depth,k,this.trees.length))
+    this.bands=([0,1,2,3] as const).map(k=>swath(parent,this.material,this.depth,k,k===3?26:this.trees.length))
   }
   update(dt:number,high:boolean) {
     this.wind.value+=dt*1.4
@@ -77,6 +77,14 @@ export class AvenueTrees {
       mesh.setMatrixAt(i,this.matrix)
       mesh.setColorAt(i,tree.leaf)
       growth.setXYZW(i,tree.r,tree.height,tree.d,tree.species)
+      if(level===0&&range<=21**2){
+        const b=this.bands[3],j=b.mesh.count
+        if(j>=b.growth.count)continue
+        b.mesh.setMatrixAt(j,this.matrix)
+        b.mesh.setColorAt(j,tree.leaf)
+        b.growth.setXYZW(j,tree.r,tree.height,tree.d,tree.species)
+        b.mesh.count++
+      }
     }
     for(const {mesh,growth} of this.bands){
       mesh.visible=mesh.count>0

@@ -146,13 +146,13 @@ export class TileMaterials {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform bool uRural;
-          uniform float uWetness, uCityStyle;
+          uniform float uWetness, uCityStyle, uNightFactor;
           #ifdef USE_NORMALMAP
             uniform sampler2D uCityMirror;
             uniform mat4 uCityProjection;
             uniform bool uHasMirror, uQuadOptics;
             uniform vec3 uRoadChart, uTailLeft, uTailRight;
-            uniform float uTailStrength, uNightFactor, uRainPhase;
+            uniform float uTailStrength, uRainPhase;
           #endif
           ${roadVaryings}
           ${basinNoise}`)
@@ -185,7 +185,14 @@ export class TileMaterials {
             float seam=(1.-smoothstep(.012,.027+alongSoft,gap))*(1.-smoothstep(.03,.49,alongSoft));
             float beamIndex=mod(floor(.25*vRoadDistance),53.);
             float coat=.75+.078*fract(beamIndex*1.318)+.42*(aggregate.g-.2);
-            diffuseColor.rgb*=coat*(1.-seam*.57);
+            if (vRoad.w<3.5) {
+              float innerFold=smoothstep(.41,.46,outside)*(1.-smoothstep(.46,.49,outside));
+              float fastener=abs(mod(vRoadDistance,4.)-2.);
+              float washer=(1.-smoothstep(.044,.081+alongSoft,fastener))*innerFold;
+              float steel=1.-.17*innerFold-.34*washer;
+              float rust=(1.-smoothstep(.02,.183+alongSoft,gap))*smoothstep(.36,.69,aggregate.r);
+              diffuseColor.rgb*=coat*steel*(1.-seam*.61)*mix(vec3(1.),vec3(.78,.457,.276),rust);
+            }
           }
           if (vRoad.w > .5 && vRoad.w < 1.5) {
             // Surveyed crossings store a continuous strip with longitudinal U.
@@ -349,6 +356,10 @@ export class TileMaterials {
             }
           #endif`)
         .replace('#include <opaque_fragment>', `
+          if(vRoad.w>3.5){
+            float retro=1.-smoothstep(10.,86.,length(vViewPosition));
+            outgoingLight+=diffuseColor.rgb*(.23+uNightFactor*(.21+2.4*retro));
+          }
           #ifdef USE_NORMALMAP
             if (uHasMirror && vRoad.w < 1.5) {
               // Reproject the reflected scene onto the lane. Flecks of aggregate

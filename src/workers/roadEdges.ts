@@ -12,6 +12,10 @@ const CELL = 48
 const curb: Profile[] = [[0, .002], [.035, .15], [.31, .15], [.31, -.69]]
 const beam: Profile[] = [[.50, .46], [.40, .50], [.46, .61], [.39, .72], [.48, .76], [.51, .47]]
 
+const highway:Profile[]=[
+  [.48,.451],[.386,.477],[.387,.506],[.458,.596],[.458,.617],[.385,.703],[.385,.737],[.481,.762],[.517,.745],[.529,.474],[.48,.451],
+]
+const highwayEnd=earcut(highway.slice(0,-1).flat())
 // The pressed beam cross-section is concave. Triangulate its end plate
 // once, before projecting it onto the end plane of a junction cut.
 const curbEnd = earcut(curb.flat())
@@ -48,9 +52,49 @@ function capCut(batch: RoadBatch, s: Section, side: number, t: number, profile: 
   }
 }
 
+/** Actual pressed fastener and a small two-sided retroreflector. These
+ * are cut at the same tile seam as the folded steel instead of floating
+ * on a separate, ungraded line. All faces stay in the one road buffer. */
+function fittings(batch: RoadBatch,s: Section,side:number,t:number,span:number,marker:boolean){
+  const v=(d:number,r:number,y:number)=>vertex(s,side,t+d/s.length,[r,y])
+  const hex=(r:number,lateral:number)=>Array.from({length:6},(_,i)=>{
+    const a=-side*i*Math.PI/3
+    return v(Math.cos(a)*r,lateral,.607+Math.sin(a)*r)
+  })
+  const washer=hex(.038,.434),nut=hex(.027,.398)
+  for(let m=0;m<6;m++){
+    const j=(m+1)%6
+    face(batch,[washer[m],washer[j],nut[j],nut[m]],0x746f68,span)
+  }
+  face(batch,nut,0xc1bcb2,span)
+  if(!marker)return
+  const japanese=s.country==='pass'
+  const post:Profile[]=[[.471,.748],[.471,.895],[.529,.895],[.529,.748]]
+  sweep(batch,s,side,t-.025/s.length,t+.025/s.length,post,0x827f77,span)
+  const sides=japanese?8:4
+  const enamel=(sign:number,r:number,delta:number)=>Array.from({length:sides},(_,i)=>{
+    const a=-(i+.5)*Math.PI*2*sign*side/sides
+    return v(sign*delta,.489+r*Math.cos(a),.918+Math.sin(a)*r*(japanese?1:1.42))
+  })
+  const radius=japanese?.082:.091
+  const start=enamel(1,radius,.029),end=enamel(-1,radius,.029).reverse()
+  for(let m=0;m<sides;m++){
+    const j=(m+1)%sides
+    face(batch,[start[m],end[m],end[j],start[j]],0x696960,span)
+  }
+  for(const direction of [-1,1]){
+    face(batch,enamel(direction,radius,.03),0x3c4043,span)
+    batch.setFinish(s.width,s.lanes,4)
+    const white=(side*direction>0)===japanese
+    face(batch,enamel(direction,radius*.792,.0335),white?0xffffe7:0xff990e,span)
+    batch.setFinish(s.width,s.lanes,3)
+  }
+}
+
 function support(batch: RoadBatch, s: Section, side: number, t: number, span: number) {
   const left = t - .065/s.length, right = t + .065/s.length
-  const section: Profile[] = [[.47,.01],[.47,.62],[.56,.62],[.56,.01]]
+  const bottom=s.country?-.34:.01
+  const section: Profile[] = [[.47,bottom],[.47,.664],[.587,.664],[.587,bottom]]
   const tint = 0x8a9a9e
   sweep(batch, s, side, left, right, section, tint, span)
   const near = section.map(p => vertex(s,side,left,p)), far = section.map(p => vertex(s,side,right,p))
@@ -196,15 +240,20 @@ export class RoadEdges {
           if (s.sidewalk) this.walk(batch,s,side,lo,hi)
           if (s.rail) {
             batch.setFinish(s.width,s.lanes,3)
+            const roadside=s.country==='coast'||s.country==='pass'
+            const profile=roadside?highway:beam,cap=roadside?highwayEnd:beamEnd
             const parts=s.country?Math.ceil((hi-lo)*s.length/4.8):1
             for(let j=0;j<parts;j++)
-              sweep(batch,s,side,mix(lo,hi,j/parts),mix(lo,hi,(j+1)/parts),beam,
-                s.country==='coast'?0x97918c:s.country==='pass'?0xe5e1cf:0xb0c0c6,this.span)
-            capCut(batch,s,side,lo,beam,beamEnd,0x98a6ad,this.span,true)
-            capCut(batch,s,side,hi,beam,beamEnd,0x98a6ad,this.span,false)
+              sweep(batch,s,side,mix(lo,hi,j/parts),mix(lo,hi,(j+1)/parts),profile,
+                s.country==='coast'?0x898786:s.country==='pass'?0xd5d2c8:0xb0c0c6,this.span)
+            capCut(batch,s,side,lo,profile,cap,0x98a6ad,this.span,true)
+            capCut(batch,s,side,hi,profile,cap,0x98a6ad,this.span,false)
             const from = s.distance+lo*s.length+.07, to = s.distance+hi*s.length-.07
-            for (let d = Math.ceil((from-2)/8)*8+2; d < to; d += 8) {
-              support(batch,s,side,(d-s.distance)/s.length,this.span)
+            const interval=roadside?4:8
+            for (let d = Math.ceil((from-2)/interval)*interval+2; d < to; d += interval) {
+              const at=(d-s.distance)/s.length
+              support(batch,s,side,at,this.span)
+              if(roadside&&d%8===2)fittings(batch,s,side,at,this.span,d%16===2)
             }
           }
         }

@@ -60,7 +60,7 @@ export function drape(batch:Mesh,grade:Grade) {
     // every 9 cm flange at all three terrain line families would dwarf
     // the entire asphalt mesh on a mountain pass.
     const kind=batch.finish?.(a)
-    if(grade.relief && (kind===3 || kind===2)){result.push(a,b,c);continue}
+    if(grade.relief && (kind===3 || kind===2 || kind===4)){result.push(a,b,c);continue}
     if(grade.precision>1)scale=grade.inSwitchbacks(
       Math.min(ux[a],ux[b],ux[c]),Math.min(uz[a],uz[b],uz[c]),
       Math.max(ux[a],ux[b],ux[c]),Math.max(uz[a],uz[b],uz[c]))?(kind===2?2:grade.precision):1

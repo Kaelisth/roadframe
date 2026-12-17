@@ -211,3 +211,60 @@ test('explicit Mock is a flat demo grid even with an already loaded mountain sur
   const y=meshes.roads.positions.filter((_,i)=>i%3===1)
   assert.ok(y.every(v=>Math.abs(v)<2))
 })
+
+test('close leaves are folded geometry and the distant canopy reuses one fixed-size batch',async()=>{
+  const {twigs,treeLineShape}=await load('visuals/botany')
+  const broad=twigs(),low=twigs(true),clump=treeLineShape()
+  assert.ok(broad.index.count>3000*3&&low.index.count>250*3)
+  assert.ok(clump.index.count<20*3)
+  for(const item of [broad,low,clump]){
+    const attrs=item.attributes,n=attrs.position.count
+    for(const attr of Object.values(attrs)){
+      assert.equal(attr.count,n)
+      assert.ok(attr.array.every(Number.isFinite))
+    }
+    assert.ok(item.index.array.every(i=>i<n))
+    item.dispose()
+  }
+  const {woodlandHorizon}=await load('visuals/treeLine')
+  const {PerspectiveCamera,Texture}=await import('three')
+  const parent=new Group(),eye=new PerspectiveCamera(),shared=new Texture()
+  const ridge=woodlandHorizon(parent,pass.sheet,pass.grade,shared)
+  ridge.prepareView(eye,true)
+  const [mesh]=parent.children
+  const matrix=mesh.instanceMatrix,n=mesh.count
+  assert.ok(n>25&&n<=matrix.count)
+  ridge.prepareView(eye,false)
+  assert.equal(mesh.count,0)
+  ridge.prepareView(eye,true)
+  assert.equal(mesh.instanceMatrix,matrix)
+  assert.equal(mesh.count,n)
+  let disposed=0
+  for(const r of [mesh,mesh.geometry,mesh.material])r.addEventListener('dispose',()=>disposed++)
+  shared.addEventListener('dispose',()=>disposed++)
+  ridge.dispose()
+  assert.equal(disposed,3)
+  assert.equal(parent.children.length,0)
+  shared.dispose()
+})
+
+test('bolt heads and reciprocal reflectors stay outside the collision width in the graded road mesh',async()=>{
+  const {TileBuilder}=await load('workers/geometry')
+  for(const site of [pass,coast]){
+    const id=site.frame.tileAt(0,0),size=site.frame.tileGroundSize(id)
+    const tile=new TileBuilder(size,id)
+    tile.road([{x:4,z:50},{x:107,z:50}],{class:site===coast?'primary':'trunk',width:8,lanes:2,id:'section'})
+    const {meshes,centerlines}=tile.finish(id,'live')
+    assert.deepEqual(Object.keys(meshes),['roads'])
+    const {positions,roadInfo,normals}=meshes.roads
+    let front=0,back=0
+    for(let k=0;k<roadInfo.length;k+=3){
+      if(roadInfo[k+2]!==4)continue
+      assert.ok(Math.abs(positions[k+2]-50)>centerlines[0].width*.5+.3)
+      if(normals[k]>.97)front++
+      if(normals[k]<-.97)back++
+    }
+    assert.ok(front>=56)
+    assert.equal(front,back)
+  }
+})

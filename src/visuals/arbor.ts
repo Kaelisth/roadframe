@@ -1,3 +1,4 @@
+import { twigs } from './botany'
 import {
   BufferGeometry, Float32BufferAttribute, Vector3, ShaderChunk,
   DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh,
@@ -85,9 +86,13 @@ export function branching(level:0|1|2) {
   if(level===0){
     for(let i=0;i<11;i++){
       const a=i*2.39996
-      spray(a,.647,.528+.046*Math.sin(a*3.17),.965,.371,-.24,.34)
-      spray(a+.33,.506,.737+.04*Math.cos(a*3.09),1.071,.404,-.61,-.16)
-      spray(a+.62,.754,.598+.08*Math.cos(a*2.045),.63,.265,.35,1.71)
+      const offset=.061*Math.sin(a*3.17)
+      spray(a,.657,.508+offset,.856,.287,-.284,.34)
+      spray(a+.33,.507,.729+.069*Math.cos(a*3.09),.944,.366,-.59,-.16)
+      spray(a+.62,.716,.603+.114*Math.cos(a*2.045),.684,.247,.347,1.71)
+      spray(a+.22,.778,.438+offset,.617,.164,-.386,.31)
+      spray(a+.79,.739,.693-offset,.531,.193,.395,-.59)
+      spray(a-.37,.642,.807+offset,.486,.168,-.406,.86)
     }
     for(let i=0;i<5;i++)spray(i*1.256,.206,.833,1.05,.315,-.49,.51)
     for(let i=0;i<4;i++)spray(i*.785,0,.575,1.847,.54,.07,0)
@@ -120,13 +125,16 @@ export function trainCrown(shader:WebGLProgramParametersWithUniforms,wind:{value
     attribute vec4 growth;
     varying vec3 vBough;`)
     .replace('#include <color_vertex>',ShaderChunk.color_vertex.replace(
-      'vColor.xyz *= instanceColor.xyz;','if(uv.x>-.5)vColor.xyz *= instanceColor.xyz;'))
+      'vColor.xyz *= instanceColor.xyz;','if(uv.x>-.5 && (uv.x<1.5 || uv.y>.5))vColor.xyz *= instanceColor.xyz;'))
     .replace('#include <begin_vertex>',`#include <begin_vertex>
       float h=position.y;
       float genus=growth.w;
       float radial=growth.x;
       if(genus==1.) h+=.36*(.81-h)*smoothstep(.28,.8,h);
-      if(genus==3.) radial*=clamp(1.94-1.84*h,.095,1.);
+      if(genus==3.) {
+        float skirt=.5+.5*sin(h*45.7+position.y*3.7);
+        radial*=clamp((1.68-1.581*h)*(.86+.185*skirt),.084,1.16);
+      }
       if(genus==5.) radial*=1.12-.34*h;
       if(genus==7.) {
         h=h+.36*(.713-h)*smoothstep(.22,.74,h);
@@ -142,13 +150,20 @@ export function trainCrown(shader:WebGLProgramParametersWithUniforms,wind:{value
       float phase=uGust+dot(instanceMatrix[3].xz,vec2(.32,.51));
       float breeze=sin(phase*.83+position.x*1.26)+.423*sin(phase*1.934+position.z*2.9);
       transformed.xz+=h*h*breeze*vec2(.094,.063);
+      if(uv.x>2.){
+        float flutter=sin(dot(position.xz,vec2(9.76,7.51))+phase*3.73);
+        transformed.y+=(uv.x-2.)*.038*flutter;
+        transformed.x+=.021*(uv.x-2.)*breeze;
+      }
     `)
   shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
     varying vec3 vBough;`)
     .replace('#include <normal_fragment_begin>',ShaderChunk.normal_fragment_begin.replace(
       'normal *= faceDirection;', 'if (vMapUv.x<0.) normal *= faceDirection;'))
     .replace('#include <map_fragment>',`
-      if(vMapUv.x>=0.){
+      if(vMapUv.x>1.5){
+        diffuseColor.rgb*=mix(vec3(.84),vec3(1.21,1.135,1.066),vMapUv.y);
+      }else if(vMapUv.x>=0.){
         diffuseColor*=texture2D(map,vMapUv);
       }else{
         // Long fissures and the patchy, flaking bark of a London plane.
@@ -166,19 +181,19 @@ export function trainCrown(shader:WebGLProgramParametersWithUniforms,wind:{value
     `)
 }
 
-export function swath(parent:Group,material:MeshLambertMaterial,depth:MeshDepthMaterial,level:0|1|2,size:number) {
-  const g=branching(level)
+export function swath(parent:Group,material:MeshLambertMaterial,depth:MeshDepthMaterial,level:0|1|2|3,size:number) {
+  const g=level===3?twigs():branching(level)
   const growth=new InstancedBufferAttribute(new Float32Array(size*4),4).setUsage(DynamicDrawUsage)
   g.setAttribute('growth',growth)
   const mesh=new InstancedMesh(g,material,size)
-  mesh.name=['Avenue trees · scaffold limbs','Avenue trees · street','Avenue trees · park'][level]
+  mesh.name=['Avenue trees · scaffold limbs','Avenue trees · street','Avenue trees · park','Avenue trees · folded leaves'][level]
   mesh.instanceMatrix.setUsage(DynamicDrawUsage)
   mesh.instanceColor=new InstancedBufferAttribute(new Float32Array(size*3),3).setUsage(DynamicDrawUsage)
   mesh.frustumCulled=false
   mesh.customDepthMaterial=depth
   mesh.castShadow=level===0
   mesh.receiveShadow=level!==2
-  if(level!==2)mesh.layers.enable(1)
+  if(level<2)mesh.layers.enable(1)
   mesh.count=0
   parent.add(mesh)
   return {mesh,growth}

@@ -5,6 +5,8 @@ import {
 import type { Habitat } from '../map/habitat'
 import { landUse } from '../map/habitat'
 import type { Grade } from '../map/grade'
+import { twigs } from './botany'
+import { vegetationAt } from '../map/terrainDecode'
 import { seeds } from './groves'
 import { leafCards } from './foliage'
 import { mountainHaze } from './aerial'
@@ -107,29 +109,30 @@ function scatter(chart:Habitat,grade:Grade,i:number,j:number,detail:boolean) {
     if(room<.53)continue
     const colony=.24*Math.sin(x*.43+1.13*Math.sin(z*.247))+.23*Math.cos(z*.68-x*.21)+.5
     const y=grade.ground(x,z)
+    const mass=vegetationAt(grade.relief!,x,z)
     if(detail){
       if(coast&&(y<3.5||cover===landUse.ocean))continue
       if(room>11.5 || (room>4.7 && random()>.33) || random()>.36+colony*.625)continue
       const flowers=coast && colony>.73 && random()>.39
-      const h=.23+.45*random()
+      const h=.26+.45*random()+.13*mass
       const w=Math.min(room*.54,.43+.45*random())
-      const tint=choose(coast?grassland:floorFerns,random())
+      const tint=choose(coast&&mass<.66?grassland:floorFerns,random())
       patches.push({x,z,y:y-.061,w,h,d:w*.812,tint,band:flowers?1:0,angle:random()*6.283})
       continue
     }
     const gradeX=grade.rise(x,z,1,0,3),gradeZ=grade.rise(x,z,0,1,3)
     const slope=Math.hypot(gradeX,gradeZ)
     if(coast && y<1 && slope<.26)continue
-    if((cover===landUse.rock || slope>.61 || (room<5&&random()>.71))&&room>.938){
-      const bulk=coast?Math.min(y>56?1.21:4.6,.81+2.67*slope):.96
+    if((cover===landUse.rock || (slope>.61 && random()>.3+mass*.41) || (room<5&&random()>.76))&&room>.938){
+      const bulk=coast?Math.min(y>56?1.05:2.1,.61+1.84*slope):.96
       const w=Math.min(room*.53,(.325+random())*bulk)
       const h=w*(.45+.83*random())
-      patches.push({x,z,y:y-h*.19,w,h,d:w*(.415+.313*random()),band:3,tint:choose(stones,random()),
+      patches.push({x,z,y:y-h*.39-.17*slope,w,h,d:w*(.415+.313*random()),band:3,tint:choose(stones,random()),
         angle:Math.atan2(gradeX,gradeZ)+.65*(random()-.5)})
-    }else if(cover!==landUse.ocean && random()<colony*.952){
-      const w=Math.min(room*.63,.65+.886*random())
-      const h=w*(.542+.425*random())
-      patches.push({x,z,y:y-.118,w,h,d:w*(.68+.44*random()),band:2,
+    }else if(cover!==landUse.ocean && slope<.81 && random()<colony*.52+.65*mass){
+      const w=Math.min(room*.61,.497+.66*random()+.195*mass)
+      const h=w*(.792+.526*random())
+      patches.push({x,z,y:y-.08-.15*slope,w,h,d:w*(.68+.44*random()),band:2,
         tint:choose(coast?heath:floorFerns,random()),angle:6.28*random()})
     }
   }
@@ -157,7 +160,8 @@ export class Understory {
       plot(parent,'Fescue · bent blades',grass(false),this.stems,440),
       plot(parent,'Coastal poppies',grass(true),this.stems,130),
       plot(parent,'Undergrowth · leaf sprays',leafCards(true),this.branches,1120),
-      plot(parent,'Scree and outcrops',outcrop(),this.stone,1290),
+      plot(parent,'Scree and outcrops',outcrop(),this.stone,1000),
+      plot(parent,'Chaparral · branch and bud',twigs(true),this.stems,125),
     ]
     this.stems.onBeforeCompile=s=>{
       s.uniforms.uWind=this.wind
@@ -227,17 +231,19 @@ export class Understory {
           bank.set(key,patch)
         }
         for(const p of patch.items){
-          const band=this.bands[p.band]
-          if(band.count>=band.instanceMatrix.count)continue
           const u=p.x-x,v=p.z-z,d=u*u+v*v
           const limit=p.band===2?(this.high?98:49):far
           if(d>=limit*limit||!visible(u,v,7))continue
+          const buds=this.bands[4]
+          const band=p.band===2&&this.high&&d<22**2&&buds.count<buds.instanceMatrix.count?buds:this.bands[p.band]
+          if(band.count>=band.instanceMatrix.count)continue
           const fade=Math.min(1,(1-d/(limit*limit))*2.35)
           const c=Math.cos(p.angle),s=Math.sin(p.angle)
-          this.matrix.set(p.w*c,0,p.d*s,p.x,0,p.h*fade,0,p.y,-p.w*s,0,p.d*c,p.z,0,0,0,1)
+          const spread=(p.band===3?.96:1)*(.47+.53*fade)
+          this.matrix.set(spread*p.w*c,0,spread*p.d*s,p.x,0,p.h*fade,0,p.y,-spread*p.w*s,0,spread*p.d*c,p.z,0,0,0,1)
           const ix=band.count++
           band.setMatrixAt(ix,this.matrix)
-          band.setColorAt(ix,this.color.setHex(p.tint))
+          band.setColorAt(ix,this.color.setHex(p.tint).multiplyScalar(band===buds?1.54:1))
         }
       }
     }
