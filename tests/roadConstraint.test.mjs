@@ -321,3 +321,22 @@ test('the offline grid leaves a continuous launch corridor past each city landma
     index.dispose()
   }
 })
+
+test('332 km/h · signed F6 travel is continuous across an unlabelled two-tile motorway seam',()=>{
+  const f=fixture()
+  const east={...f.tile,x:f.tile.x+1}
+  const seam=f.frame.tilePosition(east).x
+  f.load([f.road([[seam-160,0],[seam,0]],{endNode:false,roadClass:'motorway'})])
+  f.load([f.road([[seam,0],[seam+160,0]],{startNode:false,roadClass:'motorway'},east)],'mock',east)
+  const {pose,walls,index}=f.simulate(seam-92,0)
+  const vx=332/3.6,h=.05/16
+  for(let i=0;i<640;i++){
+    const prev=pose.x
+    Object.assign(pose,walls.step({...pose,vx,vz:i<185?0:7},h))
+    assert.ok(pose.x>prev+.25 && pose.x<=prev+.30)
+    assert.ok(Math.abs(pose.z)<=5-halfWidth+1e-4)
+    assert.ok(!walls.recovering)
+  }
+  assert.ok(pose.x>seam+80)
+  index.dispose()
+})

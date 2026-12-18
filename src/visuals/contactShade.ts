@@ -1,3 +1,4 @@
+import { CoachResolve, coachShader } from './coachResolve'
 import { glassFilm } from './windshield'
 import {
   Vector3, DepthTexture, NearestFilter, UnsignedIntType, type PerspectiveCamera, type ShaderMaterial, type WebGLRenderTarget,
@@ -46,8 +47,7 @@ vec3 defocus(vec2 uv,vec3 original) {
   return mix(original,sum/weight,smoothstep(.45,1.44,extent/resolution.y));
 }
 
-float obscurance(vec2 uv) {
-  vec3 p = viewAt(uv);
+float obscurance(vec2 uv,vec3 p) {
   float depth = -p.z;
   // Derivatives give poor normals at depth discontinuities. Select the
   // closer neighbour in each axis. Flat surfaces never self-shadow.
@@ -92,6 +92,8 @@ export function contactShade(target: WebGLRenderTarget, material: ShaderMaterial
   depth.generateMipmaps = false
   target.depthTexture = depth
   const glass={value:new Vector3(-1,0,0)}
+  const coach=new CoachResolve()
+  Object.assign(material.uniforms,coach.uniforms)
   material.uniforms.uWindshield=glass
   const strength = { value:1 }
   const aperture={value:0},focus={value:7}
@@ -101,18 +103,20 @@ export function contactShade(target: WebGLRenderTarget, material: ShaderMaterial
   material.uniforms.uUnproject = { value:camera.projectionMatrixInverse }
   material.uniforms.uObscurance = strength
   material.fragmentShader = material.fragmentShader
-    .replace('void main()', shader + glassFilm + '\nvoid main()')
+    .replace('void main()', shader + coachShader + glassFilm + '\nvoid main()')
     .replace('gl_FragColor = SMAANeighborhoodBlendingPS( vUv, vOffset, tColor, tDiffuse );',
       `vec4 street = SMAANeighborhoodBlendingPS( vUv, vOffset, tColor, tDiffuse );
        float light = dot(street.rgb,vec3(.2126,.7152,.0722));
-       float shade = obscurance(vUv) * (1.-smoothstep(.44,1.48,light));
+       vec3 eye=viewAt(vUv);
+       float shade = obscurance(vUv,eye) * (1.-smoothstep(.44,1.48,light));
        street.rgb *= 1. - shade*vec3(1.,.955,.86);
        if (uAperture > .0) street.rgb=defocus(vUv,street.rgb);
        if(uWindshield.x>=0.)street.rgb=rainOnGlass(vUv,street.rgb);
-       gl_FragColor = street;`)
+       gl_FragColor = paintResolve(vUv,eye,street.rgb);`)
   return {
-    strength,aperture,focus,glass,
+    strength,aperture,focus,glass,coach,
     dispose() {
+      coach.dispose()
       // Three owns and releases the depth attachment with its render target.
       // Dispose first so the depth handle remains reachable during deletion.
       if (target.depthTexture === depth) {

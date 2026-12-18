@@ -4,7 +4,7 @@ import type { WeatherKind } from '../visuals/atmosphere'
 import type { RadioState } from '../audio/localRadio'
 import type { Google3dState } from '../map/google3dTiles'
 import type { Quality } from '../visuals/quality'
-import { garage, type VehicleModel } from '../vehicle/garage'
+import { garage, topSpeed, type VehicleModel } from '../vehicle/garage'
 import { garageOptions } from './vehicles'
 import { finishes, type Finish } from '../vehicle/coupe'
 import { cobaltCost } from '../game/cup'
@@ -90,7 +90,7 @@ export function driveSettingsMarkup() {
           <span>Automatic</span><kbd>V</kbd>
         </button>
       </div>
-      <small hidden>Q / E or LB / RB to shift. Accelerate through five gears.</small>
+      <small hidden>Shift with Q / E, LB / RB or the on-screen paddles.</small>
     </section>
     <section class="rf-panel-section rf-paint">
       <div class="rf-panel-heading"><h3>Paint finish</h3><span data-field="finish">Ember</span></div>
@@ -287,13 +287,15 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
         side.value = String(city.id === 'custom' ? city.driveSide : -1)
         showCustom()
       }
-      if(translated||transmission.dataset.shift!==String(state.manual)){
+      const gearing=garage[state.model].ratios.length
+      if(translated||transmission.dataset.shift!==String(state.manual)||transmission.dataset.gears!==String(gearing)){
         transmission.setAttribute('aria-pressed',String(state.manual))
         transmission.dataset.shift=String(state.manual)
-        transmission.querySelector('span')!.textContent=t(state.manual?'Manual · 5 speed':'Automatic')
+        transmission.dataset.gears=String(gearing)
+        transmission.querySelector('span')!.textContent=t(state.manual?'Manual':'Automatic')+' · '+gearing+t('‑speed')
         hint.hidden=!state.manual
       }
-      const title=t(garage[state.model].title)
+      const title=t(garage[state.model].title)+' · '+topSpeed(state.model)+' km/h'
       if (modelName.textContent!==title) modelName.textContent=title
       for (const choice of choices) {
         const active=String(choice.dataset.model===state.model)

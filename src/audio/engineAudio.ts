@@ -180,7 +180,8 @@ export class EngineAudio {
       return
     }
     const load = Math.min(1, Math.abs(throttle))*(reading?.coupling??1)
-    const v = Math.min(1, Math.abs(speed) / (120 / 3.6))
+    const air=Math.abs(speed)*3.6
+    const v=.81*Math.min(1,air/120)+.33*Math.min(1,air/332)
     const note = reading??engineNote(speed, load, this.gear)
     this.gear = note.gear
     // The short-stroke six uses three firing pulses per revolution and

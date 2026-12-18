@@ -1,5 +1,5 @@
 import {
-  HalfFloatType, Matrix4, PerspectiveCamera, type Scene, type Texture, UnsignedByteType,
+  HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, type Scene, type Texture, UnsignedByteType,
   Vector3, WebGLRenderTarget, type WebGLRenderer,
 } from 'three'
 
@@ -30,6 +30,8 @@ export class StreetMirror {
     if (!this.buffer) {
       this.buffer = new WebGLRenderTarget(Math.max(1,width), Math.max(1,height), {
         type: this.hdr ? HalfFloatType : UnsignedByteType,
+        generateMipmaps:this.water,
+        minFilter:this.water?LinearMipmapLinearFilter:LinearFilter,
       })
       this.buffer.texture.name = this.water?'Water · reflected skyline':'Wet street · projected city'
     }
@@ -42,11 +44,16 @@ export class StreetMirror {
     const forward = camera.getWorldDirection(this.aim)
     // Reproject the previous capture between movement samples. The shorter
     // interval while moving avoids lead/lag along the sides of the road.
-    const stationary = this.position.distanceToSquared(camera.position) < .006 && this.direction.dot(forward) > .99998
+    const displacement=this.position.distanceToSquared(camera.position)
+    const heading=this.direction.dot(forward)
+    const stationary=displacement<.006 && heading>.99998
+    // At 330 km/h even a short timer can hide five metres of travel.
+    // Limit spatial and angular drift as well as elapsed wall time.
+    const aligned=!this.water || displacement<1.45**2 && heading>.99978
     const cacheable = revision === this.revision && Number.isFinite(this.lastFrame) &&
       Math.abs(deck-this.deck) < .025 && camera.aspect === this.eye.aspect &&
       Math.abs(Math.min(133,camera.fov*1.13)-this.eye.fov) < .3
-    if (cacheable && (paused ? stationary : now-this.lastFrame < (this.water ? (stationary ? 230 : 63) : stationary ? 74 : 15))) return target.texture
+    if (cacheable && aligned && (paused ? stationary : now-this.lastFrame < (this.water ? (stationary ? 230 : 63) : stationary ? 74 : 15))) return target.texture
     this.deck = deck
 
     this.lastFrame = now

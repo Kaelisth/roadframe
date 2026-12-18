@@ -1,3 +1,5 @@
+import { swell } from './swell'
+import { waterOptics, reflectedShore, windTrains, goldenGateSea } from './waterOptics'
 import { stationHaze } from './aerial'
 import { Matrix4, type MeshLambertMaterial, type Texture, type Vector3 } from 'three'
 
@@ -5,18 +7,23 @@ import { Matrix4, type MeshLambertMaterial, type Texture, type Vector3 } from 't
  * is local, so shifting the city and mirroring the camera do not change it.
  * Only the four featured crossings need a second, slower planar capture. */
 export class WaterFinish {
+  private readonly spectrum={value:swell(128)}
   private phase={value:0}
   private projection={value:new Matrix4()}
   private target={value:null as Texture|null}
   private elevation={value:0}
 
-  get optics(){return {projector:this.projection,enabled:this.elevation,skyline:this.target,phase:this.phase}}
+  get optics(){return {uWaterWaves:this.spectrum,projector:this.projection,enabled:this.elevation,skyline:this.target,phase:this.phase}}
 
   constructor(surface:MeshLambertMaterial,chart:{value:Vector3},night:{value:number},style={value:0},valley={value:false}) {
+    // Smaller spectrum shared by river tiles, coastal basins and the
+    // Norwegian shelf. Its 87 KiB include the complete mip pyramid.
+    this.spectrum.value.name='Water · wind spectrum'
+    this.spectrum.value.anisotropy=4
     surface.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,{
         uStationGrade:valley,uRiverCity:style,uWaterTime:this.phase,uCurrentChart:chart,uWaterNight:night,
-        uRiver:this.target,uRiverMatrix:this.projection,uRiverPlane:this.elevation,
+        uWaterWaves:this.spectrum,uRiver:this.target,uRiverMatrix:this.projection,uRiverPlane:this.elevation,
       })
       shader.vertexShader=shader.vertexShader
         .replace('#include <common>',`#include <common>
@@ -38,6 +45,10 @@ export class WaterFinish {
           uniform vec3 uCurrentChart;
           uniform sampler2D uRiver;
           uniform mat4 uRiverMatrix;
+          ${waterOptics}
+          ${reflectedShore}
+          ${windTrains}
+          ${goldenGateSea}
           float whash(vec2 i){
             vec3 a=fract(vec3(i.xyx)*vec3(.1727,.1161,.1419));
             a+=dot(a,a.yzx+21.71);
@@ -54,33 +65,34 @@ export class WaterFinish {
             // Directional swells plus shorter, wind-driven capillary ripples.
             // Coordinates repeat every 8192 metres like the road chart.
             float t=uWaterTime;
-            vec2 q=vec2(p.x+p.y,p.y-p.x);
-            float longW=swell(q*vec2(.125,.25)+t*vec2(.08,-.19),vec2(1024.,2048.));
-            float chop=swell(q*vec2(.5,1.)+t*vec2(-.09,.39)+longW,vec2(4096.,8192.));
-            float wave=swell(p*vec2(1.,4.)+t*vec2(-.32,.35)+chop*1.4,vec2(8192.,32768.));
             float d=length(shore-cameraPosition);
+            float span=waterSpan(p,d);
+            vec2 q=vec2(p.x+p.y,p.y-p.x);
+            float fetchWave=swell(q*vec2(.015625,.03125)+t*vec2(.043,-.067),vec2(128.,256.))*resolveSwell(span,.038);
+            float longW=swell(q*vec2(.125,.25)+t*vec2(.08,-.19),vec2(1024.,2048.))*resolveSwell(span,.26)+.292*fetchWave;
+            float chop=swell(q*vec2(.5,1.)+t*vec2(-.09,.39)+longW,vec2(4096.,8192.))*resolveSwell(span,1.04);
+            float wave=swell(p*vec2(1.,4.)+t*vec2(-.32,.35)+chop*1.4,vec2(8192.,32768.))*resolveSwell(span,3.7);
+            vec2 wind=windSlope(p,t,span);
             float dusk=1.-abs(uWaterNight*2.-1.);
             float day=max(1.-2.*uWaterNight,0.);
             float dark=max(2.*uWaterNight-1.,0.);
             float pulse=chop*.56+longW+wave*(.53-.38*smoothstep(50.,250.,d));
-            vec3 n=normalize(vec3((longW-chop)*.19,1.,pulse*.22));
+            vec2 tilt=vec2((longW-chop)*.168,pulse*.193)+wind;
+            vec3 n=normalize(vec3(tilt.x,1.,tilt.y));
             float angle=clamp(dot(incident,n),0.,1.);
             float fresnel=pow(1.-angle,3.);
             vec3 sky=vec3(.31,.54,.76)*day+vec3(.64,.33,.24)*dusk+vec3(.038,.069,.132)*dark;
             vec3 light=vec3(.012,.132,.184)*day+vec3(.046,.071,.106)*dusk+vec3(.004,.016,.039)*dark;
             vec3 reflected=sky;
-            if (uRiverPlane>.5 && shore.y<-.6) {
+            if (uRiverPlane>.0 && shore.y<-.6) {
               vec4 clip=uRiverMatrix*vec4(shore,1.);
-              vec2 uv=clip.xy/max(.01,clip.w)*.5+.5;
-              uv+=vec2(chop*.012,pulse*.046)*mix(1.,.29,smoothstep(100.,680.,d));
-              float edge=max(abs(uv.x-.5),abs(uv.y-.5));
-              vec3 sampleLight=texture2D(uRiver,uv).rgb;
-              reflected=mix(sky,min(sampleLight,vec3(4.)),.94*(1.-smoothstep(.40,.5,edge)));
+              vec2 perturb=(vec2(chop*.012,pulse*.046)+wind*vec2(.052,.194))*mix(1.,.29,smoothstep(100.,680.,d));
+              reflected=shoreImage(uRiver,clip,sky,perturb,span,.94*uRiverPlane);
             }
             vec3 color=mix(light,reflected,.14+.71*fresnel);
-            float glint=pow(max(0.,dot(reflect(-incident,n),normalize(vec3(.48-1.31*dusk,.79-.54*dusk,-.47)))),132.);
+            float glint=sunGlitter(dot(reflect(-incident,n),normalize(vec3(.48-1.31*dusk,.79-.54*dusk,-.47))),132.,span);
             color+=glint*(day*vec3(2.9,2.7,1.96)+dusk*vec3(4.3,1.8,.54)+dark*vec3(.29,.42,.61));
-            return max(vec3(0.),color*(.97+pulse*.37));
+            return max(vec3(0.),color*(.97+pulse*.34+wind.y*.51));
           }`)
         .replace('#include <opaque_fragment>',`
           vec2 wp=shore.xz*uCurrentChart.z+uCurrentChart.xy;
@@ -108,15 +120,24 @@ export class WaterFinish {
               haze=max(0.,vFogDepth)*(.168*fogDensity+.63*weather);
             }
             gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-exp(-haze));
+            // The Golden Gate survey datum is sixty metres below deck.
+            if(waterType>.5 && abs(shore.y+60.)<.1){
+              vec3 eye=cameraPosition-shore;
+              float d=length(eye);
+              vec3 farSea=strait(eye,fogColor,d,1.-smoothstep(.01,.48,abs(uWaterNight-.52)),
+                smoothstep(.55,.96,uWaterNight),smoothstep(.0038,.0059,fogDensity));
+              gl_FragColor.rgb=mix(gl_FragColor.rgb,farSea,smoothstep(306.,554.,d));
+            }
             }
           #endif`)
     }
   }
 
-  reflect(texture:Texture|null,projection?:Matrix4) {
+  reflect(texture:Texture|null,projection?:Matrix4,strength=1) {
     this.target.value=texture
-    this.elevation.value=texture?1:0
+    this.elevation.value=texture?Math.max(0,Math.min(1,strength)):0
     if (projection) this.projection.value.copy(projection)
   }
+  dispose(){this.reflect(null);this.spectrum.value.dispose()}
   advance(dt:number) { this.phase.value=(this.phase.value+Math.min(.1,Math.max(0,dt)))%8192 }
 }

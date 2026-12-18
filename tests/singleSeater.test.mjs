@@ -107,18 +107,18 @@ test('F6 · automatic shifts have hysteresis, a torque cut, 9200 rpm protection 
   assert.equal(n.rpm,1740)
   assert.equal(n.line,9200)
   const seen=new Set()
-  for(let k=0;k<=120;k++){
+  for(let k=0;k<=332;k++){
     const before=n.gear
     gear.update(k/3.6,1,.012)
     seen.add(n.gear)
     if(before!==n.gear)assert.ok(n.coupling<.22)
     assert.ok(n.rpm>1200&&n.rpm<=9200)
   }
-  assert.equal(seen.size,5)
-  gear.update(95/3.6,0,.4)
-  assert.equal(n.gear,4)
-  gear.update(82/3.6,0,.1)
-  assert.equal(n.gear,3)
+  assert.equal(seen.size,8)
+  gear.update(274/3.6,1,.4)
+  assert.equal(n.gear,7)
+  gear.update(243/3.6,1,.1)
+  assert.equal(n.gear,6)
   gear.update(-4,0,.1)
   assert.equal(n.gear,0)
   gear.configure('gt')

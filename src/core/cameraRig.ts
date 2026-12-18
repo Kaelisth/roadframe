@@ -109,6 +109,8 @@ export class CameraRig {
       this.resetOrbit()
     } else if (!this.canOrbit) this.resetOrbit()
     const speedRatio = Math.min(1, Math.abs(speed) / (120 / 3.6))
+    const excess=Math.min(1,Math.max(0,(Math.abs(speed)*3.6-120)/212))
+    const highSpeed=excess*excess*(3-2*excess)
     const {compact}=this.grade?.lap?.exposure(car)??exposure(this.crossing,car)
     let targetFov: number
     switch (this.mode) {
@@ -175,7 +177,7 @@ export class CameraRig {
             this.eye.z-=e*delta*compact
           }
         }
-        targetFov = blend(56 + 9 * speedRatio,preset && preset.fov+(tower?4:preset===viewpoints.fuji?7:preset===viewpoints.monument?9:0)*tall)
+        targetFov = blend(56 + 9 * speedRatio + 5*highSpeed,preset && preset.fov+(tower?4:preset===viewpoints.fuji?7:preset===viewpoints.monument?9:0)*tall)
         break
       }
       case 'cockpit': {
@@ -184,13 +186,13 @@ export class CameraRig {
           const narrow=Math.max(0,Math.min(1,(1.235-this.camera.aspect)*1.4))
           this.eye.set(car.x-s*back,car.y+lift,car.z+c*back)
           this.target.set(this.eye.x+20*s,this.eye.y-1.484,this.eye.z-20*c)
-          targetFov=71+3*speedRatio+narrow*12
+          targetFov=71+3*speedRatio+narrow*12+3*highSpeed
           break
         }
         const seat = .36 * driveSide
         this.eye.set(car.x + c * seat, car.y + 1.11, car.z + s * seat)
         this.target.set(this.eye.x + 20 * s, this.eye.y - .40, this.eye.z - 20 * c)
-        targetFov = 70 + 5 * speedRatio
+        targetFov = 70 + 5 * speedRatio + 3*highSpeed
         break
       }
       case 'tiltshift': {

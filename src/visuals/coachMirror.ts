@@ -10,12 +10,21 @@ const faceAxes=[
   [0,-1,0,0,0,-1],[0,0,1,0,-1,0],[0,0,-1,0,-1,0],
 ] as const
 
-/** Local colour probe. Publish only a complete six-sided exposure. While
- * cruising slowly the new one is built in a second, bounded target. A
- * shutter press finishes missing faces before the offscreen print. */
+function smooth(lo:number,hi:number,x:number) {
+  const f=Math.min(1,Math.max(0,(x-lo)/(hi-lo)))
+  return f*f*(3-2*f)
+}
+
+/** Six faces do not represent the same instant if the car moves during
+ * capture. Use the local cube for parked/creeping detail and photographs,
+ * and the continuous, world-anchored facade survey while driving. The
+ * two existing captures double as a cross-fade pair during tile updates. */
 export class CoachMirror {
   readonly texture={value:null as Texture|null}
   readonly eye=new Vector3()
+  readonly previous={value:null as Texture|null}
+  readonly previousEye=new Vector3()
+  readonly transition={value:1}
   readonly mix={value:0}
   private readonly next=new Vector3()
   private readonly camera=new PerspectiveCamera(90,1,.31,244)
@@ -23,7 +32,8 @@ export class CoachMirror {
   private back?:WebGLCubeRenderTarget
   private cursor=0
   private version=-1
-  private idle=0
+  private exposure=0
+  private progress=1
   private frame=0
   private matches=false
 
@@ -34,7 +44,9 @@ export class CoachMirror {
   }
   get allocated(){return !!(this.front||this.back)}
   invalidate(){
-    this.cursor=this.idle=this.frame=0
+    this.cursor=this.exposure=this.frame=0
+    this.progress=this.transition.value=1
+    this.previous.value=null
     this.texture.value=null
     this.mix.value=0
     this.matches=false
@@ -42,21 +54,30 @@ export class CoachMirror {
   update(renderer:WebGLRenderer,scene:Scene,body:Object3D,car:Vector3,revision:number,
     hdr:boolean,dt:number,speed:number,photo:boolean,print:boolean,scale:number) {
     const velocity=Math.abs(speed)
-    const blend=photo?1:Math.max(0,Math.min(1,(17-velocity)/7))
-    this.mix.value=0
-    if(!blend || !body.visible){
-      if(this.cursor || this.texture.value)this.invalidate()
+    if(!body.visible){ this.invalidate(); return }
+    // Parallax is reliable only near the captured position. Fade the probe
+    // with both displacement and speed. Never display rolling cube swaps.
+    const delta=this.texture.value?Math.hypot(this.eye.x-car.x,this.eye.y-car.y-.982,this.eye.z-car.z):Infinity
+    const instant=print||photo
+    const still=instant||velocity<.28
+    const blend=instant?1:(1-smooth(.45,4.4,velocity))*(1-smooth(.085,1.35,delta))
+    this.exposure=this.texture.value?Math.min(blend,this.exposure+Math.min(.12,dt*2.1)):0
+    this.mix.value=this.exposure
+    this.progress=instant?1:Math.min(1,this.progress+Math.min(.12,dt*2.2))
+    this.transition.value=smooth(0,1,this.progress)
+    if(this.progress===1)this.previous.value=null
+    if(!still){
+      this.frame=this.cursor=0
+      // A different location needs a new *complete* cube at the next stop.
+      if(delta>.12)this.matches=false
       return
     }
-    if(this.texture.value)this.mix.value=blend
-    this.idle+=dt
-    // A static view gets a slow refresh for moving vehicles and video
-    // signs. A still photograph freezes the environment between changes.
     if(this.version!==revision)this.matches=false
-    const delta=(this.eye.x-car.x)**2+(this.eye.z-car.z)**2
-    const moving=velocity>.4 && !photo
-    if(this.cursor===0 && this.matches && delta<(moving?1.96:.0625) &&
-      (photo || this.idle<4.5))return
+    if(this.cursor && (this.version!==revision || Math.hypot(this.next.x-car.x,this.next.z-car.z)>.12))this.cursor=0
+    if(this.progress<1 || (!this.cursor && this.matches && delta<.12)) {
+      if(instant && this.texture.value)this.mix.value=this.exposure=1
+      return
+    }
     if(!print && this.frame>0){this.frame--;return}
     if(this.cursor===0) {
       this.next.copy(car)
@@ -99,12 +120,16 @@ export class CoachMirror {
     }
     if(this.cursor===6) {
       const prior=this.front
+      if(!instant && this.texture.value && this.exposure>0){
+        this.previous.value=this.texture.value
+        this.previousEye.copy(this.eye)
+        this.progress=this.transition.value=0
+      } else if(instant) this.mix.value=this.exposure=1
       this.front=this.back
       this.back=prior
       this.eye.copy(this.next)
       this.texture.value=this.front.texture
-      this.mix.value=blend
-      this.idle=this.cursor=0
+      this.cursor=0
       this.matches=this.version===revision
     }
     // At most one extra low-resolution view in a driving frame.

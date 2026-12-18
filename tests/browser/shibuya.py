@@ -236,11 +236,11 @@ def run(args):
                 for i,z in enumerate((-24,52,146)):
                     info=page.evaluate(SOUTH,z)
                     print("driving",json.dumps(info),flush=True)
-                    assert info["z"]>=z and info["drift"]<3.3 and info["gap"]<=1.69, info
+                    assert info["z"]>=z and info["drift"]<3.3 and info["gap"]<=info["peak"]/72+.023, info
                     if i==2:
                         click("[data-quality=fast]")
                     east_view(["station","underpass","route246"][i])
-                assert info["peak"]>=112
+                assert info["peak"]>=150
                 travel("paris")
                 assert not page.evaluate("cityProbe.scene.getObjectByName('Shibuya · Meiji road survey')!==undefined")
                 travel("meiji")

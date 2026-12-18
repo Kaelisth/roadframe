@@ -44,7 +44,7 @@ CLOCK = """
   }
   run.summary=()=>({
     metres:run.metres,maxStep:run.maxStep,shifts:run.jumps,error:run.relativeError,
-    top:Math.max(...run.speeds), minCruise:Math.min(...run.speeds.slice(120)),
+    top:Math.max(...run.speeds), minCruise:Math.min(...run.speeds.slice(440)),
     address:[...run.tiles],frames:graphicsProbe.frame
   })
 })()
@@ -73,6 +73,7 @@ def check(url):
 
             def render(n=1):
                 page.evaluate("n=>runDrive.advance(n,true)",n)
+                assert page.evaluate('cityProbe.renderer.getContext().getError()')==0
 
             def ready():
                 page.wait_for_function("()=>{runDrive.advance(1);return cityProbe.snap().tiles===9}",polling=60)
@@ -100,14 +101,14 @@ def check(url):
             page.keyboard.up('w')
             page.keyboard.up('Shift')
             result=page.evaluate('runDrive.tracking=false;runDrive.summary()')
-            assert result['top']==120 and result['minCruise']>=119, result
-            assert result['metres']>2750 and result['shifts']>=1, result
-            assert result['maxStep']<1.67 and result['error']<.01, result
-            assert len(result['address'])>=3 and result['frames']>=19, result
+            assert result['top']==268 and result['minCruise']>=267, result
+            assert result['metres']>5900 and result['shifts']>=2, result
+            assert result['maxStep']<3.723 and result['error']<.01, result
+            assert len(result['address'])>=6 and result['frames']>=19, result
             print('Seams and floating origin passed',result,flush=True)
 
             page.keyboard.down('Space')
-            page.evaluate('runDrive.advance(80)')
+            page.evaluate('runDrive.advance(160)')
             page.keyboard.up('Space')
             page.keyboard.press('r')
             page.evaluate('runDrive.advance(32)')
@@ -124,13 +125,14 @@ def check(url):
                             ('camera','cockpit'),('camera','tiltshift'),('camera','chase'),
                             ('weather','clear'),('quality','fast'),('mode','mock')]:
                 select(key,val)
+                if key=='mode':ready()
                 render()
             assert page.evaluate('cityProbe.snap().tiles')==9
+            assert page.evaluate("cityProbe.tiles().every(t=>cityProbe.tileSources.get(t.name)==='mock')")
             page.evaluate("dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false}))")
             res=page.evaluate('({gl:graphicsProbe.resources(),three:cityProbe.renderer.info.memory})')
             assert not any(res['three'].values()) and not any(res['gl']['alive'].values()),res
-            for key in ['Buffer','VertexArray','Renderbuffer','Program']:
-                assert not res['gl']['unreleased'][key],res
+            assert not any(res['gl']['unreleased'].values()),res
             assert not errors,errors
             print('Driving, recentering, settings changes and shutdown passed',res,flush=True)
         finally:

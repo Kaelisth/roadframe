@@ -32,12 +32,12 @@ function panels(...parts: BufferGeometry[]) {
   return merge(parts)
 }
 
-// Fine shop lights would disappear in the low-frequency PMREM used by the city.
-// Sample a higher-frequency strip of window and luminaire reflections in the clear coat.
+// In motion the clear coat integrates a slightly wider cone of incident
+// light. The shader never derives reflected radiance from wheel rotation.
 const driverClip=`#include <project_vertex>
   if(uSeat && panelId>=7.)gl_Position=vec4(2.,2.,2.,1.);
 `
-function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number},style:{value:number},pearl:{value:Color},wrap:{value:number},studio:boolean,stencil:typeof sidewall,seat:{value:boolean}) {
+function lacquer(strip: CityStrip, night: {value:number}, style:{value:number},pearl:{value:Color},wrap:{value:number},studio:boolean,stencil:typeof sidewall,seat:{value:boolean}) {
   const material = new MeshPhysicalMaterial({
     side: DoubleSide, vertexColors: true, color: finishes.ember,
     metalness: .53, roughness: .25,
@@ -58,7 +58,6 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
     shader.uniforms.uStudio={value:studio?1:0}
     shader.uniforms.uCarStyle=style
     shader.uniforms.uCarNight = night
-    shader.uniforms.uTravel = travel
     shader.uniforms.uGlazing = { value: new Color(0x1c2b38) }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float surfaceId, panelId; uniform bool uSeat;\nvarying float vGlass; varying float vRegion;\nvarying vec3 vPanel;')
@@ -68,7 +67,7 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
       .replace('#include <common>', `#include <common>
         varying vec3 vPanel;
         varying float vGlass, vRegion;
-        uniform float uCarNight, uTravel, uCarStyle, uWrap, uStudio;
+        uniform float uCarNight, uCarStyle, uWrap, uStudio;
         uniform vec3 uGlazing, uPearl;
         uniform sampler2D uStencil;
         float stencil(vec2 uv,float from,float to){
@@ -149,10 +148,14 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
         }
         diffuseColor.rgb = mix(diffuseColor.rgb,uGlazing,vGlass);
         #include <color_fragment>`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness,.123,vGlass);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness,.135,vGlass)+.04*smoothstep(2.,42.,uStreetSpeed);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness,.24,vGlass);')
       .replace('#include <lights_physical_fragment>', ShaderChunk.lights_physical_fragment
-        .replace('= clearcoatRoughness;', '= mix(clearcoatRoughness,.045,vGlass);'))
+        .replace('= clearcoatRoughness;', `= mix(clearcoatRoughness,.045,vGlass);
+          // The inspection studio has a stationary camera and broad lights.
+          // In the street, integrate a finite disk as the body moves.
+          material.clearcoatRoughness=max(material.clearcoatRoughness,
+            (1.-uStudio)*(mix(.126,.102,vGlass)+.058*smoothstep(2.,44.,uStreetSpeed)));`))
       .replace('#include <opaque_fragment>', `
         vec3 ray = normalize(vViewPosition);
         vec3 world = inverseTransformDirection(reflect(-ray, normal), viewMatrix);
@@ -162,22 +165,15 @@ function lacquer(strip: CityStrip, night: {value:number}, travel: {value:number}
         float phi = pano.x*6.283185;
         float offset = vPanel.z*.034 + .052*sin(phi*4.) + .015*vPanel.x;
         float h = pano.y + offset;
-        float x = pano.x*72. + vPanel.x*.76 + sin(phi)*sin(uTravel)*.34;
-        float floorNo = h*11.;
-        vec2 pane = fract(vec2(x,floorNo));
-        vec2 cell = floor(vec2(x,floorNo));
-        float hash = fract(sin(dot(cell,vec2(57.,91.)))*8641.);
-        float lit = smoothstep(.08,.21,pane.x)*(1.-smoothstep(.86,.98,pane.x)) *
-          smoothstep(.12,.3,pane.y)*(1.-smoothstep(.62,.85,pane.y));
-        lit *= smoothstep(.05,.19,h)*(1.-smoothstep(.48,.71,h))*smoothstep(.55,.88,hash);
-        lit *= 1.-smoothstep(.18,1.3,fwidth(x)+fwidth(floorNo));
-        float canopy = stripLight(h,.32+.12*cos(phi*3.),.052);
-        float rim = stripLight(h,.18,.04)*(.5+.5*sin(phi*11.));
-        float overhead = stripLight(world.y,.81+.08*cos(phi*2.),.028);
-        vec3 streak = vec3(.48,.76,1.0)*(1.7*canopy + .83*overhead)
-                    + vec3(1.,.64,.32)*rim*2.8;
-        streak += lit*mix(vec3(1.,.45,.17),vec3(.41,.83,1.),step(.75,hash))*2.75;
-        outgoingLight += streak*fresnel*(.5+.65*uCarNight)*(1.-.95*uCoatMix)*(1.-uStudio);
+        // Broad, stationary sky lobes. Fine windows below come only from
+        // actual walls, so the effect disappears naturally in open country.
+        float blur=.032*smoothstep(2.,40.,uStreetSpeed);
+        float canopy = stripLight(h,.32+.12*cos(phi*3.),.096+blur);
+        float rim = stripLight(h,.18,.064+blur)*(.68+.32*sin(phi*5.));
+        float overhead = stripLight(world.y,.81+.08*cos(phi*2.),.074+blur);
+        vec3 streak = vec3(.48,.76,1.)*(.82*canopy+.38*overhead)
+                    + vec3(1.,.64,.32)*rim*.91;
+        outgoingLight += streak*fresnel*(.45+.51*uCarNight)*(1.-.9*uCoatMix)*(1.-uStudio);
         outgoingLight += diffuseColor.rgb*(1.-vGlass)*(.19+.23*max(0.,-world.y))*uCarNight;
         outgoingLight *= mix(.56,1.,smoothstep(.16,.63,vPanel.y));
         // Rear demister in glass space. Analytic coverage survives pixel-size
@@ -325,7 +321,7 @@ export class Coupe {
   private lastSpin = NaN
 
   constructor(studio=false) {
-    this.paint=lacquer(this.strip,this.night,this.travel,this.style,this.pearl,this.wrap,studio,()=>this.rubber??=sidewall(),this.seat)
+    this.paint=lacquer(this.strip,this.night,this.style,this.pearl,this.wrap,studio,()=>this.rubber??=sidewall(),this.seat)
     const parts = makeBodywork()
     this.body.name = 'Coupe · sprung body'
     this.shell=new Mesh(panels(parts.paint,parts.glass),this.paint)

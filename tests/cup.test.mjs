@@ -262,3 +262,37 @@ test('a sanctioned event keeps the pedestrian platoons off the road and releases
   }
   assert.fail('Crossing still closed')
 })
+
+test('Pro cars use the grid power class, reach its high gears and independently brake for a tight bend',async t=>{
+  const {topSpeed}=await load('vehicle/garage')
+  function run(model,curve=false,width=14,dt=.05,later=model) {
+    const road=straight(width,2200)
+    if(curve){
+      road.path.push({...road.path[1],s:2450,x:250})
+      road.length+=250
+    }
+    const start={...driver,model}
+    const game=makeGame(road,'pro',start)
+    const car=game.race.cars[2]
+    let peak=0,braked=false,turn=100
+    for(let i=0;i<Math.ceil(62/dt)&&!car.finish;i++){
+      game.update(dt,{...start,model:later})
+      peak=Math.max(peak,car.speed)
+      if(car.s>1700&&car.s<2120&&car.braking)braked=true
+      if(Math.abs(car.s-2200)<2.1)turn=Math.min(turn,car.speed)
+    }
+    assert.ok(car.finish)
+    return {peak:peak*3.6,turn,braked,finish:car.finish}
+  }
+  const f6=run('f6')
+  for(const model of ['s72','gt','apex','f6']){
+    const race=model==='f6'?f6:run(model)
+    assert.ok(Math.abs(race.peak-topSpeed(model)*.978)<.05)
+    t.diagnostic(`${model} Pro · ${race.peak.toFixed(1)} km/h, ${race.finish.toFixed(2)} s`)
+    assert.ok(Math.abs(run(model,false,14,1/60).finish-race.finish)<.08)
+  }
+  assert.deepEqual(run('f6',false,14,.05,'s72'),f6)
+  assert.ok(run('f6',false,6).peak<f6.peak*.62)
+  const corner=run('f6',true)
+  assert.ok(corner.peak>320&&corner.turn<9&&corner.braked)
+})

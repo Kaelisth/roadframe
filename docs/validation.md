@@ -4,7 +4,50 @@
 
 生产包在 Linux、Node.js 24.22.3、Chromium 156 / SwiftShader、Playwright WebKit 26.5 和 Firefox 153 下验证。下表中的浏览器检查使用打包后的应用。另用 Vite 开发服务验证涩谷实时地图、两条模块 Worker、设置地图标记后立即起步及关闭页面时的清理。测试脚本只在测试标签页注入观测器，生产网页不暴露调试对象。截图来自实际渲染画面。
 
-## 明治通与首都高速 3 号涩谷线
+## 极速、车顶和水面
+
+以下记录来自 Chromium / SwiftShader 运行的生产包。使用固定模拟步长，指定帧实际渲染到 WebGL。耗时是游戏内计时，不能据此推算设备帧率。
+
+- `tests/browser/fullThrottle.py` 在金门大桥内置路网从静止全油门起步，只按 W。F6 在约 13.9 秒时显示 332 km/h，八挡。50 ms 帧间最大位移 4.612 米以内。随后按 S 制动约 192 米，再切换画质、三种视角和窗口尺寸。
+- `tests/browser/drive.py` 在确定性街区用 GT 连续跑过七张中心瓦片，约 6.35 km，稳定在 268 km/h。三次移动原点时相机相对位置的最大偏差小于 10⁻¹⁰ 米。开关道路边界八次后回到原始几何体数。再切源、切天气和视角，等待九张新来源瓦片驻留后关闭页面。
+- `tests/browser/shibuya.py --east` 在 846 × 494 桌面和 387 × 805 触屏模拟下开过车站东口、高架下方和国道 246 路口。两次峰值 206 km/h，三段路的最大横向偏差不超过 0.93 米。切换 Fast、传送巴黎并返回，关闭后几何体和纹理均为零。
+- `tests/garage.test.mjs` 比较六种车型在 20、60、144 Hz 下的加速与制动。`tests/cup.test.mjs` 检查专业组的动力、不同路宽与入弯制动、发车后切换车型时的配速一致性。2.2 km 宽直道上，四组最快对手分别达到 199.5、262.1、299.3 和 324.7 km/h。
+- `tests/optics.test.mjs` 检查立面采样、停驶反射、浮动原点、切城清理、阴影坐标、车身深度、裁剪位置及渲染失败时的状态恢复。不同分辨率下用投影矩阵验证亚像素对齐，最高测试到 2730 × 1536 横屏、1080 × 2100 竖屏。
+
+### 反光的连续性
+
+`tests/browser/reflections.py` 使用固定 30 Hz 时钟，采集不含界面文字的 WebGL 画布。明治通使用 576 × 360 的原车追尾镜头，从静止踩下油门，逐帧跟踪同一组车身顶点，投影后以 σ = 0.63 像素的高斯核和双线性插值采样。水面使用 480 × 302 的固定朝向检查镜头，沿海岸匀速移动，比较固定矩形中的像素。前后版本使用相同视点、光照、时钟、取样区域和序列长度。
+
+表中亮度按 sRGB 码值加权，范围 0–255。变化量为相邻两帧样本亮度差的绝对值均值。大幅变化占比统计差值超过 16 的样本。两项均包含真实运动和遮挡变化，不能直接视为纯闪烁率。对照版本是 `73c0613`。
+
+| 场景 | 帧数 × 每帧采样点 | 变化量，原版 → 本版 | 大幅变化，原版 → 本版 |
+| --- | ---: | ---: | ---: |
+| 明治通，GT 车顶 | 27 × 153 | 11.12 → 4.39 | 23.33% → 3.67% |
+| 明治通，GT 后窗 | 27 × 164 | 4.33 → 1.89 | 5.39% → 0.05% |
+| 明治通，Fast 车顶 | 20 × 153 | 17.19 → 8.20 | 41.90% → 15.45% |
+| 明治通，Fast 后窗 | 20 × 164 | 5.47 → 2.79 | 6.93% → 1.64% |
+| 金门大桥，黄昏海面 | 25 × 7208 | 7.08 → 0.33 | 9.22% → 0.03% |
+| 挪威海岸，横向涌浪 | 19 × 7684 | 6.45 → 1.24 | 9.23% → 0.12% |
+
+金门大桥的取样区域平均亮度从 183.0 变为 183.9。另用短序列检查大苏尔太平洋海岸、东京湾、摩纳哥港和河口湖。脚本还检查画面明暗层次与 WebGL 错误。完整驾驶测试在主动释放上下文前核对 Buffer、Texture、VertexArray、Framebuffer、Renderbuffer 和 Program 的创建与删除，记录均归零。
+
+```sh
+base=http://127.0.0.1:3000/
+python tests/browser/fullThrottle.py "$base"
+python tests/browser/drive.py "${base}?source=mock&quality=fast&car=gt&lang=en"
+python tests/browser/shibuya.py "$base" --east
+python tests/browser/shibuya.py "$base" --east --phone
+python tests/browser/reflections.py "$base" --city meiji --frames 27
+python tests/browser/reflections.py "$base" --city meiji --fast --frames 20
+python tests/browser/reflections.py "$base" --city gate --frames 25
+python tests/browser/reflections.py "$base" --city atlantic --frames 19
+for site in bixby rainbow monaco fuji
+do
+  python tests/browser/reflections.py "$base" --city "$site" --frames 7 || exit 1
+done
+```
+
+## 明治通与首都高速 3 号涩谷线（早期版本）
 
 `tests/browser/shibuya.py` 使用生产包与内置 OSM 底图，`--east` 从车站东口往南开，`--express` 从青山侧上高速。两条路线各跑一次桌面和一次 `--phone` 竖屏。这里是包含后处理的指定单帧，Fast 帧取自沿途不同地点。SwiftShader 只用于检查绘制内容和资源生命周期，无法代表真机帧率。
 
@@ -133,7 +176,7 @@ npm run bundle
 | --- | --- |
 | `cityVisuals.py --live` | 四城真实瓦片、四座地标锚点及屋顶重叠检查，路缘地砖、女儿墙、灯牌和电影效果。地标锚点上方均无普通建筑屋顶。纽约航拍视口移至帝国大厦附近。 |
 | `roadTrips.py --live` | 模拟标准手柄，四城各从预设点吸附上路。起步道路分别为 tertiary、service、secondary、primary。各行驶约 14.7 m 后达到 54 km/h，单次位移最大约 0.75 m。 |
-| `drive.py` | 模拟道路，50 ms 固定时间步，最高 120 km/h，约 2.97 km，经过四个瓦片地址和一次原点移动。相机与车的水平相对位置误差小于 10⁻¹⁰ m。八轮边界开关后几何数恢复到 27。 |
+| `drive.py`（早期动力配置） | 模拟道路，50 ms 固定时间步，最高 120 km/h，约 2.97 km，经过四个瓦片地址和一次原点移动。相机与车的水平相对位置误差小于 10⁻¹⁰ m。八轮边界开关后几何数恢复到 27。 |
 | `quality.py` | 三种时段下切换 High 与 Fast，检查像素比上限、干湿路面帧缓冲差异和释放。追加 `--ldr` 模拟无法渲染至浮点颜色附件的 WebGL 2 设备，同一套检查通过且 `gl.getError()` 为 `NO_ERROR`。 |
 | `devices.py` | Chromium 触摸事件测试三指油门、转向和高速档，校验中断松手、雨天驾驶舱、语言切换、车漆、自定义城市和干净画面。方向和踏板均可命中，控件无重叠。 |
 | `immersion.py` | 传送、左右行、视角、雨滴与雨刮、天气同步、声音和电台播放及失败回退。天气和电台用可重复的响应及音频样本。 |

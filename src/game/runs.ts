@@ -248,7 +248,7 @@ export class CityRuns {
     if(tour)this.cruise=new Cruise(trip.legs[0].route,driver.driveSide??-1)
     else if(trip.cup){
       this.startLine={...driver}
-      this.race=new Race(path,this.active.checks,trip.cup,driver.driveSide??-1)
+      this.race=new Race(path,this.active.checks,trip.cup,driver.driveSide??-1,driver.model)
       this.active.guide.pack=this.race.cars
     }
     else if(this.active.schedule)this.startLine={...driver}

@@ -6,6 +6,7 @@ import { pageMesh } from './pages'
 import data from '../data/atlas/habitat/basin.bin?url'
 import { readPacked } from '../map/archive'
 import { composeAtmosphere, type LightingPreset, type WeatherKind } from './atmosphere'
+import { reflectedShore, waterOptics, windTrains } from './waterOptics'
 import type { WaterFinish } from './water'
 
 /** Mapzen relief and OpenStreetMap tidal contours. The triangle depth
@@ -68,8 +69,11 @@ const vertexShader=/*glsl*/`
     tide=step(residue.r,0.);
     vec3 v=(modelViewMatrix*vec4(position,1.)).xyz;
     float d=length(v),r=max(0.,d-560.);
-    v*=min(1.,(560.+1000.*r/(r+1200.))/max(.01,d));
+    // Preserve w: the projected chart must remain perspective-correct
+    // across kilometre-long triangles as the eye moves along the coast.
+    float scale=min(1.,(560.+1000.*r/(r+1200.))/max(.01,d));
     gl_Position=projectionMatrix*vec4(v,1.);
+    gl_Position.z+=projectionMatrix[3][2]*(1./max(.00001,scale)-1.);
   }`
 
 const fragmentShader=/*glsl*/`
@@ -104,14 +108,20 @@ const fragmentShader=/*glsl*/`
     f=f*f*(3.-2.*f);
     return mix(mix(seed(i),seed(i+vec2(1.,0.)),f.x),mix(seed(i+vec2(0.,1.)),seed(i+vec2(1.)),f.x),f.y)-.5;
   }
+  ${waterOptics}
+  ${windTrains}
+  ${reflectedShore}
   vec3 inlet(float dist){
     vec2 uv=chart.xz;
     vec2 q=vec2(uv.x-.68*uv.y,uv.y+.68*uv.x);
-    float swell=ripple(q*vec2(.049,.131)+phase*vec2(.12,-.22));
-    float roll=ripple(q*vec2(.22,.56)+phase*vec2(-.21,.32)+swell);
-    float cap=ripple(q*vec2(.859,1.67)+phase*vec2(.37,.64)+roll*1.63);
+    float span=waterSpan(uv,dist);
+    float fetchWave=ripple(q*vec2(.009,.018)+phase*vec2(.043,-.092))*resolveSwell(span,.022);
+    float swell=ripple(q*vec2(.049,.131)+phase*vec2(.12,-.22))*resolveSwell(span,.147)+fetchWave*.33;
+    float roll=ripple(q*vec2(.22,.56)+phase*vec2(-.21,.32)+swell)*resolveSwell(span,.629);
+    float cap=ripple(q*vec2(.859,1.67)+phase*vec2(.37,.64)+roll*1.63)*resolveSwell(span,1.98);
     float wind=roll*.51+swell+.27*cap;
-    vec3 n=normalize(vec3((swell-roll)*.113,1.,.131*wind));
+    vec2 detailWave=windSlope(uv,phase,span)*.81;
+    vec3 n=normalize(vec3((swell-roll)*.113+detailWave.x,1.,.131*wind+detailWave.y));
     vec3 r=reflect(-normalize(viewRay),n);
     float grazing=pow(1.-clamp(dot(normalize(viewRay),n),0.,1.),4.);
     vec3 base=mix(mix(vec3(.018,.114,.142),vec3(.071,.066,.081),dusk),vec3(.005,.016,.038),dark);
@@ -124,15 +134,12 @@ const fragmentShader=/*glsl*/`
     #endif
     vec3 sky=mix(mix(vec3(.316,.517,.802),vec3(.593,.298,.18),dusk),vec3(.047,.071,.139),dark);
     vec3 reflection=mix(sky,mist,.44*grazing);
-    if(enabled>.5){
+    if(enabled>.0){
       vec4 p=projector*vec4(cameraPosition-viewRay,1.);
-      vec2 v=p.xy/max(.01,p.w)*.5+.5;
-      v+=vec2(.011*roll,.055*wind)*mix(1.,.19,smoothstep(40.,1240.,dist));
-      float edge=max(abs(v.x-.5),abs(v.y-.5));
-      vec3 mirrored=texture2D(skyline,v).rgb;
-      reflection=mix(reflection,min(mirrored,vec3(3.)),.89*(1.-smoothstep(.414,.498,edge)));
+      vec2 perturb=(vec2(.011*roll,.055*wind)+detailWave*vec2(.07,.24))*mix(1.,.19,smoothstep(40.,1240.,dist));
+      reflection=shoreImage(skyline,p,reflection,perturb,span,.89*enabled);
     }
-    float glow=pow(max(.0,dot(r,sun)),91.);
+    float glow=sunGlitter(dot(r,sun),91.,span);
     vec3 fleck=mix(vec3(3.51,3.09,2.14),vec3(5.73,2.14,.58),dusk)*glow*(1.-.89*dark);
     vec3 sea=(mix(base,reflection,.206+.72*grazing)+fleck)*(.92+.3*wind+.077*cap);
     #ifdef RIVIERA

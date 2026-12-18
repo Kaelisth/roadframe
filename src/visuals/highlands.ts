@@ -1,3 +1,4 @@
+import { goldenGateSea } from './waterOptics'
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, ShaderMaterial, Vector3 } from 'three'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
 import { atmospheres, composeAtmosphere, type LightingPreset, type WeatherKind } from './atmosphere'
@@ -43,7 +44,7 @@ function mountainMaterial(fuji:boolean) {
     },
     side:DoubleSide,
     vertexShader:/*glsl*/`
-      varying vec3 slope, ridge;
+      varying vec3 slope, ridge, waterEye;
       varying float distanceM;
       uniform float datum, sea;
       void main(){
@@ -59,14 +60,17 @@ function mountainMaterial(fuji:boolean) {
         float r=length(eye), a=max(0.,r-560.);
         // Compress *distance along the viewing ray* only. Preserve bearing,
         // elevation angle and depth order without extending the 2.6 km frustum.
-        eye*=min(1.,(560.+1000.*a/(a+1200.))/max(.01,r));
+        waterEye=cameraPosition-p;
+        float contraction=min(1.,(560.+1000.*a/(a+1200.))/max(.01,r));
         gl_Position=projectionMatrix*vec4(eye,1.);
+        gl_Position.z+=projectionMatrix[3][2]*(1./max(.00001,contraction)-1.);
       }`,
     fragmentShader:/*glsl*/`
-      varying vec3 slope, ridge;
+      varying vec3 slope, ridge, waterEye;
       varying float distanceM;
       uniform vec3 haze, towardSun;
       uniform float night, dusk, storm, sea;
+      ${goldenGateSea}
       float hill(vec2 p) {
         vec3 s=fract(vec3(p.xyx)*vec3(.2131,.1417,.1367));
         s+=dot(s,s.yzx+37.7);
@@ -121,7 +125,10 @@ function mountainMaterial(fuji:boolean) {
           vec3 volcanic=mix(vec3(.041,.087,.17),vec3(.168,.099,.147),dusk)*(1.-.84*night);
           color=mix(color,volcanic,smoothstep(900.,3800.,d)*(1.-snow)*.55);
         }
-        gl_FragColor=vec4(mix(color,highHaze,air),1.);
+        vec3 result=mix(color,highHaze,air);
+        if(sea<1. && shore>.0)
+          result=mix(result,strait(waterEye,haze,length(waterEye),dusk,night,storm),shore);
+        gl_FragColor=vec4(result,1.);
       }`,
   })
 }

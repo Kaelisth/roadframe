@@ -1,12 +1,13 @@
-import type { VehicleModel } from './garage'
+import { garage, type VehicleModel } from './garage'
 
 const upshifts = [8.5, 15, 22, 29]
 const ratios = [3.35, 2.25, 1.65, 1.30, 1.04]
 
-/** Shaft speed in RPM. Different downshift points keep the engine from hunting on a threshold. */
+/** Generic five-speed monitor for callers without a car (e.g. the audio
+ * preview). Instrumented vehicles pass a full TachReading instead. */
 export function engineNote(speed: number, throttle: number, previousGear: number) {
   const v = Math.abs(speed)
-  let gear = previousGear
+  let gear = Math.max(0,Math.min(upshifts.length,previousGear))
   while (gear < upshifts.length && v > upshifts[gear]) gear++
   while (gear && v < upshifts[gear - 1] - 1.8) gear--
   if (speed < -.1) gear = 0
@@ -14,16 +15,6 @@ export function engineNote(speed: number, throttle: number, previousGear: number
   return { gear, rpm: Math.min(6100, rpm) }
 }
 
-/** Rolling speed in km/h at the tachometer's red line. Every ratio is
- * referenced to the same collision and rolling radius as the exterior. */
-const transmissions={
-  f6:     {line:9200,cut:.085,ratios:[44,64,82,102,124]},
-  r4:     {line:6550,cut:.117,ratios:[31,51,74,98,122]},
-  gt:     {line:6500,cut:.143,ratios:[37,59,82,105,127]},
-  apex:   {line:6900,cut:.096,ratios:[42,62,81,102,124]},
-  spyder: {line:6600,cut:.161,ratios:[34,56,80,104,132]},
-  s72:    {line:6020,cut:.236,ratios:[35,57,83,107,130]},
-}
 export type ShiftStatus='off'|'stopped'|'redline'|'limit'|'busy'|'shifted'
 export interface TachReading {
   /** Zero-based forward ratio, independent of the reverse indicator. */
@@ -41,22 +32,24 @@ export function gearText(speed:number,throttle:number,note:Pick<TachReading,'gea
   return Math.abs(speed)<.1&&!throttle?'N':String(note.gear+1)
 }
 
-/** Sequential five-speed with automatic launch clutch. One authoritative
+/** Sequential transmission with automatic launch clutch. One authoritative
  * rotating shaft drives sound, the HUD and both kinds of cabin. */
 export class Gearbox {
-  private model: keyof typeof transmissions='gt'
+  private model: VehicleModel='gt'
   private cut=0
   private fraction=0
   private wasAutomatic=true
   private coupledRPM=810
-  readonly reading:TachReading={gear:0,rpm:810,manual:false,light:false,coupling:1}
+  readonly reading:TachReading={gear:0,rpm:810,line:garage.gt.line,manual:false,light:false,coupling:1}
   selected=false
   assisted=false
   get manual(){return this.selected&&!this.assisted}
 
   configure(model:VehicleModel) {
     this.model=model
-    this.reading.line=transmissions[model].line
+    this.reading.line=garage[model].line
+    this.reading.gear=Math.min(this.reading.gear,garage[model].ratios.length-1)
+    this.cut=0
     this.wasAutomatic=true
   }
   reset() {
@@ -75,7 +68,7 @@ export class Gearbox {
     if(!this.manual)return 'off'
     if(speed<.72)return 'stopped'
     if(this.cut>0)return 'busy'
-    const {ratios,cut}=transmissions[this.model]
+    const {ratios,cut}=garage[this.model]
     const index=this.reading.gear+direction
     if(index<0 || index>=ratios.length)return 'limit'
     if(speed*3.6>ratios[index]*.993)return 'redline'
@@ -85,30 +78,34 @@ export class Gearbox {
     this.reading.coupling=0
     return 'shifted'
   }
-  get limit(){return transmissions[this.model].ratios[this.reading.gear]/3.6}
+  get top(){return garage[this.model].ratios.at(-1)!/3.6}
+  get count(){return garage[this.model].ratios.length}
+  get limit(){return garage[this.model].ratios[this.reading.gear]/3.6}
   get multiplier(){
     // Short gears offer more tractive effort. A tall gear at low speed
     // labours, without stalling if the player forgets to downshift.
     const t=Math.min(1,this.fraction)
-    const curve=.48+.60*Math.sin(Math.PI*Math.min(.95,t*.79))
-    return this.reading.coupling*curve*(1.105-this.reading.gear*.084)
+    const curve=.46+.67*Math.sin(Math.PI*t*.707)
+    return this.reading.coupling*curve*(1+.076/(1+this.reading.gear))
   }
   get coast(){return .98+1.78*this.fraction*this.fraction*this.reading.coupling}
   update(speed:number,load:number,dt:number) {
     const n=this.reading
     n.manual=this.manual
-    if(this.model==='f6' && (!n.manual||speed<-.1)){
-      // Rev from the same measured wheel speed as the sequential shifter.
-      // Separate downshift thresholds keep an automatic lift from hunting.
-      const {line,cut,ratios}=transmissions.f6
+    const {line,cut,ratios}=garage[this.model]
+    if(!n.manual || speed<-.1) {
+      const single=this.model==='f6'
       const start=n.gear,v=Math.max(0,speed)*3.6
-      while(n.gear<4&&v>ratios[n.gear]*.953)n.gear++
-      while(n.gear>0&&v<ratios[n.gear-1]*.813)n.gear--
+      // A light throttle shifts early. Keep each car in its power band on
+      // a straight without hunting between gears after lifting the pedal.
+      const shift=.71+Math.min(1,load)*.25
+      while(n.gear<ratios.length-1 && v>ratios[n.gear]*shift)n.gear++
+      while(n.gear>0 && v<ratios[n.gear-1]*(shift-.14))n.gear--
       if(v<3)this.cut=0
       else if(n.gear!==start)this.cut=cut
       this.cut=Math.max(0,this.cut-dt)
       const rate=Math.abs(speed)*3.6/ratios[n.gear]
-      const idle=1740+load*2090*Math.max(0,1-Math.abs(speed)/5.3)
+      const idle=(single?1740:810)+load*(single?2090:1240)*Math.max(0,1-Math.abs(speed)/5.3)
       const rpm=Math.min(line,Math.max(idle,rate*line))
       this.coupledRPM+=(rpm-this.coupledRPM)*(1-Math.exp(-dt*(this.cut?24:39)))
       n.rpm=this.coupledRPM
@@ -116,17 +113,9 @@ export class Gearbox {
       n.light=false;this.wasAutomatic=true
       return
     }
-    if(!n.manual || speed<-.1){
-      const note=engineNote(speed,load,n.gear)
-      n.gear=note.gear
-      this.coupledRPM=n.rpm=note.rpm
-      n.light=false;n.coupling=1;this.cut=0;this.wasAutomatic=true
-      return
-    }
-    const {line,cut,ratios}=transmissions[this.model]
     if(this.wasAutomatic){
       n.gear=0
-      while(n.gear<4 && speed*3.6>ratios[n.gear]*.89)n.gear++
+      while(n.gear<ratios.length-1 && speed*3.6>ratios[n.gear]*.89)n.gear++
       this.wasAutomatic=false
     }
     if(speed<.72){n.gear=0;this.cut=0}
@@ -139,6 +128,6 @@ export class Gearbox {
     const actual=Math.min(line,Math.max(idle,this.fraction*line))
     this.coupledRPM+=(actual-this.coupledRPM)*(1-Math.exp(-dt*(this.cut>0?23:37)))
     n.rpm=this.coupledRPM
-    n.light=this.fraction>=.898 && !this.cut && n.gear<4
+    n.light=this.fraction>=.898 && !this.cut && n.gear<ratios.length-1
   }
 }

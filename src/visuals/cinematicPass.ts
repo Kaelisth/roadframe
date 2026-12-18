@@ -43,7 +43,7 @@ const filmShader = {
       float light = dot(color.rgb, vec3(.2126, .7152, .0722));
       float contrast = 1.0 + .042 * (light - .18) / (light + .18);
       float vignette = 1.0 - .075 * smoothstep(.31, .71, radius);
-      gl_FragColor = vec4(color.rgb * contrast * vignette, color.a);
+      gl_FragColor = vec4(color.rgb * contrast * vignette, 1.);
     }`,
 }
 
@@ -102,6 +102,8 @@ export class CinematicPost {
     const contact = this.camera && contactShade(this.composer.readBuffer,smaa._materialBlend,this.camera)
     this.active = { smaa, grade, contact }
   }
+
+  get coach(){return this.active?.contact?.coach}
 
   setGlass(seconds:number,side:number,speed:number) {
     const contact=this.active?.contact

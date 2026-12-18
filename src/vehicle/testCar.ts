@@ -5,7 +5,7 @@ import { elevated, type Crossing } from '../map/eastRiver'
 import type { Grade } from '../map/grade'
 import { setIncline } from './attitude'
 import type { Decoration } from './options'
-import { garage, type VehicleModel } from './garage'
+import { airResistance, garage, shaftLoad, type VehicleModel } from './garage'
 import { roadSurfaceY } from '../map/roadSurface'
 import { Coupe, WHEEL_RADIUS, type Finish } from './coupe'
 import { Gearbox } from './gearbox'
@@ -14,8 +14,8 @@ import type { RoadConstraint } from './roadConstraint'
 
 /** Half the widest body element, including the mirrors (in ground metres). */
 export const CAR_HALF_WIDTH = 1.12
-const MAX_SPEED = 120 / 3.6
-const CRUISE_SPEED = 54 / 3.6
+// A legal step must not skip the mouth of a lane, even at 332 km/h.
+const MAX_TRAVEL=.30
 const SHADOW_LIFT = 0.012 // clears the lane markings at surface + 0.008 m
 
 export type DriveAction = 'forward' | 'backward' | 'left' | 'right' | 'boost' | 'handbrake'
@@ -189,54 +189,66 @@ export class TestCar {
     this.position.y-=this.ground+this.platform
     const {profile}=this
     const elapsed = Math.max(0, Math.min(dt, 0.05))
-    const steps = Math.max(1, Math.ceil(elapsed * 120))
+    const top=this.gearbox.top
+    const boost=this.held('boost') || !!this.analog?.boost
+    // Conservative velocity estimate includes this frame's tractive force.
+    const travel=Math.min(top,Math.hypot(this.vx,this.vz)+elapsed*profile.acceleration*1.65)*elapsed
+    const steps = Math.max(1,Math.ceil(elapsed*120),Math.ceil(travel/MAX_TRAVEL))
     const h = elapsed / steps
     const throttle = this.pedal
     const left = this.held('left'), right = this.held('right')
     const turn = left || right ? Number(right) - Number(left) : this.analog?.steering ?? 0
     const handbrake = this.handbrake
-    const limit = this.held('boost') || this.analog?.boost ? MAX_SPEED : CRUISE_SPEED
 
     for (let i = 0; i < steps; i++) {
       const oldX = this.vx, oldZ = this.vz
-      this.steerInput += (turn - this.steerInput) * (1 - Math.exp(-12 * h))
       const along = oldX * Math.sin(this.heading) - oldZ * Math.cos(this.heading)
       const magnitude = Math.abs(along)
+      const fast=Math.max(0,(magnitude-30)/50)
+      this.steerInput+=(turn-this.steerInput)*(1-Math.exp(-12*h/(1+.57*fast)))
       // A bicycle-like steering response: yaw reverses in reverse, vanishes at
       // rest and converges to a smaller value as cornering speed increases.
       const yaw = this.steering * (along / (3.5 + magnitude)) *
-        (handbrake ? 3.1 : profile.yaw) / (1 + magnitude * 0.033)
+        (handbrake ? 3.1 : profile.yaw) / (1 + magnitude * 0.033 + 3.48*fast*fast)
       this.heading = (this.heading + yaw * h) % (2 * Math.PI)
 
       const sin = Math.sin(this.heading), cos = Math.cos(this.heading)
       let longitudinal = oldX * sin - oldZ * cos
       const lateral = (oldX * cos + oldZ * sin) * Math.exp(-(handbrake ? profile.drift : profile.grip) * h)
-      const acceleration=profile.acceleration*(this.drafting && throttle>0?1.14:1)
       this.serviceBrakeActive = longitudinal * throttle < 0
       const manual=this.gearbox.manual
       if(manual)this.gearbox.update(longitudinal,this.serviceBrakeActive?0:Math.abs(throttle),h)
-      if(manual && throttle>0 && !this.serviceBrakeActive){
-        // In sequential mode the selected ratio sets the speed ceiling.
-        // A shift briefly interrupts torque but never removes braking.
-        const cap=Math.min(MAX_SPEED,this.gearbox.limit)
-        const gain=acceleration*this.gearbox.multiplier*throttle
-        const drag=.25+.0024*longitudinal*longitudinal
+      const ratio2=(longitudinal/top)**2
+      if (throttle>0 && !this.serviceBrakeActive) {
+        // Traction-limited launch, then approximately constant shaft power.
+        // Both pedal maps reach the same last-gear red line. Releasing the
+        // overtake control can no longer act like a brake at highway speed.
+        const overtake=boost&&!this.gearbox.assisted?1.13+.19*ratio2:1
+        const launch=shaftLoad(longitudinal,top)
+        const drive=manual?this.gearbox.multiplier:1
+        const acceleration=profile.acceleration*(this.drafting?1.14:1)*overtake*launch*drive
+        const drag=(manual?.25:0)+airResistance(profile.acceleration,ratio2)
+        const cap=manual?Math.min(top,this.gearbox.limit):top
+        // A cut interrupts torque but never removes braking or snaps the
+        // car down to a lower gearbox's limiter during a running change.
         const coast=Math.max(0,longitudinal-drag*h)
-        longitudinal=coast>cap?coast:Math.min(cap,Math.max(0,longitudinal+(gain-drag)*h))
+        longitudinal=coast>cap?coast:Math.min(cap,Math.max(0,longitudinal+(acceleration*throttle-drag)*h))
       } else if (throttle) {
-        const target = throttle > 0 ? limit : -8
-        longitudinal = approach(longitudinal, target, (this.serviceBrakeActive ? profile.brakes : acceleration) * Math.abs(throttle) * h)
+        const brake=profile.brakes*(1+.24*ratio2)
+        const rate=this.serviceBrakeActive?brake:profile.acceleration
+        longitudinal=approach(longitudinal,throttle>0?0:-8,rate*Math.abs(throttle)*h)
       } else {
-        longitudinal = approach(longitudinal, 0, ((manual?this.gearbox.coast:1.05) + 0.003 * longitudinal ** 2) * h)
+        const roll=(manual?this.gearbox.coast:1.05)+.003*longitudinal**2/(1+(longitudinal/32)**2)
+        longitudinal=approach(longitudinal,0,roll*h)
       }
       if (handbrake) longitudinal = approach(longitudinal, 0, (throttle ? 6 : 12) * h)
 
       this.vx = longitudinal * sin + lateral * cos
       this.vz = -longitudinal * cos + lateral * sin
       const speed = Math.hypot(this.vx, this.vz)
-      if (speed > MAX_SPEED) {
-        this.vx *= MAX_SPEED / speed
-        this.vz *= MAX_SPEED / speed
+      if (speed > top) {
+        this.vx *= top / speed
+        this.vz *= top / speed
       }
 
       let deck = roadSurfaceY('minor', 0)
@@ -304,6 +316,7 @@ export class TestCar {
     this.drafting=false
     this.speed = this.vx = this.vz = 0
     this.gearbox.reset()
+    this.reflections.reset()
     this.steerInput = this.rollRate = this.pitchRate = this.wheelAngle = 0
     this.coupe.animateWheels(0,0)
     this.platform=0

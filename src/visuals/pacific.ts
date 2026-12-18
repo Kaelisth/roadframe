@@ -4,6 +4,7 @@ import {
 } from 'three'
 import type { Grade } from '../map/grade'
 import { mountainHaze } from './aerial'
+import { waterOptics } from './waterOptics'
 import { swell,waveGrid } from './swell'
 import { turbulence } from './clouds'
 import { atmospheres } from './atmosphere'
@@ -83,6 +84,7 @@ export function pacific(parent:Group,grade:Grade){
       uniform vec3 uSun;
       uniform bool uHigh;
       #include <fog_pars_fragment>
+      ${waterOptics}
       float wind(vec2 p) {
         return texture2D(uWind,p/128.).r;
       }
@@ -91,6 +93,10 @@ export function pacific(parent:Group,grade:Grade){
         float distanceToLand=texture2D(uDist,(p/8.+256.5)/513.).r*510.;
         float sea=mix(max(0.,distanceToLand-4.),900.,smoothstep(1760.,2028.,max(abs(p.x),abs(p.y))));
         vec3 ray=normalize(fromEye);
+        float span=waterSpan(p,length(fromEye));
+        float roll=resolveSwell(span,.054);
+        float mid=resolveSwell(span,.177);
+        float fine=resolveSwell(span,.879);
         float t=uClock;
         float sunAccess=mix(mix(light.x,light.y,uDusk),.688,uNight);
         float swellShade=.64+.36*sunAccess;
@@ -101,7 +107,7 @@ export function pacific(parent:Group,grade:Grade){
         vec4 large=texture2D(uWaves,(p+incoming)/229.);
         mat2 chop=mat2(.82,.572,-.572,.82);
         vec4 close=texture2D(uWaves,(chop*p+vec2(-3.32,-.33)*t)/58.37);
-        vec2 slope=(large.gb-.5)*.527+transpose(chop)*(close.gb-.5)*.654;
+        vec2 slope=(large.gb-.5)*.527*roll+transpose(chop)*(close.gb-.5)*.654*mid;
         vec2 along=vec2(p.x*.977-.212*p.y,.212*p.x+.977*p.y);
         float aeration=wind(along*vec2(.182,.054)-vec2(.46,.084)*t+large.r*1.97);
         float ripples=0.;
@@ -112,11 +118,11 @@ export function pacific(parent:Group,grade:Grade){
           vec4 ripple=texture2D(uWaves,(teeth*p+vec2(-1.46,.24)*t)/12.782);
           float warp=wind(p*.47+vec2(-.844,.333)*t+close.rg*1.78);
           vec2 curl=transpose(teeth)*(ripple.gb-.5);
-          slope+=curl*(.58+.27*uRain);
-          ripples=ripple.r-.5;
-          scatter=warp-.5;
+          slope+=curl*(.58+.27*uRain)*fine;
+          ripples=(ripple.r-.5)*fine;
+          scatter=(warp-.5)*mid;
           float ridge=smoothstep(.22,.83,.53*large.a+.669*close.a+.23*ripple.a+.42*scatter);
-          whitecaps=ridge*(.29+.51*warp)*smoothstep(.17,.48,aeration);
+          whitecaps=ridge*(.29+.51*warp)*smoothstep(.17,.48,aeration)*mid;
         }
         float nearFoam=sea+7.38*drift+5.3*large.r+3.4*aeration+2.83*scatter+1.2*ripples;
         // Independent sets refract along the bathymetric contour. Only
@@ -124,7 +130,7 @@ export function pacific(parent:Group,grade:Grade){
         float breakers=nearFoam*.317+1.116*t+.45*sin(.053*along.y+t*.382);
         float surge=.5+.5*sin(breakers);
         float sheet=.5+.5*sin(nearFoam*.696+t*1.65+1.27*large.r);
-        slope.x+=.11*coast*cos(breakers);
+        slope.x+=.11*coast*cos(breakers)*roll;
         vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
         vec3 mirror=reflect(ray,n);
         float cosine=clamp(dot(-ray,n),0.,1.);
@@ -138,7 +144,7 @@ export function pacific(parent:Group,grade:Grade){
         vec3 seaColor=mix(deep,sky,fresnel);
         float alignment=clamp(dot(mirror,uSun),0.,1.);
         vec3 gleam=mix(mix(vec3(1.,.925,.729),vec3(1.,.431,.161),uDusk),vec3(.48,.67,.99),uNight);
-        float spec=pow(alignment,131.)*.582+pow(alignment,945.)*5.19;
+        float spec=sunGlitter(alignment,131.,span)*.582+sunGlitter(alignment,945.,span)*5.19;
         seaColor+=gleam*spec*sunAccess*(1.-.92*uRain)*(1.-.8*uNight);
         vec3 froth=mix(vec3(.79,.881,.915),fogColor,uDusk*.72)*(1.-uNight*.926)*swellShade;
         float plume=surge*.65+sheet*.287+scatter*.44+ripples*.3+.28*(aeration-.5);

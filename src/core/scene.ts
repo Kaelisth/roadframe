@@ -5,11 +5,12 @@ import {
 } from 'three'
 import { ownRenderer } from './rendererOwner'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { VehiclePass } from '../visuals/vehiclePass'
 import { StreetBloom } from '../visuals/bloom'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { atmospheres, composeAtmosphere, makeReflectionMap, type LightingPreset, type WeatherKind } from '../visuals/atmosphere'
 import type { TileStream } from '../map/stream'
+import { alignShadowGrid } from '../visuals/shadowGrid'
 import { StreetMirror } from '../visuals/streetMirror'
 import { GroundLight } from '../visuals/groundLight'
 import { skyVector } from '../visuals/observatory'
@@ -33,7 +34,7 @@ export type { CameraMode } from './cameraRig'
 export class DrivingScene {
   auxiliary?:import('../visuals/secondary').AuxRender
   lookingGlass?:import('../visuals/secondary').AuxRender
-  coach?:{ body:import('three').Object3D; probe:import('../visuals/coachMirror').CoachMirror }
+  coach?:{ body:import('three').Object3D; shell:import('three').Object3D; probe:import('../visuals/coachMirror').CoachMirror }
   private driveSpeed=0
   private driveDt=0
   private cameraMode:CameraMode='chase'
@@ -42,6 +43,7 @@ export class DrivingScene {
   readonly camera = new PerspectiveCamera(56,1,.35,2600)
   readonly composer: EffectComposer
   readonly output: OutputPass
+  private readonly vehicle: VehiclePass
   private readonly cinematic: CinematicPost
   private cinematicEnabled = true
   private readonly bloom = new StreetBloom(new Vector2(1, 1), atmospheres.night.bloomStrength, 0.38, 1.0)
@@ -120,7 +122,8 @@ export class DrivingScene {
     this.composer = new EffectComposer(this.renderer, target)
     this.bloom.enabled = this.hdr
     protectHighlights(this.bloom)
-    this.composer.addPass(new RenderPass(this.scene, this.camera))
+    this.vehicle=new VehiclePass(this.scene,this.camera,[this.sun,this.sky])
+    this.composer.addPass(this.vehicle)
     // UnrealBloomPass extracts highlights at half resolution and blurs smaller mips.
     // These fullscreen passes never depth-test scene geometry.
     this.bloom.renderTargetBright.depthBuffer = false
@@ -245,6 +248,7 @@ export class DrivingScene {
     this.scene.environmentRotation.y=Math.atan2(p.sunPosition[2],p.sunPosition[0])
       -Math.atan2(this.lightDirection.z,this.lightDirection.x)
     this.coach?.probe.invalidate()
+    this.cinematic.coach?.reset()
     this.dome.set(this.preset, this.weather, this.background, this.lightDirection)
     this.shadowRevision = -1
     this.mirror.invalidate()
@@ -264,6 +268,7 @@ export class DrivingScene {
   setQuality(quality: Quality) {
     if (quality === this.quality) return
     this.quality = quality
+    if(quality==='fast')this.vehicle.release()
     this.plaza.land.enable(this.plaza.valley.value && quality==='high')
     this.budget.reset()
     this.cinematic.setActive(quality === 'high' && this.cinematicEnabled)
@@ -442,6 +447,7 @@ export class DrivingScene {
     this.driveDt=dt
     if (snap) {
       this.coach?.probe.invalidate()
+      this.cinematic.coach?.reset()
       this.clearSpray()
       this.plaza.offset.set(0,0)
       this.orbit.release()
@@ -491,11 +497,14 @@ export class DrivingScene {
    * depth maps and the planar reflection contain no pixels after restoration. */
   restore() {
     this.dome.transport.clear()
+    this.vehicle.release()
+    this.cinematic.coach?.dispose()
     this.coach?.probe.dispose()
     this.scene.environment = null
     for (const map of this.reflections.values()) map.dispose()
     this.reflections.clear()
     this.mirror.dispose()
+    this.waterMirror.dispose()
     this.sun.shadow.map?.dispose()
     this.sun.shadow.map = null
     this.groundLight.invalidate()
@@ -540,6 +549,7 @@ export class DrivingScene {
     if (revision !== this.shadowRevision || p.distanceToSquared(this.shadowAnchor) > 18**2) {
       this.shadowRevision = revision
       this.shadowAnchor.set(Math.round(p.x/12)*12,Math.round(p.y/6)*6, Math.round(p.z/12)*12)
+      alignShadowGrid(this.shadowAnchor,this.plaza.offset,this.lightDirection,this.sun.shadow)
       this.sun.target.position.copy(this.shadowAnchor)
       this.sun.position.copy(this.shadowAnchor).addScaledVector(this.lightDirection,285)
       this.renderer.shadowMap.needsUpdate = this.sun.castShadow
@@ -564,7 +574,8 @@ export class DrivingScene {
     if (waterDepth && this.quality==='high' && this.weather!=='fog' && this.panorama>.25) {
       stream.prepareView(this.camera,this.fog.density)
       const map=this.waterMirror.render(this.renderer,this.scene,this.camera,-waterDepth,revision,paused)
-      stream.setWaterReflection(map,this.waterMirror.projection)
+      const strength=Math.min(1,(this.panorama-.25)/.30)
+      stream.setWaterReflection(map,this.waterMirror.projection,strength*strength*(3-2*strength))
     } else {
       this.waterMirror.dispose()
       stream.setWaterReflection(null)
@@ -577,7 +588,15 @@ export class DrivingScene {
       this.mirror.dispose()
       stream.setStreetReflection(null)
     }
+    const chase=!this.lens && nearPaint && this.cameraMode==='chase' && coat?.body.visible
+    this.vehicle.economical=this.quality==='fast'
+    this.vehicle.subject=chase && (!this.vehicle.economical||this.budget.scale>=.86)?coat.body:undefined
+    const history=this.cinematic.coach
+    history?.prepare(this.composer.readBuffer,this.camera,chase?coat?.shell:undefined,this.driveDt)
     this.composer.render()
+    // SMAA and grading each swap once. The first result is still in the
+    // write buffer, before vignette and peripheral blur are applied.
+    history?.capture(this.renderer,this.composer.writeBuffer)
   }
   dispose(releaseContext = true) {
     this.orbit.dispose()

@@ -1,3 +1,4 @@
+import { airResistance, garage, shaftLoad, topSpeed, type VehicleModel } from '../vehicle/garage'
 import type { CupChange, Division, Place } from './cup'
 import { pointAt } from './itinerary'
 import { gateRadius } from './regularity'
@@ -47,11 +48,14 @@ interface Line {
 /** One short speed envelope per entry on the grid. A backwards braking
  * pass limits the speed before the corner. Nothing here depends on the
  * player's lap time or the frame rate. */
-function survey(route:Route,id:Competitor,division:Division):Line {
+function survey(route:Route,id:Competitor,division:Division,model:VehicleModel):Line {
   const n=Math.max(2,Math.ceil(route.length/spacing)+1)
   const limit=new Float32Array(n),turn=new Float32Array(n)
   const room=new Float32Array(n),side=new Float32Array(n)
   const tune=opponents[id],pro=division==='pro'
+  const redline=topSpeed(model)/3.6,car=garage[model]
+  const deceleration=pro?car.brakes*.812:7.6
+  const grip=pro?9.2*clamp(car.grip/14,.79,1.32):5.8
   for(let i=n-1;i>=0;i--) {
     const s=i*spacing
     const ahead=pointAt(route,s+6),p=pointAt(route,s),behind=pointAt(route,s-6)
@@ -59,10 +63,15 @@ function survey(route:Route,id:Competitor,division:Division):Line {
     const curvature=Math.abs(theta)/Math.max(4,(ahead.s-behind.s)*.5)
     const clear=Math.min(p.width,ahead.width,behind.width)
     const width=clamp((clear-4.3)/5.8,0,1)
-    const pace=((pro?23.6:15.9)+width*(pro?8.2:5.9))*tune.top
-    const corner=Math.sqrt((pro?9.2:5.8)*tune.corner/Math.max(.001,curvature))
+    // Club is an introductory field. In Pro, wide straights are now
+    // power-limited, with a smaller envelope on narrow local links.
+    const clearRun=p.expressLane||p.kind==='motorway'||p.kind==='trunk'||route.lap
+    const opening=clearRun?.77+.23*width:.38+.62*width
+    const access=p.kind==='service'?.44:p.kind==='minor'?.72:1
+    const pace=(pro?redline*.978*Math.min(access,opening):15.9+width*5.9)*tune.top
+    const corner=Math.sqrt(grip*tune.corner/Math.max(.00001,curvature))
     const vmax=clamp(corner,3.65,pace)
-    const braking=i+1<n?Math.sqrt(limit[i+1]**2+2*spacing*(pro?10.7:7.6)):pace
+    const braking=i+1<n?Math.sqrt(limit[i+1]**2+2*spacing*deceleration):pace
     limit[i]=Math.min(vmax,braking)
     turn[i]=theta
     room[i]=Math.max(0,Math.min(3.65,clear*.5-1.27)-Math.min(1,Math.abs(theta))*.67)
@@ -102,11 +111,14 @@ export class Race {
   private start=3
   private inWake=false
   award?:CupChange
-  constructor(readonly route:Route,checks:readonly RoutePoint[],readonly division:Division,side:1|-1) {
+  private readonly redline:number
+  constructor(readonly route:Route,checks:readonly RoutePoint[],readonly division:Division,side:1|-1,
+    private readonly model:VehicleModel='gt') {
+    this.redline=topSpeed(model)/3.6
     this.timing=checks.map(p=>route.lap?p.s:raceFinish(p,!!route.controls))
     this.end=this.timing.at(-1)??route.length
     this.home=-side
-    this.line=opponents.map((_,i)=>survey(route,i as Competitor,division))
+    this.line=opponents.map((_,i)=>survey(route,i as Competitor,division,model))
     this.cars=opponents.map((_,i)=>{
       const s=(3-i)*Math.min(6.57,this.end*.115)
       const lane=this.home*(i===1?-1:1)*Math.min(1.54,value(this.line[i].room,s))
@@ -165,8 +177,12 @@ export class Race {
   private playerSpeed=0
   private drive(c:Racer,dt:number){
     const data=this.line[c.id],spec=opponents[c.id],pro=this.division==='pro'
-    const acceleration=(pro?9.65:6.55)*spec.power
-    const braking=pro?13.2:9.6
+    const car=garage[this.model]
+    const ratio2=(c.speed/this.redline)**2
+    const acceleration=pro?
+      car.acceleration*shaftLoad(c.speed,this.redline)*spec.power-airResistance(car.acceleration,ratio2)
+      :6.55*spec.power
+    const braking=pro?car.brakes*.978*(1+.24*ratio2):9.6
     if(this.elapsed<spec.reaction)return
     const room=value(data.room,c.s)
     const ahead=Math.min(room,value(data.room,c.s+6+c.speed*.42))
@@ -182,7 +198,7 @@ export class Race {
     let beside=false
     const see=(s:number,offset:number,speed:number)=>{
       const d=s-c.s
-      if(d< -14||d>42)return
+      if(d< -Math.max(14,(speed-c.speed)*.75)||d>Math.max(42,(c.speed-speed)*1.35))return
       const future=d+(speed-c.speed)*.68
       if((d>=-5 || future>=-5) && (d<8 || future<8)){
         if(Math.abs(offset-ahead)<2.11)right=false

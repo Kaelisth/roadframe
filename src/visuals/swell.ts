@@ -7,17 +7,17 @@ import { FIELD_SIZE,type Relief } from '../map/terrainDecode'
  * once, including the two analytic slopes. The shader advects the resulting
  * fields in three independent wavelength bands at their own phase speeds.
  * No per-frame FFT or additional height/normal render target is needed. */
-export function swell(){
-  const n=256,mask=n-1
+export function swell(n:128|256=256){
+  const mask=n-1, modes=n===128?72:112
   const cos=new Float32Array(n),height=new Float32Array(n*n)
   const dx=new Float32Array(n*n),dz=new Float32Array(n*n)
   let state=189013
   const rnd=()=>((state=Math.imul(state,1664525)+1013904223>>>0)>>>8)/16777216
   for(let i=0;i<n;i++)cos[i]=Math.cos(i*Math.PI*2/n)
   let variance=0,slope=0
-  for(let mode=0;mode<112;mode++){
-    const f=2.6*2**(3.83*(mode+rnd())/112)
-    const spread=(rnd()+rnd()-1)*(.862+.94*mode/112)
+  for(let mode=0;mode<modes;mode++){
+    const f=2.6*2**(3.83*(mode+rnd())/modes)
+    const spread=(rnd()+rnd()-1)*(.862+.94*mode/modes)
     const a=Math.round(f*Math.cos(spread)),b=Math.round(f*Math.sin(spread))
     if(!a&&!b)continue
     const q=Math.sqrt(a*a+b*b)

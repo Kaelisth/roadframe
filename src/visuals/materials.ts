@@ -689,7 +689,7 @@ export class TileMaterials {
     this.asphaltDetail.dispose()
     this.buildings.dispose()
     this.roads.dispose()
-    this.water.reflect(null)
+    this.water.dispose()
     this.surfaces.dispose()
   }
 }

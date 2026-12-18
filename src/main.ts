@@ -54,7 +54,7 @@ function start(boot: Startup) {
   const car = new TestCar()
   const controls = new GamepadInput()
   scene.add(car.mesh)
-  if(view)view.coach={body:car.mesh,probe:car.reflections.mirror}
+  if(view)view.coach={body:car.mesh,shell:car.body,probe:car.reflections.mirror}
   const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view, {...city,mode:launch.mode})
   const scenery=view && new Scenery(scene,frame,stream,view.cloudsShadow,view.keyLight)
   let sceneryRevision=0
@@ -526,6 +526,7 @@ function start(boot: Startup) {
     if (delta) {
       car.position.x += delta.x
       car.position.z += delta.z
+      car.reflections.shift(delta.x,delta.z)
       view?.shift(delta.x, delta.z)
       traffic.shift(delta.x, delta.z)
       runs.shift(delta.x,delta.z)
@@ -610,7 +611,7 @@ function start(boot: Startup) {
     cockpit?.update(movingDt, car.steering, car.speed, windscreen && !(film&&modeled), city.driveSide, car.throttle, preset, modeled||model==='f6', wipe,car.gearbox.reading,model==='f6')
     audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice,car.gearbox.reading,cover,walking)
     audio.race(runs.guiding?runs.race:undefined,driven)
-    if (view && (cameraMode !== 'cockpit' || photo)) stream.reflectStreet(car.reflections,car.position,index.revision)
+    if (view && (cameraMode !== 'cockpit' || photo)) stream.reflectStreet(car.reflections,car.position,index.revision,car.speed,movingDt)
     if (view && quality === 'high' && wet) {
       car.getTailLightSpan(tailLeft, tailRight)
       stream.setCarReflection(tailLeft, tailRight, photo && !photo.showCar ? 0 : car.braking ? 1 : .4,model==='s72')

@@ -13,7 +13,7 @@ export const metrics = [
 const directions = [
   ['KeyA', 'left', 'Steer left'], ['KeyD', 'right', 'Steer right'],
   ['KeyS', 'pedalBrake', 'Brake or reverse'], ['KeyW', 'pedal', 'Accelerate'],
-  ['ShiftLeft', 'boost', 'High speed'], ['Space', 'brake', 'Handbrake'],
+  ['ShiftLeft', 'boost', 'Overtake boost'], ['Space', 'brake', 'Handbrake'],
 ] as const
 
 function tool(action: string, glyph: Parameters<typeof icon>[0], description: string, attributes = '') {
@@ -110,7 +110,7 @@ function help() {
     <dl class="rf-help-keys">
       <div><dt>Accelerate / reverse</dt><dd><kbd>W</kbd><kbd>S</kbd><span>or</span><kbd>↑</kbd><kbd>↓</kbd></dd></div>
       <div><dt>Steer left / right</dt><dd><kbd>A</kbd><kbd>D</kbd><span>or</span><kbd>←</kbd><kbd>→</kbd></dd></div>
-      <div><dt>High speed</dt><dd><kbd>Shift</kbd><span>+</span><kbd>W</kbd></dd></div>
+      <div><dt>Overtake boost</dt><dd><kbd>Shift</kbd><span>+</span><kbd>W</kbd></dd></div>
       <div><dt>Auto / manual</dt><dd><kbd>V</kbd></dd></div>
       <div><dt>Shift down / up</dt><dd><kbd>Q</kbd><kbd>E</kbd></dd></div>
       <div><dt>Handbrake / drift</dt><dd><kbd>Space</kbd></dd></div>

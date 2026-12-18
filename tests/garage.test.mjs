@@ -9,7 +9,7 @@ const load = module => server.ssrLoadModule('/src/'+module+'.ts')
 const { Coupe } = await load('vehicle/coupe')
 const {gearText}=await load('vehicle/gearbox')
 const {GamepadInput}=await load('vehicle/gamepad')
-const { models } = await load('vehicle/garage')
+const { models,garage,topSpeed } = await load('vehicle/garage')
 const { TestCar, CAR_HALF_WIDTH } = await load('vehicle/testCar')
 
 test('each car fits the road envelope with independent light groups, finite indexed parts and four instanced wheels',()=>{
@@ -113,7 +113,7 @@ function withCar(t,dispose=true){
   return car
 }
 
-test('different driving profiles change acceleration while retaining the same boost ceiling',t=>{
+test('the ordinary accelerator and the overtake map reach the same high, model-specific red line',t=>{
   const car=withCar(t,false), speeds={}
   try {
     for(const model of models) {
@@ -121,21 +121,39 @@ test('different driving profiles change acceleration while retaining the same bo
       car.configure(model,1)
       car.setInput('forward',true)
       car.setInput('boost',true)
-      for(let i=0;i<100;i++) {
+      for(let i=0;i<510;i++) {
         car.update(.05)
         if(i===19) speeds[model]=car.speed
       }
-      assert.ok(Math.abs(car.speed*3.6-120)<.001)
+      assert.ok(Math.abs(car.speed*3.6-topSpeed(model))<.001,model+' top '+car.speed*3.6)
+      assert.equal(car.gearbox.reading.gear,garage[model].ratios.length-1)
+      assert.ok(Math.abs(car.gearbox.reading.rpm-garage[model].line)<1)
+      car.setInput('boost',false)
+      car.update(.05)
+      assert.ok(Math.abs(car.speed*3.6-topSpeed(model))<.001)
+      car.reset()
+      car.setInput('forward',true)
+      const step=[]
+      for(let i=0;i<540;i++){
+        car.update(.05,{step(p,h){
+          step.push(Math.hypot(p.vx,p.vz)*h)
+          return {...p,x:p.x+p.vx*h,z:p.z+p.vz*h,surfaceY:.36}
+        }})
+        if(i===19) assert.ok(car.speed<speeds[model])
+      }
+      assert.ok(Math.abs(car.speed*3.6-topSpeed(model))<.001)
+      assert.ok(Math.max(...step)<=.30+1e-8)
       car.setInput('handbrake',true)
       car.update(.05)
       assert.equal(car.braking,true)
       car.clearInput()
     }
+    assert.deepEqual(models.map(topSpeed),[268,306,238,204,222,332])
     assert.ok(speeds.apex>speeds.gt && speeds.gt>speeds.spyder && speeds.spyder>speeds.s72)
   } finally {car.dispose()}
 })
 
-test('sequential drive · five ratios, rev matching, torque cut and redline protection share the same 120 km/h ceiling',t=>{
+test('sequential drive · every gear reaches redline with rev matching, torque cut and downshift protection',t=>{
   const car=withCar(t),box=car.gearbox
   const caps=new Set()
   for(const model of models){
@@ -144,15 +162,15 @@ test('sequential drive · five ratios, rev matching, torque cut and redline prot
     assert.equal(box.shift(1,car.speed),'stopped')
     assert.equal(gearText(0,0,box.reading),'M1')
     car.setInput('forward',true)
-    for(let gear=1;gear<=5;gear++){
-      for(let i=0;i<90;i++)car.update(.05)
+    for(let gear=1;gear<=box.count;gear++){
+      for(let i=0;i<180;i++)car.update(.05)
       const n=box.reading
       assert.equal(n.gear,gear-1)
       assert.equal(gearText(car.speed,1,n),'M'+gear)
-      assert.ok(Math.abs(car.speed-Math.min(120/3.6,box.limit))<.001)
+      assert.ok(Math.abs(car.speed-box.limit)<.001)
       if(gear===1)caps.add(Math.round(car.speed*3.6))
       if(gear>1)assert.equal(box.shift(-1,car.speed),'redline')
-      if(gear===5){
+      if(gear===box.count){
         assert.equal(n.light,false)
         assert.equal(box.shift(1,car.speed),'limit')
         break
@@ -164,10 +182,10 @@ test('sequential drive · five ratios, rev matching, torque cut and redline prot
       car.update(.04)
       assert.ok(car.speed<=speed && n.coupling===0 && n.rpm<rpm)
     }
-    assert.ok(Math.abs(car.speed*3.6-120)<.001)
+    assert.ok(Math.abs(car.speed*3.6-topSpeed(model))<.001)
     car.setInput('forward',false)
     car.setInput('backward',true)
-    for(let j=0;j<80;j++)car.update(.05)
+    for(let j=0;j<130;j++)car.update(.05)
     assert.equal(gearText(car.speed,1,box.reading),'R')
     assert.equal(box.reading.gear,0)
   }
@@ -185,7 +203,7 @@ test('sequential drive · a cruise takes temporary control and hands back a usab
   assert.ok(car.speed*3.6>100)
   box.assisted=false;car.clearInput()
   car.update(.05)
-  assert.ok(box.reading.manual && box.limit>=car.speed && box.reading.gear>=3)
+  assert.ok(box.reading.manual && box.limit>=car.speed && box.reading.gear>=2)
   const old=car.speed
   car.update(0)
   assert.equal(car.speed,old)
@@ -203,4 +221,58 @@ test('standard pad · shift paddles use edges and cannot queue an input while pa
   buttons[4].pressed=false;tick()
   buttons[4].pressed=true;tick()
   assert.deepEqual(log,['shiftUp','shiftDown'])
+})
+
+test('top-speed runs · frame-independent launches, brake distance and no cruise ceiling on the pad',t=>{
+  const car=withCar(t)
+  for(const model of models){
+    const max=topSpeed(model),timing=[]
+    for(const dt of [.05,1/60,1/144]){
+      car.reset()
+      car.configure(model,-1)
+      car.setAnalog({steering:0,pedal:1,handbrake:false,boost:false})
+      let first,second,time=0
+      const start=car.position.clone()
+      while(time<32 && car.speed*3.6<max-.001){
+        car.update(dt);time+=dt
+        if(first===undefined && car.speed*3.6>=100)first=time
+        if(second===undefined && car.speed*3.6>=200)second=time
+      }
+      assert.ok(first>1.75 && first<4.2 && second>first && second<22)
+      assert.ok(time<27)
+      const distance=start.distanceTo(car.position)
+      const top=Math.abs(car.speed*3.6)
+      assert.ok(Math.abs(max-top)<.001)
+      car.setAnalog({steering:0,pedal:-1,handbrake:false,boost:false})
+      const before=car.position.clone()
+      for(let i=0;i<8/dt && car.speed>0;i++)car.update(dt)
+      const braking=before.distanceTo(car.position)
+      assert.ok(car.speed<=0 && braking>90 && braking<220,model+' brake '+braking)
+      timing.push([time,distance,braking])
+      if(dt===1/60)t.diagnostic(`${model} · 100 in ${first.toFixed(2)}s, 200 in ${second.toFixed(2)}s, ${top.toFixed()} km/h in ${time.toFixed(2)}s over ${distance.toFixed()}m, stops in ${braking.toFixed()}m`)
+    }
+    const [slow,,fast]=timing
+    assert.ok(Math.abs(slow[0]-fast[0])<.066)
+    assert.ok(Math.abs(slow[1]-fast[1])<5)
+    assert.ok(Math.abs(slow[2]-fast[2])<.8)
+  }
+})
+
+test('emergency steering · a dropped frame cannot advance the F6 through a lane or pivot it on the spot',t=>{
+  const car=withCar(t)
+  car.configure('f6',1)
+  car.heading=0
+  car.speed=- (car.vz= -topSpeed('f6')/3.6)
+  car.setInput('right',true)
+  const origin=car.position.clone()
+  car.update(10)
+  assert.ok(car.position.distanceTo(origin)<4.62)
+  for(let i=1;i<10;i++)car.update(.05)
+  assert.ok(car.heading>.055 && car.heading<.16)
+  assert.ok(car.speed>80)
+  car.configure('s72',1)
+  car.update(.05)
+  assert.ok(Math.abs(car.speed*3.6)<=topSpeed('s72')+.001)
+  assert.ok(Number.isFinite(car.gearbox.reading.rpm))
+  assert.ok(car.gearbox.reading.gear<5)
 })

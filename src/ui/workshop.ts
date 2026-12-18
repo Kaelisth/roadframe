@@ -75,7 +75,7 @@ export function bindWorkshop(root:HTMLElement,actions:ShopActions & DriveSetting
     function update(){
       const v=garage[build.model]
       field('model',v.name)
-      field('edition',t(v.title))
+      field('edition',t(v.title)+' · '+v.ratios.at(-1)+' km/h')
       field('steer',Math.round(build.steering*.46*180/Math.PI)+'°')
       for(const k of ['finish','wrap','rim','alloy','room'] as const){
         field(k,shopLabel(t,build[k]))

@@ -590,8 +590,8 @@ export class TileStream {
     this.materials?.setRegion(country,city,!!circuit&&circuit!=='monaco')
   }
 
-  setWaterReflection(map: THREE.Texture | null, projection?: THREE.Matrix4) {
-    this.materials?.water.reflect(map,projection)
+  setWaterReflection(map: THREE.Texture | null, projection?: THREE.Matrix4, strength=1) {
+    this.materials?.water.reflect(map,projection,strength)
   }
 
   setStreetReflection(map: THREE.Texture | null, projection?: THREE.Matrix4) {
@@ -600,8 +600,9 @@ export class TileStream {
 
   setWetness(value: number): void { this.materials?.setWetness(value) }
 
-  reflectStreet(strip: CityStrip, position: THREE.Vector3, revision: number) {
-    strip.update(this.quality === 'high' && this.buildingsVisible, position, revision, this.cells.values())
+  reflectStreet(strip: CityStrip, position: THREE.Vector3, revision: number, speed=0, dt=1/60) {
+    strip.update(this.quality === 'high' && this.buildingsVisible, position, revision, this.cells.values(),
+      speed, dt, this.grade?.elevation(position.x,position.z)??0)
   }
 
   setCarReflection(left: THREE.Vector3, right: THREE.Vector3, strength: number,quad=false) {
