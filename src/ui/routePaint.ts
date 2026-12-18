@@ -2,19 +2,36 @@ import { opponents } from '../game/race'
 import type { Route } from '../game/roadGraph'
 import type { Guide } from '../game/session'
 
-export function drawRoute(g:CanvasRenderingContext2D, path:Route, scale:number, ink:string, cursor=0, size=1) {
+interface Dial { x:number;z:number }
+/** The winding segments on two sides of a bend can both enter the
+ * instrument. Reject offscreen pairs, without connecting the two ends
+ * across the gap. Never stroke the remaining 8–90 km outside a 200 px
+ * dial or trace identical copies of a circuit lap over one another. */
+export function drawRoute(g:CanvasRenderingContext2D, path:Route, scale:number, ink:string, cursor=0, size=1, dial?:Dial) {
   g.save()
   g.lineJoin=g.lineCap='round'
   g.beginPath()
-  let first=true
-  for (const p of path.path) {
-    if (p.s<cursor-3) continue
-    if (first) {
-      const i=path.path.indexOf(p)
-      const a=path.path[Math.max(0,i-1)]
+  const points=path.path,r=102/scale
+  const until=path.lap?cursor+path.lap.length:Infinity
+  let lo=1,hi=points.length
+  while(lo<hi){
+    const mid=(lo+hi)>>>1
+    if(points[mid].s<cursor)lo=mid+1
+    else hi=mid
+  }
+  let open=false
+  for(let i=lo;i<points.length;i++){
+    const a=points[i-1],p=points[i]
+    if(a.s>=until)break
+    if(dial&&(Math.min(a.x,p.x)>dial.x+r || Math.max(a.x,p.x)<dial.x-r ||
+      Math.min(a.z,p.z)>dial.z+r || Math.max(a.z,p.z)<dial.z-r)){
+      open=false
+      continue
+    }
+    if(!open){
       const f=Math.min(1,Math.max(0,(cursor-a.s)/Math.max(.001,p.s-a.s)))
       g.moveTo(a.x+(p.x-a.x)*f,a.z+(p.z-a.z)*f)
-      first=false
+      open=true
     }
     g.lineTo(p.x,p.z)
   }
@@ -24,8 +41,9 @@ export function drawRoute(g:CanvasRenderingContext2D, path:Route, scale:number, 
   g.lineWidth=3.35*size/scale; g.stroke()
   g.restore()
 }
-export function drawGuidance(g:CanvasRenderingContext2D,guide:Guide,scale:number,small=false) {
-  drawRoute(g,guide.route,scale,'#4ff2cb',guide.cursor,small?.87:1.1)
+export function drawGuidance(g:CanvasRenderingContext2D,guide:Guide,scale:number,dial?:Dial) {
+  const small=!!dial
+  drawRoute(g,guide.route,scale,'#4ff2cb',guide.cursor,small?.87:1.1,dial)
   if(guide.pack)for(const c of guide.pack){
     if(c.finish!==undefined)continue
     g.save()

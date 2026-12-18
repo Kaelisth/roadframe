@@ -4,6 +4,7 @@ export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  'Aurora':'极光青',aurora:'极光青','Coast Watch':'海岸观察','Eldhusøya walk':'环岛步道',
   '3D workshop':'立体车库','Auto rotate':'自动环绕','Save car photo':'保存车辆照片',
   'Drag to rotate. Pinch or scroll to zoom.':'拖动旋转，双指或滚轮缩放','Factory trim':'恢复原厂外观',
   'Apply and drive':'应用并驾驶','Setting the lights…':'正在布置灯光…',
@@ -178,7 +179,7 @@ const zh: Record<string, string> = {
   Searching: '查找中', 'No nearby road': '附近没有道路', Layer: '层级', Structure: '结构', 'Edge slide': '贴边滑行',
   'Toggle centerlines and corridor limits (B)': '显示或隐藏道路中心线及边界 (B)', 'Road boundaries': '道路边界',
   'Recenter on road (R)': '回正到道路 (R)', 'Data source': '数据源', Connecting: '连接中', 'Map source': '地图来源',
-  'Use the bundled streets near this departure':'使用出发点附近内置的真实街道', Offline:'离线', 'OSM Offline':'OSM 离线街区',
+  'Use the bundled streets near this departure':'使用出发点附近内置的真实街道', Offline:'离线', 'OSM Offline':'OSM 离线街区','NVDB Offline':'NVDB 离线公路',
   Auto: '自动', Mock: '模拟', 'OSM Live': 'OSM 实景路网', 'Mock Fallback': '模拟路网',
   'Try OpenFreeMap with automatic fallback': '使用 OpenFreeMap，失败后自动切换', 'Use deterministic offline tiles': '使用本地模拟瓦片',
   motorway: '高速公路', trunk: '快速路', primary: '主干道', secondary: '次干道', tertiary: '支路', minor: '街道',
@@ -212,6 +213,17 @@ Object.assign(zh,{
   'Run both directions above the bay via Shiodome, Shiba Park and Toyosu.':'从高架眺望东京湾，沿汐留、芝公园和丰洲往返彩虹大桥。',
   'Climb the spiral, run beside the railway and return from Odaiba.':'沿螺旋匝道爬升，与百合海鸥线并行，抵达台场后折返。',
   Monaco:'摩纳哥','Harbour circuit':'港湾环道','Monte Carlo':'蒙特卡洛','Closed circuits':'封闭赛道','Open streets only':'开放街道可用',
+})
+Object.assign(zh,{
+  'Atlantic Road':'大西洋公路','Storseisund Bridge':'斯托尔塞松桥',Norway:'挪威',Vevang:'韦旺',Kårvåg:'科尔沃格',
+  'Into the afterglow':'驶入余晖','Seven bridges east':'七桥向东','Seven bridges west':'七桥向西',
+  'The Atlantic crest':'大西洋之巅','Surveyed coast':'实测海岸',
+  'Cross seven bridges from Vevang to Kårvåg.':'从韦旺出发，跨过七座海桥抵达科尔沃格。',
+  'Follow the Atlantic Road west across the skerries.':'沿大西洋公路向西，穿过海中的礁屿。',
+  'Climb Storseisund Bridge and descend to Vevang.':'攀上斯托尔塞松桥，沿海岸驶向韦旺。',
+  Atlanterhavsvegen:'大西洋公路',Skerries:'礁屿','Skarvøyvågen':'斯卡沃伊湾','Hågå':'霍戈',Klipabrua:'克利帕桥',Hulvågbrua:'胡尔沃格桥',
+  Myrbærholmbrua:'米尔贝尔霍尔姆桥',Storseisundbrua:'斯托尔塞松桥',Eldhusøya:'埃尔德胡斯岛',Geitøybrua:'盖特岛桥',
+  'Sea spray':'浪花',Causeway:'海堤',Storlauvøybrua:'大劳沃岛桥',Litllauvøybrua:'小劳沃岛桥',Averøy:'阿沃尔岛',
 })
 for (const { city, district } of [...DEPARTURES,...STREET_STARTS]) zh[`${city} · ${district}`] = `${zh[city]} · ${zh[district]}`
 for (const time of ['night', 'dusk', 'day']) {

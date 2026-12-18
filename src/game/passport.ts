@@ -1,3 +1,4 @@
+import { CoastWatch } from './coastWatch'
 import { Championship,cobaltCost } from './cup'
 import { Portfolio,flareCost } from './portfolio'
 import { DEPARTURES } from '../core/cities'
@@ -6,7 +7,7 @@ import type { Source } from '../map/types'
 export const goals:Readonly<Record<string,number>>={
   tokyo:250,'san-francisco':460,'new-york':500,paris:380,
   bixby:960,iroha:1260,monument:2260,furka:1790,
-  monaco:1655,gate:1800,brooklyn:640,eiffel:160,fuji:360,'tokyo-tower':320,
+  atlantic:1825,monaco:1655,gate:1800,brooklyn:640,eiffel:160,fuji:360,'tokyo-tower':320,
 }
 export const rewards = { iris:3, jade:9, aurum:18 } as const
 export type Reward = keyof typeof rewards
@@ -41,6 +42,7 @@ function deviceStore() {
 /** No coordinates, screenshots or trip history are persisted. Store cumulative
  * metres and two flags against each of the built-in departure IDs only. */
 export class Passport {
+  readonly coast:CoastWatch
   readonly cup:Championship
   readonly portfolio:Portfolio
   private readonly pages:Map<string,Page>
@@ -49,6 +51,7 @@ export class Passport {
   private stamps=0
   private saved:Map<string,Page>
   constructor(private store:Store|undefined=deviceStore()) {
+    this.coast=new CoastWatch(store)
     this.cup=new Championship(store)
     this.portfolio=new Portfolio(store)
     this.pages=read(store)
@@ -62,6 +65,7 @@ export class Passport {
   get distance() { let m=0; for(const page of this.pages.values()) m+=page.metres;return m }
   page(id:string):Readonly<Page> | undefined { return this.pages.get(id) }
   canUse(paint:string) {
+    if (paint==='aurora') return this.coast.complete
     if (paint==='cobalt') return this.cup.total>=cobaltCost
     if (paint==='flare') return this.portfolio.stars>=flareCost
     return !Object.hasOwn(rewards,paint) || this.stamps>=rewards[paint as Reward]

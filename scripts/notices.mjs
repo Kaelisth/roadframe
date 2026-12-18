@@ -5,6 +5,18 @@ import { readFile } from 'node:fs/promises'
 export async function notices() {
   const entries = [
     'Roadframe · Third-party notices',
+    'Atlantic Road · FV64 · Personal driving simulation only. Not for navigation.\n' +
+    '© Kartverket · DTM and DOM · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/\n' +
+    'https://www.kartverket.no/en/api-and-data/terms-of-use · Clipped, resampled terrain, fitted heights and derivative contours by Roadframe.\n' +
+    'Data made available by Statens vegvesen under the Norwegian Licence for Open Government Data (NLOD) 1.0.\n' +
+    'https://data.norge.no/nlod/no/1.0 · NVDB road network and road objects via https://nvdbapiles.atlas.vegvesen.no/\n' +
+    'Roadframe reprojected and simplified the alignments, corrected elevations and modelled structures, signs and markings.\n' +
+    'Contains modified Copernicus Sentinel data 2025 · S2C_32VMQ_20250716_0_L2A via Element 84 Earth Search.\n' +
+    'Overture Maps Foundation · Buildings 2026-12-16.0 · https://docs.overturemaps.org/attribution/\n' +
+    '© OpenStreetMap contributors · https://www.openstreetmap.org/copyright · Microsoft ML Buildings\n' +
+    'Derived cottage footprints and chart outlines under ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +
+    'https://github.com/Kaelisth/roadframe/tree/main/src/data/norway · cottage polygons reoriented and folded with surface returns.\n' +
+    'https://github.com/Kaelisth/roadframe/tree/main/scripts/geodata · processing scripts and provenance.',
     'Shibuya building, facade colour and street sections · Derived by Roadframe from 3D City Model (Shibuya, 2025)\n' +
     '© Ministry of Land, Infrastructure, Transport and Tourism, Japan · Project PLATEAU\n' +
     'https://www.mlit.go.jp/plateau/open-data/ · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/\n' +

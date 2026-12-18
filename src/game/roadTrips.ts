@@ -1,3 +1,4 @@
+import { CoastFrame,coastItinerary,coastChart,starts } from '../map/fv64'
 import { bayCity,bayPoint } from '../map/bayBridge'
 import { passRoads } from '../map/scenicRoads'
 import highway from '../data/atlas/approach.json'
@@ -12,7 +13,7 @@ export const bends=curveNames.map(([label,x,z],i)=>({
 }))
 export interface Checkpoint extends Point {label:string}
 export type Rally={
-  name:string; note:string; checks:Checkpoint[]; end:Point; continuation?:'us163'|'furka'|'fuji'|'bay'; via?:Anchor[]
+  name:string; note:string; checks:Checkpoint[]; end:Point; continuation?:'us163'|'furka'|'fuji'|'bay'|'atlantic'; via?:Anchor[]
 }
 
 /** Long stages exceed the resident 3×3. Project only the missing
@@ -24,7 +25,7 @@ export function extendStage(stage:Rally|undefined,frame:LocalFrame,current:RoadI
     if(stage.continuation!=='us163'){
       // Several bridge ends can share a tile. Emit one load per tile,
       // preserving the direction, genuine vertices and layer transitions.
-      for(const {tile,lines} of passRoads(frame,stage.continuation)) {
+      for(const {tile,lines} of stage.continuation==='atlantic'?coastItinerary():passRoads(frame,stage.continuation)) {
         if(!current.hasTile(tile))send({type:'load',tile,source:'archive',lines})
       }
     }else for(const [x,y,direction,width,...points] of highway) {
@@ -39,6 +40,36 @@ export function extendStage(stage:Rally|undefined,frame:LocalFrame,current:RoadI
   }},frame)
   for(const hit of farther.segments())roads.push(hit)
   farther.dispose()
+}
+
+function coastRoute(frame:LocalFrame,driver:Point):Rally|undefined {
+  const origin=coastChart(frame)
+  if(Math.abs(driver.x-origin.x)>3700||Math.abs(driver.z-origin.z)>1790)return
+  const axis=new CoastFrame(frame)
+  const here=axis.near(driver.x,driver.z)
+  if(!here||here.distance>10)return
+  const near=(s:number)=>Math.abs(s-here.s)<57
+  const east=near(starts.vevang.s),west=near(starts.karvag.s)
+  if(!east&&!west&&!near(starts.atlantic.s))return
+  // The western half is also available separately from the default
+  // bridge approach. The other two departures run the whole road.
+  const gates:[number,string][]=[
+    [470,'Hågå'],[995,'Klipabrua'],[1610,'Skerries'],[2340,'Skarvøyvågen'],
+    [3020,'Hulvågbrua'],[3192,'Myrbærholmbrua'],[3690,'Storseisundbrua'],
+    [4212,'Eldhusøya'],[4816,'Sea spray'],[5441,'Geitøybrua'],
+    [6047,'Causeway'],[6475,'Storlauvøybrua'],[6931,'Averøy'],[7368,'Litllauvøybrua'],[7767,'Kårvåg'],
+  ]
+  function point(s:number,label=''){
+    const {x,z}=axis.position(s)
+    return {x,z,label}
+  }
+  const checks=east?gates:gates.reverse().filter(([s])=>west||s<here.s)
+  return {
+    name:east?'Seven bridges east':west?'Seven bridges west':'The Atlantic crest',
+    note:east?'Cross seven bridges from Vevang to Kårvåg.':
+      west?'Follow the Atlantic Road west across the skerries.':'Climb Storseisund Bridge and descend to Vevang.',
+    continuation:'atlantic',checks:checks.map(([s,label])=>point(s,label)),end:point(east?8182:38),
+  }
 }
 
 function bayRoute(frame:LocalFrame,driver:Point):Rally|undefined {
@@ -74,7 +105,7 @@ function bayRoute(frame:LocalFrame,driver:Point):Rally|undefined {
  * points to the route worker, never a second, unconditional racing line. */
 export function stageAt(frame:LocalFrame,driver:Point) {
   if(!frame?.toLocal)return
-  const bay=bayRoute(frame,driver)
+  const bay=coastRoute(frame,driver)??bayRoute(frame,driver)
   if(bay)return bay
   for(const city of [...ROAD_TRIPS,...EXCURSIONS]) {
     const a=frame.toLocal(city.lon,city.lat)

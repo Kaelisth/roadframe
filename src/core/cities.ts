@@ -1,3 +1,4 @@
+import { starts } from '../data/norway/alignment.json'
 import { MAX_MERCATOR_LAT, SPAWN } from './geo'
 
 /** The sign of the lateral offset from a road's direction of travel. */
@@ -69,7 +70,12 @@ export const CIRCUITS:readonly Destination[]=[
   {id:'monaco',city:'Monaco',district:'Harbour circuit',country:'Monaco',countryCode:'MC',
     lat:43.7350269,lon:7.4212652,heading:-.08991,driveSide:-1,circuit:'monaco'},
 ]
-export const DEPARTURES=[...DESTINATIONS,...EXCURSIONS,...ROAD_TRIPS,...CIRCUITS]
+export const ATLANTIC:Destination={
+  id:'atlantic',city:'Atlantic Road',district:'Storseisund Bridge',country:'Norway',countryCode:'NO',
+  driveSide:-1,laneOffset:-1.57,...starts.atlantic,
+}
+export const OSM_DISTRICTS=[...DESTINATIONS,...EXCURSIONS,...ROAD_TRIPS,...CIRCUITS]
+export const DEPARTURES=[...OSM_DISTRICTS,ATLANTIC]
 
 export const BAY_CIRCUITS:readonly Destination[]=[
   {...EXCURSIONS[4],stop:'rainbow',circuit:'rainbow',district:'Rainbow Express',
@@ -80,6 +86,8 @@ export const BAY_CIRCUITS:readonly Destination[]=[
 
 export const STREET_STARTS:readonly Destination[]=[
   ...BAY_CIRCUITS,
+  {...ATLANTIC,stop:'vevang',district:'Vevang',...starts.vevang},
+  {...ATLANTIC,stop:'karvag',district:'Kårvåg',...starts.karvag},
   {...CIRCUITS[0],stop:'monte-carlo',district:'Monte Carlo',circuit:undefined,lat:43.739476,lon:7.427199,heading:.66},
   {...ROAD_TRIPS[0],stop:'rocky-creek',district:'Rocky Creek Bridge',lat:36.38063097,lon:-121.90121765,heading:3.659},
   {...ROAD_TRIPS[3],stop:'belvedere',district:'Glacier terrace',lat:46.57718055,lon:8.3878588,heading:2.409,laneOffset:0},

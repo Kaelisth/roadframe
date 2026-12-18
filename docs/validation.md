@@ -4,6 +4,28 @@
 
 生产包在 Linux、Node.js 24.22.3、Chromium 156 / SwiftShader、Playwright WebKit 26.5 和 Firefox 153 下验证。下表中的浏览器检查使用打包后的应用。另用 Vite 开发服务验证涩谷实时地图、两条模块 Worker、设置地图标记后立即起步及关闭页面时的清理。测试脚本只在测试标签页注入观测器，生产网页不暴露调试对象。截图来自实际渲染画面。
 
+## 挪威海岸、跨岛驾驶和徒步
+
+`tests/browser/atlantic.py` 通过游戏内的观光巡航或模拟标准手柄实际驾驶。测试脚本单独解码 `fv64.bin`。根据每一步车辆在道路横断面中的横向位置与超高，计算车轮基面应有的高度。下表的误差反映驾驶与游戏测绘模型的一致性，不能用来推断公路测量误差。里程按车辆轨迹计算，到达终点判定圈即结算。
+
+| Chromium / SwiftShader，生产包 | 行驶里程 | 最高时速 | z15 中心瓦片 | 原点重置 | 最大高度差 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Vevang 向东，白天，高画质，观光巡航 | 8104.75 m | 48 km/h | 21 | 3 | 0.96 mm |
+| Kårvåg 向西，深夜，390 × 798 流畅档，公路杯 | 8107.39 m | 119 km/h | 21 | 3 | 0.07 mm |
+| 浏览器拒绝创建 Worker，主桥 → 巴黎 → 主桥，向西巡航 | 3957.40 m | 48 km/h | 10 | 1 | 0.99 mm |
+
+移动视口杯赛使用 F6。16 个门，第一名，模拟计时 4:10.30。脚本加速逻辑时钟，在指定路段实际绘制追尾、驾驶舱和俯瞰视角。不能用该计时估算手机帧率或实际操作难度。
+
+`coastWatch.py` 在主桥东侧停车，沿步道自动行走，用指针控制望远镜追踪地标、渔船和自己的车，检查三个观察点、相机、奖励、脚步声和返回车位。行驶和徒步用例各自触发真实 `pagehide` 清理路径。检查 Three.js 的几何体和纹理，以及 WebGL 的 Buffer、Texture、VertexArray、Framebuffer、Renderbuffer、Program 计数归零，并等待 AudioContext 关闭。
+
+```sh
+export CHROMIUM_PATH=/usr/bin/chromium
+python tests/browser/atlantic.py http://127.0.0.1:3000/ --time day --course vevang --quick
+python tests/browser/atlantic.py http://127.0.0.1:3000/ --course karvag --quality fast --phone --time night --cup
+python tests/browser/atlantic.py http://127.0.0.1:3000/ --course atlantic --quality fast --blocked --lifecycle --quick
+python tests/browser/coastWatch.py http://127.0.0.1:3000/ --time dusk
+```
+
 ## 云层和摄影布光
 
 `tests/browser/skylight.py` 在 Chromium / SwiftShader 生产包中观察了实际提交的云层绘制、摄影画面及退出后的 GL 资源。使用纪念碑谷内置街区，暂停确定性时钟，在相邻检查点之间保留云层更新、跳过重复的城市绘制。以下数据用于功能和资源回归，不能用来推断硬件帧率。

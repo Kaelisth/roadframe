@@ -104,6 +104,8 @@ export interface TileData {
 export interface TileJob {
   /** Isolate the closed event from public through traffic and live map revisions. */
   circuit?:import('../core/cities').CircuitId
+  /** Official FV64 alignment, open in both directions. */
+  atlantic?:boolean
   requestId: number
   planOnly?: boolean
   /** Authoring only. Export the original lane positions for survey registration. */

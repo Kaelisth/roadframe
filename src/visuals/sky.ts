@@ -6,6 +6,7 @@ import albedo from '../data/sky/maria.webp'
 import { finish } from './finish'
 import { stellarField,toHorizon } from './observatory'
 import { SkyTransport } from './march'
+import { aurora } from './aurora'
 import { CloudVolume } from './cloudVolume'
 import { turbulence, cloudsGLSL } from './clouds'
 import type { GroundLight } from './groundLight'
@@ -41,7 +42,7 @@ export class CitySky {
     skyEye:this.vapour.uniforms.skyEye,glide:this.vapour.uniforms.glide,massMix:{value:0},
     uGalaxy:this.galaxy.map,uMilky:this.galaxy.ready,
     uLunar:this.lunar.map,uMoon:this.lunar.ready,
-    cloudStrength:{value:1},uHorizon:{value:toHorizon(35.66,21.35)},uDark:{value:0},uPixelScale:{value:1},
+    cloudStrength:{value:1},uHorizon:{value:toHorizon(35.66,21.35)},boreal:{value:false},uDark:{value:0},uPixelScale:{value:1},
     horizon:{value:new Color()}, topSky:{value:new Color()}, middleSky:{value:new Color()},
     cloudLight:{value:new Color()}, sunVector:{value:new Vector3()},
     airField:{value:turbulence()}, clock:{value:0}, detailed:{value:true},
@@ -66,6 +67,7 @@ export class CitySky {
       varying vec3 direction;
       ${noise}
       ${cloudsGLSL}
+      ${aurora}
       void main() {
         vec3 d = normalize(direction);
         float h = max(0.,d.y);
@@ -97,6 +99,9 @@ export class CitySky {
           float seed=hash21(floor(star));
           float point=1.-smoothstep(.04,.36,length(fract(star)-.5));
           sky += .30*point*step(.997,seed)*smoothstep(.08,.4,h)*(1.-cover);
+        }
+        if(boreal&&night>.9&&h>.026&&overcast<.72){
+          sky+=curtains(d)*(1.-cover)*(1.-overcast)*(1.-overcast);
         }
         vec3 sunColor = mix(10.*solar,vec3(1.3,1.7,2.6),night);
         if (night>.9) {
@@ -136,7 +141,8 @@ export class CitySky {
   place(lat:number,id:string){
     this.transport.clear()
     const u=this.uniforms
-    u.uDark.value=id==='monument'?1:id==='furka'||id==='belvedere'||id==='gletsch'?.978:id==='bixby'||id==='rocky-creek'||id==='iroha'?.885:
+    u.boreal.value=id==='atlantic'||id==='vevang'||id==='karvag'
+    u.uDark.value=u.boreal.value?.995:id==='monument'?1:id==='furka'||id==='belvedere'||id==='gletsch'?.978:id==='bixby'||id==='rocky-creek'||id==='iroha'?.885:
       id==='fuji'?.73:id==='gate'||id==='custom'?.43:.026
     this.latitude=lat
     this.compose(100,0)

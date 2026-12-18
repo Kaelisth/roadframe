@@ -30,13 +30,14 @@ const palettes = {
 
 /** Encoded at the same clipped tile boundaries as the street meshes.
  * Directions of courtyard rings are normalized for non-zero winding. */
-function pathsFor(data: TileData) {
+function pathsFor(data: TileData,chart?:Int16Array) {
   const [water,park,low,tower] = Array.from({length:4},()=>new Path2D())
-  const p = data.plan ?? []
+  const trail=chart&&new Path2D(), apron=chart&&new Path2D()
+  const p = chart ?? data.plan ?? []
   for (let i=0; i<p.length;) {
     const n = p[i++], kind = p[i++], end = i + Math.abs(n)*2
     if (end>p.length) break
-    const path = kind===-1 ? water : kind===-2 ? park : kind>=40 ? tower : low
+    const path = kind===-1 ? water : kind===-2 ? park : kind===-3&&trail ? trail : kind===-4&&apron ? apron : kind>=40 ? tower : low
     let area = 0
     for (let j=i, k=end-2; j<end; k=j,j+=2) area += p[k]*p[j+1]-p[k+1]*p[j]
     const reverse = area*n < 0
@@ -63,7 +64,7 @@ function pathsFor(data: TileData) {
     for (let i=2; i<p.length; i+=2) band.path.lineTo(p[i],p[i+1])
   }
   const roads = [...streets.values()].sort((a,b)=>a.layer-b.layer || a.width-b.width)
-  return {water, park, low, tower, roads}
+  return {water, park, low, tower, roads, trail, apron, chart}
 }
 
 function vehicle(g: CanvasRenderingContext2D, x:number, z:number, angle:number, color:string, scale:number, player:boolean) {
@@ -106,15 +107,23 @@ export class AtlasPaint {
 
   private plate?: { image:HTMLCanvasElement; x:number; z:number; span:number; revision:number; key:string }
 
-  private paintBlocks(g:CanvasRenderingContext2D, view:ChartView, style:MapStyle, overview:boolean, extent:number) {
+  get chartVersion(){return this.stream.chart.revision}
+
+  coastalRadar(g:CanvasRenderingContext2D,x:number,z:number,extent:number) {
+    if(!this.stream.atlantic)return
+    this.paintBlocks(g,{x,z,scale:.4,bearing:0},{preset:'night',finish:'alpine',boundaries:false},true,extent,true)
+  }
+
+  private paintBlocks(g:CanvasRenderingContext2D, view:ChartView, style:MapStyle, overview:boolean, extent:number, radar=false) {
     const pal = palettes[overview ? 'night' : style.preset], zoom = view.scale
     const side = this.frame.tileSize(15)
     for (const data of this.stream.activeTiles()) {
       const {x,z,scale} = this.frame.tileTransform(data.id)
       if (view.x+extent<x || view.z+extent<z || view.x-extent>x+side || view.z-extent>z+side) continue
+      const chart=this.stream.atlantic?this.stream.chart.get(data.id):undefined
       let tile = this.paths.get(data)
-      if (!tile) {
-        tile = pathsFor(data)
+      if (!tile||tile.chart!==chart?.plan) {
+        tile = pathsFor(data,chart?.plan)
         this.paths.set(data,tile)
       }
       g.save()
@@ -126,8 +135,12 @@ export class AtlasPaint {
       g.clip()
       g.lineJoin = 'round'
       g.lineCap = 'round'
+      if(radar){
+        g.fillStyle='#304146'
+        g.fillRect(0,0,span+1/zoom,span+1/zoom)
+      }
       for (const field of ['park','water','low','tower'] as const) {
-        g.fillStyle = pal[field]
+        g.fillStyle = radar?(field==='water'?'#0d263b':'#68767a'):pal[field]
         if(overview && this.grade?.relief && field==='park')g.globalAlpha=.32
         g.fill(tile[field])
         g.globalAlpha=1
@@ -137,6 +150,24 @@ export class AtlasPaint {
           g.stroke(tile[field])
         }
       }
+      if(chart&&tile.apron&&tile.trail){
+        g.fillStyle=overview?'#586a72':pal.stroke
+        g.fill(tile.apron)
+        g.fillStyle=overview?'#70e0c6':style.preset==='day'?'#148a77':'#70dfc9'
+        g.fill(tile.trail)
+        if(radar){
+          for(const p of chart.places){
+            if(p.kind!=='park')continue
+            g.beginPath()
+            g.arc(p.x,p.z,3.9/zoom,0,Math.PI*2)
+            g.fill()
+            g.lineWidth=1.25/zoom
+            g.strokeStyle='#152e37'
+            g.stroke()
+          }
+        }
+      }
+      if(radar){g.restore();continue}
       let i=0
       while (i<tile.roads.length) {
         const layer = tile.roads[i].layer
@@ -181,12 +212,49 @@ export class AtlasPaint {
 
   }
 
+  private coastLabels(g:CanvasRenderingContext2D,view:ChartView){
+    const occupied:{x:number;z:number;r:number}[]=[]
+    const zoom=view.scale
+    g.save()
+    g.font=`600 ${Math.max(11,Math.min(14,zoom*7))}px system-ui,sans-serif`
+    g.textAlign='center'
+    g.lineJoin='round'
+    for(const tile of this.stream.activeTiles()){
+      const {x,z,scale}=this.frame.tileTransform(tile.id)
+      for(const pin of this.stream.chart.get(tile.id)?.places??[]){
+        const trail=pin.kind==='park',span=pin.kind==='culture'
+        if(!trail && !span && zoom<.45)continue
+        const title=pin.name
+        const a=x+pin.x*scale,b=z+pin.z*scale
+        const r=g.measureText(title).width*.5+7
+        const dx=a*zoom,dz=b*zoom
+        if(occupied.some(p=>Math.abs(dx-p.x)<p.r+r&&Math.abs(dz-p.z)<34))continue
+        occupied.push({x:dx,z:dz,r})
+        g.save()
+        g.translate(a,b)
+        g.rotate(-view.bearing)
+        g.scale(1/zoom,1/zoom)
+        g.fillStyle=span?'#b3dcff':trail?'#83f6d9':'#e2e8ef'
+        g.lineWidth=3
+        g.strokeStyle='#091624'
+        g.beginPath()
+        g.arc(0,0,3,0,Math.PI*2)
+        g.stroke()
+        g.fill()
+        g.strokeText(title,0,-10)
+        g.fillText(title,0,-10)
+        g.restore()
+      }
+    }
+    g.restore()
+  }
+
   // Rasterise a north-up street patch just once, keeping room for the next
   // bend. Only the car and local traffic need drawing between patch changes.
   private background(g:CanvasRenderingContext2D, view:ChartView, style:MapStyle, radius:number, revision:number) {
     const {x,z} = view
     let p = this.plate
-    const key = style.preset + Number(style.boundaries)
+    const key = style.preset + Number(style.boundaries) + '/' + this.chartVersion
     if (!p || p.revision!==revision || key!==p.key || p.span>radius*5 ||
         Math.max(Math.abs(p.x-x),Math.abs(p.z-z))+radius>p.span*.5-1) {
       const image = p?.image ?? document.createElement('canvas')
@@ -225,6 +293,7 @@ export class AtlasPaint {
     if(overview && this.grade?.relief)this.terrain.draw(g,this.grade)
     if (overview) this.paintBlocks(g,view,style,true,extent)
     else this.background(g,view,style,extent,revision)
+    if(overview&&this.stream.atlantic)this.coastLabels(g,view)
     if (guide) drawGuidance(g,guide,zoom)
     if (overview) {
       g.lineWidth = 1/zoom

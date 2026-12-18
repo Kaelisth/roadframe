@@ -4,7 +4,7 @@ import type { SourceMode, TileId } from './types'
 
 const files=import.meta.glob<string>('../data/atlas/*.bin',{query:'?url',import:'default',eager:true})
 
-export function hasDistrict(city:string) {return !!files['../data/atlas/'+city+'.bin']}
+export function hasDistrict(city:string) {return city==='atlantic'||!!files['../data/atlas/'+city+'.bin']}
 export function preferArchive(city:string,mode:SourceMode) {
   return mode!=='mock' && hasDistrict(city)
 }
@@ -116,7 +116,7 @@ export async function readAtlas(url:string,signal:AbortSignal) {
 export class DistrictArchive {
   private file?: {id:string; ctrl:AbortController; promise:Promise<Map<number,Uint8Array>|undefined>}
   async get(city:string,id:TileId) {
-    if (!hasDistrict(city) || id.z!==15 || typeof DecompressionStream==='undefined') return
+    if (city==='atlantic' || !hasDistrict(city) || id.z!==15 || typeof DecompressionStream==='undefined') return
     const departure=DEPARTURES.find(d=>d.id===city)
     if (!departure) return
     const center=new LocalFrame(departure.lon,departure.lat).tileAt(0,0)

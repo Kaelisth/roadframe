@@ -15,7 +15,12 @@ export function letterPrint(canvas:HTMLCanvasElement,state:HudState,caption:bool
   const k=Math.max(10,Math.min(18,Math.min(w,h)*.014))
   const place=t(state.city.district)
   const type=garage[state.model].name
-  const credits=['© OpenStreetMap contributors · ODbL','OpenMapTiles · OpenFreeMap']
+  const nordic=state.city.id==='atlantic'&&state.mode!=='mock'
+  const credits=nordic?[
+    '© Kartverket · CC BY 4.0   ·   Statens vegvesen · NVDB · NLOD 1.0',
+    'Overture · © OpenStreetMap contributors · Microsoft ML Buildings · ODbL',
+    'Contains modified Copernicus Sentinel data 2025',
+  ]:['© OpenStreetMap contributors · ODbL','OpenMapTiles · OpenFreeMap']
   if (state.city.id==='tokyo' && state.source!=='Mock Fallback') credits.push('MLIT PLATEAU · CC BY 4.0')
   if (state.city.id==='fuji'||state.city.id==='gate') credits.push('Mapzen · USGS')
   if (state.city.id==='new-york'||state.city.id==='brooklyn') credits.push('NYC Open Data · NYC OTI · NYC Parks')
@@ -37,8 +42,14 @@ export function letterPrint(canvas:HTMLCanvasElement,state:HudState,caption:bool
   ctx.font='500 '+k+'px Inter, sans-serif'
   ctx.textAlign='right'
   ctx.fillStyle='white'
-  ctx.fillText(credits.join('   ·   '),w-k,k*-1+h,w-k*2)
-  let baseline=h-2.6*k
+  const lines:string[]=[]
+  for(const credit of credits){
+    const last=lines.length-1
+    if(last<0||ctx.measureText(lines[last]+'   ·   '+credit).width>w-2*k)lines.push(credit)
+    else lines[last]+='   ·   '+credit
+  }
+  lines.forEach((line,i)=>ctx.fillText(line,w-k,h-k*(1+1.25*(lines.length-i-1)),w-k*2))
+  let baseline=h-k*(2.6+1.25*(lines.length-1))
   if (hybrid) {
     // These attributions are current at the exact frame of exposure.
     if(!logo.complete || !logo.naturalWidth) throw new Error('Waiting for imagery credits')

@@ -1,3 +1,4 @@
+import { foreshore,type WalkSound } from './foreshore'
 import { paddock } from './paddock'
 import type { Race } from '../game/race'
 import type { Driver } from '../game/session'
@@ -81,7 +82,7 @@ function makeGraph(ctx: AudioContext) {
   }
   const sources = [crank, sub, noise, drops]
   for (const source of sources) source.start()
-  return { master, echo, exhaust, tone, crank, sub, wind, airflow, rubber, scrub, rain,
+  return { master, noise, echo, exhaust, tone, crank, sub, wind, airflow, rubber, scrub, rain,
     stop() {
       for (const source of sources) { source.stop(); source.disconnect() }
       for (const node of [body, tone, exhaust, wind, airflow, rubber, scrub, rain, patter, echo, ...surfaces, master]) node.disconnect()
@@ -93,6 +94,7 @@ function makeGraph(ctx: AudioContext) {
 /** One graph per engine, created only by the player's audio gesture. */
 export class EngineAudio {
   private context?: AudioContext
+  private waves?:ReturnType<typeof foreshore>
   private competition?:ReturnType<typeof paddock>
   private graph?: ReturnType<typeof makeGraph>
   private active = false
@@ -130,6 +132,8 @@ export class EngineAudio {
     clearTimeout(this.suspendTimer)
     this.active = enabled
     if (!enabled) {
+      this.waves?.dispose()
+      this.waves=undefined
       this.volume()
       this.suspendTimer = setTimeout(() => {
         if (!this.active && this.context?.state === 'running') void this.context.suspend().catch(() => {})
@@ -158,13 +162,23 @@ export class EngineAudio {
     return this.active
   }
 
-  update(speed: number, throttle: number, handbrake: boolean, raining: boolean, paused: boolean, voice=1, reading?:TachReading, exposure?:{shelter:number;tunnel:number}) {
+  update(speed: number, throttle: number, handbrake: boolean, raining: boolean, paused: boolean, voice=1, reading?:TachReading, exposure?:{shelter:number;tunnel:number},walk?:WalkSound) {
     if (this.paused !== paused) { this.paused = paused; this.volume() }
+    if(!walk&&this.waves){this.waves.dispose();this.waves=undefined}
     const ctx = this.context, g = this.graph
     if (!ctx || !g || !this.active || paused || ctx.state !== 'running') return
     const now = ctx.currentTime
     if (now - this.lastUpdate < 1 / 30) return
     this.lastUpdate = now
+    if(walk){
+      if(!this.waves){
+        for(const node of [g.exhaust,g.wind,g.rubber,g.echo])node.gain.setTargetAtTime(0,now,.126)
+        this.waves=foreshore(ctx,g.noise,g.master)
+      }
+      this.waves.update(walk,raining)
+      g.rain.gain.setTargetAtTime(raining?.09:0,now,.3)
+      return
+    }
     const load = Math.min(1, Math.abs(throttle))*(reading?.coupling??1)
     const v = Math.min(1, Math.abs(speed) / (120 / 3.6))
     const note = reading??engineNote(speed, load, this.gear)
@@ -196,6 +210,8 @@ export class EngineAudio {
     document.removeEventListener('visibilitychange', this.volume)
     this.competition?.dispose()
     this.competition=undefined
+    this.waves?.dispose()
+    this.waves=undefined
     this.graph?.stop()
     this.graph = undefined
     const ctx = this.context

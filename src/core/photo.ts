@@ -45,9 +45,21 @@ export class PhotoLens {
   private readonly direction=new Vector3()
   focus=7.7
   readonly projectionFov:number
+  private readonly onFoot?:Vector3
 
-  constructor(camera:PerspectiveCamera,car:Vector3,heading:number) {
+  constructor(camera:PerspectiveCamera,car:Vector3,heading:number,onFoot=false) {
     this.projectionFov=camera.fov
+    // Centre the photo controls on a virtual point six metres along
+    // the sight line. The lens opens at exactly the current eye.
+    if(onFoot){
+      this.fov=camera.fov
+      this.yaw=heading/rad
+      this.elevation=0
+      this.distance=6
+      this.rise=Math.asin(camera.getWorldDirection(this.direction).y)/rad
+      this.onFoot=new Vector3(Math.sin(heading)*6,-.8,-Math.cos(heading)*6)
+      return
+    }
     const v=this.at.copy(camera.position).sub(car)
     v.y-=.8
     const dist=v.length()
@@ -129,10 +141,12 @@ export class PhotoLens {
     const xz=this.distance*Math.cos(p)
     const y=Math.max(.34,.8+this.distance*Math.sin(p))
     camera.position.set(car.x-xz*Math.sin(t),car.y+y,car.z+xz*Math.cos(t))
+    if(this.onFoot)camera.position.add(this.onFoot)
     const a=t+this.shift*rad
     const b=clamp(this.rise*rad-Math.atan2(y-.8,xz),-1.55,1.55)
     const d=this.direction.set(Math.sin(a)*Math.cos(b),Math.sin(b),-Math.cos(a)*Math.cos(b))
     this.at.copy(car)
+    if(this.onFoot)this.at.add(this.onFoot)
     this.at.y+=.8
     this.focus=Math.max(.75,this.at.sub(camera.position).dot(d))
     camera.lookAt(this.at.copy(camera.position).add(d))

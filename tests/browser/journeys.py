@@ -14,7 +14,7 @@ from drive import CLOCK, HERE
 TASKS = {
     "tokyo":"car", "san-francisco":30, "new-york":72, "paris":"car",
     "gate":68, "brooklyn":"car", "eiffel":"scene", "tokyo-tower":71,
-    "monaco":73, "fuji":26, "bixby":"scene", "iroha":"car", "furka":"car", "monument":"scene"
+    "monaco":73, "fuji":26, "bixby":"scene", "iroha":"car", "furka":"car", "monument":"scene","atlantic":29
 }
 DIAL = """([name,n])=>{
   document.querySelector('[data-dial='+name+']').click()

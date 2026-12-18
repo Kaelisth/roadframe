@@ -1,3 +1,4 @@
+import { CoastFrame } from './fv64'
 import { CircuitFrame } from './harbour'
 import island from '../data/city/yerba.bin?url&inline'
 import hills from '../data/nob-hill.bin?url&inline'
@@ -82,15 +83,21 @@ export class Grade {
   readonly highX:number
   readonly highZ:number
   readonly heights:Float32Array
+  static atlantic(frame:LocalFrame) {
+    return Grade.strip(undefined,new CoastFrame(frame))
+  }
   static circuit(frame:LocalFrame) {
+    return Grade.strip(new CircuitFrame(frame))
+  }
+  private static strip(lap?:CircuitFrame,coast?:CoastFrame) {
     // Keep the fallback plane below sea level. The coastal TIN owns the
     // terrain, while suspension and contact shadows sample the strip.
     const site:typeof districts[number]={
       lat:0,lon:0,n:1,spacing:5000,x:0,z:0,unit:1,relief:undefined,heights:new Float32Array(4).fill(-12),
     }
-    return new Grade(site,0,0,1,new CircuitFrame(frame))
+    return new Grade(site,0,0,1,lap,coast)
   }
-  private constructor(region:typeof districts[number],x:number,z:number,unit:number,readonly lap?:CircuitFrame) {
+  private constructor(region:typeof districts[number],x:number,z:number,unit:number,readonly lap?:CircuitFrame,readonly coast?:CoastFrame) {
     this.heights=grid(region)
     this.n=region.n
     this.step=region.spacing*unit
@@ -159,10 +166,12 @@ export class Grade {
   }
   elevation(x:number,z:number) {
     if(this.lap)return this.lap.elevation(x,z)
+    if(this.coast)return this.coast.elevation(x,z)
     return this.surface((x-this.lowX)/this.step,(z-this.lowZ)/this.step,this.heights)
   }
   ground(x:number,z:number) {
     if(this.lap)return this.lap.elevation(x,z)
+    if(this.coast)return this.coast.elevation(x,z)
     return this.surface((x-this.lowX)/this.step,(z-this.lowZ)/this.step,this.relief?.floor??this.heights)
   }
   clearance(x:number,z:number){

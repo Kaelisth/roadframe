@@ -187,9 +187,11 @@ export class DrivingScene {
   private applyAtmosphere(syncPhoto=false) {
     const p = composeAtmosphere(this.preset, this.weather)
     this.background.setHex(p.background)
+    const coast=this.departure==='atlantic'||this.departure==='vevang'||this.departure==='karvag'
     const desert=this.departure==='monument'
     const alpine=this.departure==='furka'||this.departure==='gletsch'||this.departure==='belvedere'
     const clear=this.weather==='clear'
+    if(coast&&clear)this.background.setHex(this.preset==='day'?0xbdd6e4:this.preset==='night'?0x203355:0xf5ad8b)
     if(desert && clear)this.background.setHex(this.preset==='day'?0xa5bfd5:this.preset==='night'?0x282f4b:0xf3a17b)
     this.fog.color.copy(this.background)
     this.baseDensity = this.fog.density = p.fogDensity*(this.lens?.haze??100)*.01
@@ -200,6 +202,18 @@ export class DrivingScene {
     this.sun.color.setHex(p.sun)
     this.sun.intensity = p.sunIntensity
     this.lightDirection.fromArray(p.sunPosition).normalize()
+    if(coast){
+      if(this.preset==='dusk'){
+        skyVector(254.3,5.43,this.lightDirection)
+        this.sun.intensity*=1.28
+        this.sky.intensity*=.97
+      }else if(this.preset==='day'){
+        skyVector(198.,43.,this.lightDirection)
+      }else{
+        skyVector(222.,14.45,this.lightDirection)
+        this.sky.intensity*=.93
+      }
+    }
     if(desert){
       if(this.preset==='dusk'){
         skyVector(234.55,4.36,this.lightDirection)
@@ -284,9 +298,9 @@ export class DrivingScene {
     this.camera.updateProjectionMatrix()
   }
 
-  beginPhoto(car:Vector3,heading:number) {
+  beginPhoto(car:Vector3,heading:number,onFoot=false) {
     if(!this.lens){
-      this.lens=new PhotoLens(this.camera,car,heading)
+      this.lens=new PhotoLens(this.camera,car,heading,onFoot)
       this.lens.setSource(this.lightDirection)
       this.photoRevision=this.lens.lightVersion
     }
@@ -390,9 +404,28 @@ export class DrivingScene {
     p.set(root.position.x,root.position.z,(root.scale.x*radius)**2)
   }
 
+  get cloudsShadow(){return this.dome.transport.shadow}
   get keyLight(){return this.lightDirection}
   setOpenWheel(open:boolean) {this.rig.setOpenWheel(open)}
   setCameraMode(mode: CameraMode) { this.cameraMode=mode;this.rig.setMode(mode) }
+
+  /** The car stays in the parking bay. Move the view and its local
+   * shadow volume, without changing the road origin or vehicle pose. */
+  walk(p:Vector3,heading:number,pitch:number,fov:number,dt:number){
+    this.driveSpeed=0
+    this.driveDt=dt
+    this.cinematic.setSpeed(0)
+    this.undercarriage.copy(p)
+    this.deck=p.y-1.624
+    if(this.lens){this.focus(p);return}
+    this.camera.position.copy(p)
+    this.camera.rotation.set(pitch,-heading,0,'YXZ')
+    if(Math.abs(this.camera.fov-fov)>.001){
+      this.camera.fov=fov
+      this.camera.updateProjectionMatrix()
+    }
+    this.camera.updateMatrixWorld()
+  }
 
   follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8,crossing?:Crossing) {
     this.rig.crossing=crossing
@@ -478,17 +511,17 @@ export class DrivingScene {
     this.dome.prepare(this.renderer,this.camera.position,print)
     this.dome.mesh.position.copy(this.camera.position)
     const p = this.undercarriage
-    const waterDepth=stream.basinFrame(this.plaza.basin)||(this.inlet&&this.cover.tunnel<.1?(stream.circuit&&stream.circuit!=='monaco'?4.37:-.126):0)
+    const waterDepth=stream.basinFrame(this.plaza.basin)||(this.inlet&&this.cover.tunnel<.1?(stream.atlantic?.022:stream.circuit&&stream.circuit!=='monaco'?4.37:-.126):0)
     if(this.land?.survey.volcano)this.land.setLake(stream.lakeMaterial)
     const floor=this.ground
     // Both sides of the Tokyo Bay shoreline are surveyed. The generic
     // paving apron at -65 mm would cover its -125 mm quay and even
     // fill the water directly below the car. Keep the fallback until
     // the entire basin has been attached, and restore it on departure.
-    floor.visible=!this.land&&!(this.inlet&&stream.circuit&&stream.circuit!=='monaco')
+    floor.visible=!this.land&&!(this.inlet&&(stream.atlantic||stream.circuit&&stream.circuit!=='monaco'))
     if(floor.visible)floor.geometry.userData.restrict?.(this.camera.position.x-floor.position.x,this.camera.position.z-floor.position.z,this.plaza.regional.z>3e7)
     const visibility=this.weather==='fog'?0:this.weather==='rain'?.65:1
-    this.fog.density=this.baseDensity*(1-visibility*(this.land?.46:.22*this.panorama))
+    this.fog.density=this.baseDensity*(1-visibility*(stream.atlantic?.63:this.land?.46:.22*this.panorama))
     stream.sightline.update(this.camera, p.x, this.deck, p.z,!!this.lens)
     // Static local casters. Snap the light volume to a grid instead of paying
     // for a city-wide shadow pass on every frame or following suspension bob.

@@ -104,16 +104,18 @@ export class Traffic {
     this.setNightFactor(1)
   }
 
+  private coast=false
   private highway=false
   private density:number=COUNT
   private readonly pace:number[]
 
   setDistrict(id:string) {
-    this.highway=id==='monument'
+    this.coast=id==='atlantic'
+    this.highway=id==='monument'||this.coast
     this.density=this.highway?5:id==='bixby'?11:id==='iroha'?12:COUNT
     const taxi=cabPaint(id)
     this.drivers.forEach((driver,i)=>{
-      driver.cruise=this.pace[i]*(this.highway?1.93:id==='bixby'?1.36:1)
+      driver.cruise=this.pace[i]*(this.coast?1.58:this.highway?1.93:id==='bixby'?1.36:1)
       const style=fleetModel[i]
       driver.paint.set(style===3?taxi:style===4?'#e3ebed':palette[i % palette.length])
     })
@@ -154,7 +156,9 @@ export class Traffic {
     const targetRadius = this.highway?588:slot < 7 ? 115 : 285
     for (let attempt = 0; attempt < 56 && this.candidates.length; attempt++) {
       const s = this.candidates[Math.floor(this.random() * this.candidates.length)]
-      if (s.length < 4 || s.width < 2.1 || (this.highway&&s.line.roadClass!=='primary')) continue
+      // The FV64 driving strip is sampled every 2.5 m. Keep genuine full
+      // sections eligible while still excluding short tile-cut slivers.
+      if (s.length < (this.coast?2:4) || s.width < 2.1 || (this.highway&&s.line.roadClass!=='primary')) continue
       const direction = s.line.oneWay || (this.random() > .5 ? 1 : -1)
       // Sample only the portion of a long segment near the player, when available.
       const reach = targetRadius / s.length
@@ -236,7 +240,15 @@ export class Traffic {
     // Preserve a short headway when two routes merge into the same lane.
     for (const other of this.drivers) {
       const leader = other.route
-      if (!leader || leader === route || leader.hit.key !== current.key || leader.direction !== route.direction) continue
+      if (!leader || leader === route || leader.direction !== route.direction) continue
+      if(this.coast&&current.source!=='mock'){
+        const dx=other.x-driver.x,dz=other.z-driver.z
+        const along=(dx*current.tx+dz*current.tz)*route.direction
+        if(along>0&&along<24&&Math.abs(dx*current.tz-dz*current.tx)<2.5){
+          distance=Math.min(distance,Math.max(0,along-6.2),Math.max(0,along-7)*dt+other.speed*dt)
+        }
+      }
+      if(leader.hit.key!==current.key)continue
       const ahead = (leader.t - route.t) * route.direction * current.length
       if (ahead > 0) distance = Math.min(distance, Math.max(0, ahead - 5.3))
     }

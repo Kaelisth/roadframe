@@ -282,3 +282,29 @@ node --test tests/daiba.test.mjs tests/expressTraffic.test.mjs
 - 日本国土交通省 [Project PLATEAU](https://www.mlit.go.jp/plateau/open-data/) 2025 年港区、品川区、中央区、江东区三维城市模型，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。`tokyo_bay.py` 保存数据集 URI，`--trace` 从桥梁和交通表面提取高度样本。`daiba.py` 中的纵剖面控制点经过人工筛选，弯角、回转匝道、横断面、坡度、桥下余量和主跨抛物线都是游戏拟合值。
 - [日本国土地理院](https://maps.gsi.go.jp/development/ichiran.html) 的標高タイル与全国最新写真（シームレス），按 [PDL 1.0](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html) 使用。以 139.763° E、35.636° N 为公共米制原点，水面为 −4.37 m。`shiodome.py` 提取近景三角网格和远处屋面轮廓，过滤赛道侵入并采样色调。`daiba_water.py` 生成 DEM 远山、港池、驳岸与地表属性。`daiba_ground.py` 推断近景树冠、辅路和车位。没有在游戏中分发原始航片。
 - 码头装卸区沿 OSM 的两个集装箱码头方向布置，泊位、箱位、船型和班次均属场景设计。`tests/daiba.test.mjs` 直接对发布水域三角形及桥墩执行船体边界检测。`tests/browser/tokyoBay.py` 可在生产包上运行 `--course rainbow --cup --quality high --time night --weather rain --lifecycle` 或 `--course shibaura --phone --passes`。固定步长模拟手柄输入，采样真实渲染帧，结果不代表设备实时帧率。
+
+## 挪威大西洋公路
+
+路线使用 Statens vegvesen 的 NVDB 线性参考 `FV64 S13D1`。存盘沿官方里程桩号每 2.5 m 采样一次，从 0 到 8220。里程表使用按出发地纬度缩放的水平投影距离，全线约 8188 m。物理、道路丝带、反向竞赛和桥栏共用相同剖面。源数据的桥梁长度字段、桩号差和游戏内里程可能略有差异。
+
+| 原始资料 | 处理和范围 |
+| --- | --- |
+| [Statens vegvesen · NVDB](https://www.vegvesen.no/fag/teknologi/nasjonal-vegdatabank/) | [道路网](https://nvdbapiles.atlas.vegvesen.no/vegnett/api/v4/)与[道路设施](https://nvdbapiles.atlas.vegvesen.no/vegobjekter/api/v4/) v4 的 [NLOD 1.0](https://data.norge.no/nlod/no/1.0) 开放数据。59 段道路拓扑核对、中心线插值、路宽、标线、桥长、护栏、路牌、路灯、休息区和两条步道。路面与桥上高度有修正。 |
+| [© Kartverket](https://www.kartverket.no/en/api-and-data/terms-of-use) | [DTM 裸地与 DOM 地表](https://hoydedata.no/arcgis/rest/services/)依据 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用。EPSG:25833，大西洋沿岸近景 8192 × 3072 m 的 DTM / DOM 间距 1 m，中远距离 DTM 间距 8 和 32 m。计算裸岩与植被、拟合海岸、桥面、坡屋顶和悬空步道。 |
+| [Copernicus Sentinel-2](https://dataspace.copernicus.eu/) | Contains modified Copernicus Sentinel data 2025. 通过 Element 84 Earth Search 读取 `S2C_32VMQ_20250716_0_L2A` 蓝绿红与近红外波段，派生近岸色彩和植被密度。浅滩为光学颜色推算，不提供水深测量。 |
+| [Overture Maps Foundation](https://docs.overturemaps.org/attribution/) | Buildings `2026-12-16.0`，[STAC 00239](https://stac.overturemaps.org/2026-12-16.0/buildings/building/00239/00239.json)。© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) 和 [Microsoft ML Buildings](https://github.com/microsoft/GlobalMLBuildingFootprints)。按来源检查许可证，重投影、裁剪，结合表面高度重新拟合檐口和屋脊。`src/data/norway/cottages.bin` 与 `villages.bin` 作为独立衍生数据库按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。 |
+
+生成顺序如下。对正常的开发、构建和离线游戏均无此依赖。缓存保留原始响应，使用同一缓存可避免上游数据更新改变结果。所有测绘和海岸资产都在生产包中，游戏不会向这些数据站点上传用户的位置。
+
+```sh
+python -m pip install numpy scipy shapely==2.2.0 pyproj rasterio pydelatin pyarrow pillow pypng
+for step in nordic_data atlantic roadside skerries overture fjord_roofs verges heath boardwalk coast_chart
+do
+  python "scripts/geodata/$step.py" ../fv64-cache || exit 1
+done
+```
+
+- `fv64.bin` 的第一对小端 int32 表示平面原点，后续四个有符号 int16 为毫米级水平增量、绝对高度（毫米）和横坡（万分之一）。公式使用东向 X、南向 Z，向东行车时正侧移在右侧。主跨坡面取裸地或地表的横向中位数，剔除车顶和栏杆等离群值。模型几何内部对齐精度不代表外部测绘精度。
+- `hustadvika.bin` 为压缩三角网、地貌通道、潮间带距离和近岸水色。`heath.bin` 给出分簇的树木、海滨植物和岩石基点。`paving.bin` 在已有地形三角形上裁出辅路与停车坪，`walks.bin` 保存两条观景步道的轴线与净空。`lookout.json` 为休息区场景内拟合的停车位和导览板。
+- `cottages.bin` 的每条记录依次为 x、z、局部角、地面、最低点、檐墙高、坡顶增高、进深、类型、离路距离和成对的纵横坐标。角度为弧度 ×4096，距离字段以米计，其余位置和尺寸以 1/32 m 计。982 个轮廓中，405 个拟合坡顶、224 个拟合平顶、其余 353 个用类型与尺寸估计。`villages.bin` 将这些轮廓按 z15 切分。`soundings.bin` 单独存放根据地形得到的岸线和 NVDB 停车场、桥梁、步道。二者均为 gzip JSON，每环为有符号顶点数、地物类别、以瓦片西北角为基准的 1/8 m 坐标对。
+- 桥墩、外立面、栏杆细节、车位、渔船航迹、海鸟和极光使用程序化美术重建。数据会简化地形并估计细节，游戏不可用于驾驶或航海导航。

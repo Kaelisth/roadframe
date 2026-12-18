@@ -17,6 +17,9 @@ export class Scenery {
   private riviera?:typeof import('./harbour/town')
   private meeting=false
   private harbourLoad?:number
+  private atlantic?:import('./atlantic/coast').AtlanticCoast
+  private coastKit?:typeof import('./atlantic/coast')
+  private coastPending=false
   private tokyo?:import('./daiba/bay').TokyoBay
   private tokyoKit?:typeof import('./daiba/bay')
   private tokyoPending=false
@@ -28,7 +31,8 @@ export class Scenery {
   private module?:typeof import('./exhibits')
   private loading=false
   private readonly quarter:Quarter
-  constructor(private scene:Scene, private frame:LocalFrame,private stream:TileStream) {
+  constructor(private scene:Scene, private frame:LocalFrame,private stream:TileStream,
+    private cloud?:import('./march').CloudShadow,private sun?:import('three').Vector3) {
     this.quarter=new Quarter(scene,frame)
     this.rebase()
     void import('./horizon').then(({Horizon})=>{
@@ -38,6 +42,7 @@ export class Scenery {
   rebase() {
     this.port?.rebase(this.frame)
     this.tokyo?.rebase(this.frame)
+    this.atlantic?.rebase(this.frame)
     this.bay?.rebase(this.frame)
     this.skyline?.rebase()
     this.quarter.rebase()
@@ -58,20 +63,21 @@ export class Scenery {
     this.current.root.scale.set(anchor.scale,1,anchor.scale)
     this.current.rebase(this.frame)
   }
-  get inlet(){return this.bay?.basin?.loaded??this.port?.basin?.loaded??this.tokyo?.basin?.loaded??false}
-  get baseMap(){return this.inlet?(this.bay??this.port??this.tokyo)!.root:this.quarter.baseMap}
+  get coast(){return this.atlantic}
+  get inlet(){return this.atlantic?.loaded??this.bay?.basin?.loaded??this.port?.basin?.loaded??this.tokyo?.basin?.loaded??false}
+  get baseMap(){return this.inlet?(this.atlantic??this.bay??this.port??this.tokyo)!.root:this.quarter.baseMap}
   get baseMapRadius(){return this.inlet?12000:this.quarter.baseMapRadius}
   get auxiliary(){return this.quarter.auxiliary}
-  get arrivalReady(){return !this.stream.circuit || !!this.port?.ready || !!this.tokyo?.ready || (this.harbourLoad!==undefined&&performance.now()-this.harbourLoad>3650)}
-  get revision(){return this.quarter.revision+(this.port?.revision??this.tokyo?.revision??0)*1000000}
+  get arrivalReady(){return (!this.stream.circuit&&!this.stream.atlantic) || !!this.atlantic?.ready || !!this.port?.ready || !!this.tokyo?.ready || (this.harbourLoad!==undefined&&performance.now()-this.harbourLoad>3650)}
+  get revision(){return this.quarter.revision+(this.atlantic?.revision??this.port?.revision??this.tokyo?.revision??0)*1000000}
   get field(){return this.quarter.field}
   castShadows(field:import('./travellingShade').TravellingShade){this.quarter.castShadows(field)}
-  prepareView(camera:Camera,shade?:import('./soilShade').SoilShade) {this.tokyo?.prepareView(camera);this.port?.prepareView(camera);this.skyline?.prepareView(camera);this.quarter.prepareView(camera,shade)}
+  prepareView(camera:Camera,shade?:import('./soilShade').SoilShade) {this.atlantic?.prepareView(camera);this.tokyo?.prepareView(camera);this.port?.prepareView(camera);this.skyline?.prepareView(camera);this.quarter.prepareView(camera,shade)}
   update(x:number,z:number,allow:boolean,preset:LightingPreset,weather:WeatherKind,city:string,revision:number,dt:number,high=true,lights=-1) {
     if (this.disposed) return 0
     this.quarter.update(x,z,allow,dt,atmospheres[preset].nightFactor,weather==='rain',high)
     const express=!!this.stream.circuit&&this.stream.circuit!=='monaco'
-    this.skyline?.update(allow&&!express?city:'',x,z,preset,weather)
+    this.skyline?.update(allow&&!express&&!this.stream.atlantic?city:'',x,z,preset,weather)
     let clarity=0
     if(allow&&city==='san-francisco'){
       if(!this.bayRecipe&&!this.bayPending){
@@ -87,7 +93,21 @@ export class Scenery {
       this.bay.dispose()
       this.bay=undefined
     }
-    if(this.stream.circuit)this.harbourLoad??=performance.now()
+    if(allow&&this.stream.atlantic){
+      if(!this.coastKit&&!this.coastPending){
+        this.coastPending=true
+        void import('./atlantic/coast').then(mod=>this.coastKit=mod,()=>{})
+      }
+      if(this.coastKit){
+        this.atlantic??=new this.coastKit.AtlanticCoast(this.scene,this.frame,this.stream.water,this.cloud,this.sun)
+        this.atlantic.update(x,z,preset,weather,dt,high)
+        clarity=1
+      }
+    }else if(this.atlantic){
+      this.atlantic.dispose()
+      this.atlantic=undefined
+    }
+    if(this.stream.circuit||this.stream.atlantic)this.harbourLoad??=performance.now()
     else this.harbourLoad=undefined
     if(allow&&express){
       if(!this.tokyoKit&&!this.tokyoPending){
@@ -138,6 +158,8 @@ export class Scenery {
   }
   dispose() {
     this.disposed=true
+    this.atlantic?.dispose()
+    this.atlantic=undefined
     this.port?.dispose()
     this.port=undefined
     this.bay?.dispose()

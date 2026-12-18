@@ -13,6 +13,7 @@ interface Kit<G> {
   meshes:G[]
   components?:ReturnType<Structure['components']>
   trees?:Int16Array
+  shore?:Uint8Array<ArrayBuffer>
   seats?:ReturnType<Crowd['seats']>
 }
 export type Assembly=Kit<BufferGeometry>
@@ -35,6 +36,7 @@ export function buffers(packet:Packet){
     transfer.add(grid.buffer)
     transfer.add(pages.buffer as ArrayBuffer)
   }
+  if(packet.shore)transfer.add(packet.shore.buffer)
   if(packet.trees)transfer.add(packet.trees.buffer as ArrayBuffer)
   if(packet.components){
     for(const part of Object.values(packet.components)){

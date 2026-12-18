@@ -8,7 +8,7 @@ import { Matrix4, Scene, Vector3, PerspectiveCamera } from 'three'
 const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false},appType:'custom'})
 after(()=>server.close())
 const load=name=>server.ssrLoadModule('/src/'+name+'.ts')
-const {DEPARTURES,EXCURSIONS,ROAD_TRIPS}=await load('core/cities')
+const {DEPARTURES,OSM_DISTRICTS,EXCURSIONS,ROAD_TRIPS}=await load('core/cities')
 const {LocalFrame}=await load('core/geo')
 const {firstRow,unpackDistrict,readAtlas,hasDistrict,preferArchive}=await load('map/archive')
 const {sights}=await load('map/sights')
@@ -45,10 +45,11 @@ function streets(city,all=false) {
   return {frame,roads:new RoadIndex(stream,frame)}
 }
 
-test('each of fourteen compressed districts supplies local tiles and a drivable departure',()=>{
-  assert.equal(DEPARTURES.length,14)
-  assert.equal(new Set(DEPARTURES.map(d=>d.id)).size,14)
-  for(const city of DEPARTURES) {
+test('each of fourteen compressed OSM districts supplies local tiles and a drivable departure',()=>{
+  assert.equal(OSM_DISTRICTS.length,14)
+  assert.equal(DEPARTURES.length,15)
+  assert.equal(new Set(DEPARTURES.map(d=>d.id)).size,15)
+  for(const city of OSM_DISTRICTS) {
     assert.ok(hasDistrict(city.id))
     assert.equal(district(city.id).size,city.id==='monument'||city.id==='furka'?25:ROAD_TRIPS.includes(city)||city.id==='fuji'||city.id==='brooklyn'?9:city.id==='san-francisco'?24:city.id==='gate'?6:4)
     assert.ok(preferArchive(city.id,'atlas'))

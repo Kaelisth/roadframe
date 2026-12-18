@@ -200,3 +200,5 @@
   .rf-models button {padding:4px 2px;gap:0}
   .rf-models svg {width:95%;max-width:51px}
 }
+
+.rf-colours button[data-finish=aurora] i { background:linear-gradient(138deg,#bdf5bc,#28be96 39%,#075259 73%,#052c46) }

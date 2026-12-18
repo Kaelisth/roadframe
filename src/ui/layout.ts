@@ -126,6 +126,7 @@ function help() {
       <div><dt>Cycle lighting</dt><dd><kbd>T</kbd></dd></div>
       <div class="rf-studio-key"><dt>Photo mode</dt><dd><kbd>K</kbd></dd></div>
       <div class="rf-studio-key"><dt>3D workshop</dt><dd><kbd>I</kbd></dd></div>
+      <div class="rf-trail-key" hidden><dt>Eldhusøya walk</dt><dd><kbd>F</kbd></dd></div>
       <div><dt>Hide / show HUD</dt><dd><kbd>P</kbd></dd></div>
       <div><dt>Pause / resume</dt><dd><kbd>Esc</kbd></dd></div>
     </dl>
@@ -139,6 +140,7 @@ function help() {
         <div><dt>Handbrake / drift</dt><dd><kbd>X</kbd></dd></div>
         <div><dt>Recenter on road</dt><dd><kbd>B</kbd></dd></div>
         <div class="rf-camera-key"><dt>Cycle camera</dt><dd><kbd>Y</kbd></dd></div>
+        <div class="rf-trail-key" hidden><dt>Eldhusøya walk</dt><dd><kbd>L3</kbd></dd></div>
         <div><dt>Pause / resume</dt><dd><kbd>Start</kbd></dd></div>
       </dl>
     </details>
@@ -172,7 +174,10 @@ export function layout() {
     <aside class="rf-google-credit" aria-label="Photorealistic imagery attribution" hidden>
       <img alt="Google Maps"><span data-field="imageryCredit"></span>
     </aside>
-    <div class="rf-credits"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a><span>·</span><a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a><span>·</span><a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a></div>
+    <div class="rf-credits" data-map-credit="norway" hidden>
+      <a href="https://www.kartverket.no/en/api-and-data/terms-of-use" target="_blank" rel="noopener noreferrer">© Kartverket</a>·<a href="https://www.vegvesen.no/fag/teknologi/nasjonal-vegdatabank/" target="_blank" rel="noopener noreferrer">Statens vegvesen</a>·<a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener noreferrer">Overture</a>·<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+    </div>
+    <div class="rf-credits" data-map-credit="streets"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a><span>·</span><a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a><span>·</span><a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a></div>
     ${driveSettingsMarkup()}
     ${telemetry()}
     <div class="rf-toast" role="status" hidden></div>

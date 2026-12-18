@@ -1,4 +1,4 @@
-import { customDestination, departureByName,STREET_STARTS, CIRCUITS, BAY_CIRCUITS, ROAD_TRIPS, EXCURSIONS, DESTINATIONS, type Destination } from '../core/cities'
+import { ATLANTIC, customDestination, departureByName,STREET_STARTS, CIRCUITS, BAY_CIRCUITS, ROAD_TRIPS, EXCURSIONS, DESTINATIONS, type Destination } from '../core/cities'
 import type { CameraMode } from '../core/scene'
 import type { WeatherKind } from '../visuals/atmosphere'
 import type { RadioState } from '../audio/localRadio'
@@ -69,7 +69,7 @@ export function driveSettingsMarkup() {
           ${[...CIRCUITS,...BAY_CIRCUITS].map(city => `<option value="${city.stop??city.id}">${city.city} · ${city.district}</option>`).join('')}
         </optgroup>
         <optgroup label="Scenic drives">
-          ${[...EXCURSIONS,...ROAD_TRIPS].map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
+          ${[...EXCURSIONS,...ROAD_TRIPS,ATLANTIC].map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
         </optgroup>
         <optgroup label="Street scenes">
           ${STREET_STARTS.filter(place=>!place.circuit).map(place => `<option value="${place.stop}">${place.city} · ${place.district}</option>`).join('')}
@@ -95,7 +95,7 @@ export function driveSettingsMarkup() {
     <section class="rf-panel-section rf-paint">
       <div class="rf-panel-heading"><h3>Paint finish</h3><span data-field="finish">Ember</span></div>
       <div class="rf-colours" role="group" aria-label="Paint finish">
-        ${Object.entries(finishes).map(([name,color]) => `<button type="button" data-finish="${name}" title="${name[0].toUpperCase()+name.slice(1)}" aria-label="${name}" aria-pressed="${name === 'ember'}" style="--paint:${color}"><i></i>${name==='cobalt'?`<small>${cobaltCost}</small>`:name==='flare'?`<small>${flareCost}★</small>`:Object.hasOwn(rewards,name)?`<small>${rewards[name as Reward]}</small>`:''}</button>`).join('')}
+        ${Object.entries(finishes).map(([name,color]) => `<button type="button" data-finish="${name}" title="${name[0].toUpperCase()+name.slice(1)}" aria-label="${name}" aria-pressed="${name === 'ember'}" style="--paint:${color}"><i></i>${name==='aurora'?'<small>3</small>':name==='cobalt'?`<small>${cobaltCost}</small>`:name==='flare'?`<small>${flareCost}★</small>`:Object.hasOwn(rewards,name)?`<small>${rewards[name as Reward]}</small>`:''}</button>`).join('')}
       </div>
     </section>
     <div class="rf-panel-section rf-camera-options"><div class="rf-panel-heading"><h3 id="rf-camera-heading">Camera</h3><button type="button" class="rf-live" data-action="shoot">${icon('aperture',15)}Photo mode <kbd>K</kbd></button></div>
@@ -136,7 +136,11 @@ export function driveSettingsMarkup() {
       </form>
     </section>
     <div id="rf-utilities-slot"></div>
-    <footer class="rf-settings-credits" aria-label="Data providers"><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather by Open-Meteo</a><span>·</span><a href="https://www.radio-browser.info/" target="_blank" rel="noopener noreferrer">Radio Browser</a><span>·</span><a href="https://www.mlit.go.jp/plateau/open-data/" target="_blank" rel="noopener noreferrer">© MLIT PLATEAU</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a><span>·</span><a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener noreferrer">Mapzen · USGS</a><a href="https://www.usgs.gov/the-national-map-data-delivery" target="_blank" rel="noopener noreferrer">3DEP · USDA NAIP</a><a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">© swisstopo</a><a href="https://maps.gsi.go.jp/development/ichiran.html#dem5a" target="_blank" rel="noopener noreferrer">国土地理院 · 標高タイル加工</a><a href="https://maps.gsi.go.jp/development/ichiran.html#seamlessphoto" target="_blank" rel="noopener noreferrer">国土地理院 · 全国最新写真加工</a><a href="https://dataspace.copernicus.eu/" target="_blank" rel="noopener noreferrer">Contains modified Copernicus Sentinel data 2024, 2025</a><a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">OSM · ODbL</a><a href="https://opendata.paris.fr/" target="_blank" rel="noopener noreferrer">© Ville de Paris · ODbL</a><a href="https://data.cityofnewyork.us/d/tnru-abg2" target="_blank" rel="noopener noreferrer">NYC OTI · 3D</a><a href="https://data.cityofnewyork.us/d/5zhs-2jue" target="_blank" rel="noopener noreferrer">NYC Building Footprints</a><a href="https://data.cityofnewyork.us/d/hn5i-inap" target="_blank" rel="noopener noreferrer">NYC Parks · Forestry</a><a href="https://data.sfgov.org/d/tkzw-k3nq" target="_blank" rel="noopener noreferrer">SF Public Works · PDDL</a></footer>
+    <footer class="rf-settings-credits" aria-label="Data providers"><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather by Open-Meteo</a><span>·</span><a href="https://www.radio-browser.info/" target="_blank" rel="noopener noreferrer">Radio Browser</a><span>·</span><a href="https://www.mlit.go.jp/plateau/open-data/" target="_blank" rel="noopener noreferrer">© MLIT PLATEAU</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a><span>·</span><a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener noreferrer">Mapzen · USGS</a><a href="https://www.usgs.gov/the-national-map-data-delivery" target="_blank" rel="noopener noreferrer">3DEP · USDA NAIP</a><a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">© swisstopo</a><a href="https://maps.gsi.go.jp/development/ichiran.html#dem5a" target="_blank" rel="noopener noreferrer">国土地理院 · 標高タイル加工</a><a href="https://maps.gsi.go.jp/development/ichiran.html#seamlessphoto" target="_blank" rel="noopener noreferrer">国土地理院 · 全国最新写真加工</a><a href="https://dataspace.copernicus.eu/" target="_blank" rel="noopener noreferrer">Contains modified Copernicus Sentinel data 2024, 2025</a><a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">OSM · ODbL</a><a href="https://opendata.paris.fr/" target="_blank" rel="noopener noreferrer">© Ville de Paris · ODbL</a><a href="https://data.cityofnewyork.us/d/tnru-abg2" target="_blank" rel="noopener noreferrer">NYC OTI · 3D</a><a href="https://data.cityofnewyork.us/d/5zhs-2jue" target="_blank" rel="noopener noreferrer">NYC Building Footprints</a><a href="https://data.cityofnewyork.us/d/hn5i-inap" target="_blank" rel="noopener noreferrer">NYC Parks · Forestry</a><a href="https://data.sfgov.org/d/tkzw-k3nq" target="_blank" rel="noopener noreferrer">SF Public Works · PDDL</a>
+      <a href="https://www.kartverket.no/en/api-and-data/terms-of-use" target="_blank" rel="noopener noreferrer">© Kartverket · DTM, DOM · CC BY 4.0</a>
+      <a href="https://data.norge.no/nlod/no/1.0" target="_blank" rel="noopener noreferrer">Statens vegvesen · NVDB · NLOD 1.0</a>
+      <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener noreferrer">Overture · © OSM contributors · Microsoft ML Buildings · ODbL</a>
+    </footer>
     </div>
   </section>`
 }
@@ -271,8 +275,8 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
     update(state: DriveSettingsState, translated = false) {
       if (city !== state.city) {
         city = state.city
-        realBuildings.disabled=!!city.circuit
-        if(city.circuit){
+        realBuildings.disabled=!!city.circuit||city.id==='atlantic'
+        if(realBuildings.disabled){
           keyInput.value=''
           keyForm.hidden=true
           realBuildings.setAttribute('aria-expanded','false')
@@ -295,14 +299,14 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
         const active=String(choice.dataset.model===state.model)
         if (choice.getAttribute('aria-pressed')!==active) choice.setAttribute('aria-pressed',active)
       }
-      const progress=actions.passport.count+'/'+actions.passport.portfolio.stars+'/'+actions.passport.cup.total
+      const progress=actions.passport.count+'/'+actions.passport.portfolio.stars+'/'+actions.passport.cup.total+'/'+actions.passport.coast.count
       if(translated || panel.dataset.stamps!==progress) {
         panel.dataset.stamps=progress
         for(const el of paints) {
           const name=el.dataset.finish!
           el.disabled=!actions.passport.canUse(name)
           const label=t(name[0].toUpperCase()+name.slice(1))+
-            (el.disabled?name==='cobalt'?` · ${t('Road Cup')} ${cobaltCost} ${t('pts')}`:name==='flare'?` · ${t('Shot list')} ${flareCost}★`:` · ${rewards[name as Reward]} ${t('stamps')}`:'')
+            (el.disabled?name==='aurora'?' · '+t('Coast Watch')+' 3/3':name==='cobalt'?` · ${t('Road Cup')} ${cobaltCost} ${t('pts')}`:name==='flare'?` · ${t('Shot list')} ${flareCost}★`:` · ${rewards[name as Reward]} ${t('stamps')}`:'')
           el.title=label
           el.setAttribute('aria-label',label)
         }
@@ -318,7 +322,7 @@ export function bindDriveSettings(root: HTMLElement, actions: DriveSettingsActio
       const tileStatus = state.google.status
       const enabled = tileStatus === 'loading' || tileStatus === 'ready'
       realBuildings.setAttribute('aria-pressed', String(enabled))
-      const tilesLabel = t(city?.circuit?'Open streets only':tileStatus === 'loading' ? 'Loading' : tileStatus === 'ready' ? 'On' : 'Off')
+      const tilesLabel = t(city?.id==='atlantic'?'Surveyed coast':city?.circuit?'Open streets only':tileStatus === 'loading' ? 'Loading' : tileStatus === 'ready' ? 'On' : 'Off')
       if (realBuildings.textContent !== tilesLabel) realBuildings.textContent = tilesLabel
       if (translated || googleStatus.dataset.state !== tileStatus) {
         googleStatus.dataset.state = tileStatus

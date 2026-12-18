@@ -39,6 +39,7 @@ export const assignments=[
   shot('iroha','First descent','Maple bend','day','portrait',74,179,38,-22),
   shot('furka','The glacier bend','Hôtel Belvédère','day','portrait',126,47,26,39,'belvedere'),
   shot('monaco','Pole position','Harbour starting grid','day','wide',113,7.85,-6,-69),
+  shot('atlantic','Into the afterglow','Storseisund Bridge','dusk','telephoto',445,28.65,-298.32,121.01),
   shot('monument','Moonlit highway','Mesa skyline','night','landscape',2270,408,-8340,6880),
 ] as const
 

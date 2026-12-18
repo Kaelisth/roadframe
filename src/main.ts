@@ -32,6 +32,8 @@ import type { Finish } from './vehicle/coupe'
 import { Traffic } from './vehicle/traffic'
 import { atmospheres, type LightingPreset, type WeatherKind } from './visuals/atmosphere'
 import type { Quality } from './visuals/quality'
+import { bindWalk } from './ui/walk'
+import { parking } from './map/eldhusoya'
 import { createHud } from './ui/hud'
 import { CockpitOverlay } from './ui/cockpit'
 import { EngineAudio } from './audio/engineAudio'
@@ -52,7 +54,7 @@ function start(boot: Startup) {
   scene.add(car.mesh)
   if(view)view.coach={body:car.mesh,probe:car.reflections.mirror}
   const stream = new TileStream(scene, frame, view?.renderer.capabilities.getMaxAnisotropy(), view?.groundLight, !view, {...city,mode:launch.mode})
-  const scenery=view && new Scenery(scene,frame,stream)
+  const scenery=view && new Scenery(scene,frame,stream,view.cloudsShadow,view.keyLight)
   let sceneryRevision=0
   let commuters:Commuters|undefined
   let railway:StationLine|undefined
@@ -141,12 +143,28 @@ function start(boot: Startup) {
   let interrupted = false
   let wipe=-1
 
+  let hike:ReturnType<typeof bindWalk>|undefined
+  let parkedAt:{x:number;z:number;deck:number;heading:number}|undefined
   const google = view && new Google3dTiles(scene, view.camera, view.renderer, frame, stream, state => {
     if (disposed) return
     if (googleState.status !== state.status) view?.refreshScenery()
     googleState = state
     landmarks?.setEnabled(state.status !== 'ready')
   })
+  function toggleAudio() {
+    const revision = ++audioRevision
+    muted = !muted
+    driveAudioRequested = !muted
+    radio.setMuted(muted)
+    void audio.setEnabled(!muted).then(enabled => {
+      if (disposed || revision !== audioRevision || enabled || muted) return
+      driveAudioRequested = false
+      muted = radioState.status !== 'playing' && radioState.status !== 'loading'
+      drawHud()
+    })
+    drawHud()
+  }
+
   const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
     passport,
     renderer:view?.renderer,output:view?.output,
@@ -164,13 +182,15 @@ function start(boot: Startup) {
     },
     onTeleport: teleport,
     photoPose() {
-      return {altitude:car.position.y,aspect:view?.camera.aspect??1,source:constraint.road?.source,
-        ...frame.toGeo(car.position.x,car.position.z)}
+      const anchor=hike?.active?hike.point:car.position
+      return {altitude:anchor.y,aspect:view?.camera.aspect??1,source:constraint.road?.source,
+        ...frame.toGeo(anchor.x,anchor.z)}
     },
     photoReady() { passport.mark(city.id,'photo',constraint.road?.source) },
     beginPhoto() {
       if (!view) return
-      photo=view.beginPhoto(car.position,car.heading)
+      const observer=hike?.active
+      photo=observer?view.beginPhoto(hike!.point,observer.aim,true):view.beginPhoto(car.position,car.heading)
       car.setOnboard(false)
       cockpit?.setMode('chase')
       cabin?.update(view.camera)
@@ -189,16 +209,16 @@ function start(boot: Startup) {
     endPhoto() {
       photo=undefined
       car.mesh.visible=true
-      car.setOnboard(cameraMode==='cockpit')
-      cockpit?.setMode(cameraMode)
-      debug.show(true)
+      car.setOnboard(!hike?.active&&cameraMode==='cockpit')
+      cockpit?.setMode(hike?.active?'chase':cameraMode)
+      debug.show(!hike?.active)
       view?.endPhoto()
       lastTime=0
     },
     exposeFrame() {
       if(!view || !photo || interrupted || disposed) return
       castShadows()
-      return view.takePhoto(stream,wet,index.revision,car.position)
+      return view.takePhoto(stream,wet,index.revision,hike?.active?hike.point:car.position)
     },
     onTransmission(){
       car.gearbox.setManual(!car.gearbox.selected,car.speed)
@@ -227,7 +247,7 @@ function start(boot: Startup) {
       view?.setCinematic(enabled)
       drawHud()
     },
-    onGoogleApply(key) { if(!city.circuit)void google?.enable(key); drawHud() },
+    onGoogleApply(key) { if(!city.circuit && city.id!=='atlantic')void google?.enable(key); drawHud() },
     onGoogleDisable() { google?.disable(); drawHud() },
     onCamera(next) {
       cameraMode = next
@@ -246,19 +266,7 @@ function start(boot: Startup) {
       drawHud()
     },
     onLiveWeather() { void syncWeather() },
-    onToggleMute() {
-      const revision = ++audioRevision
-      muted = !muted
-      driveAudioRequested = !muted
-      radio.setMuted(muted)
-      void audio.setEnabled(!muted).then(enabled => {
-        if (disposed || revision !== audioRevision || enabled || muted) return
-        driveAudioRequested = false
-        muted = radioState.status !== 'playing' && radioState.status !== 'loading'
-        drawHud()
-      })
-      drawHud()
-    },
+    onToggleMute:toggleAudio,
     onToggleRadio() {
       if (radioState.status === 'off' || radioState.status === 'unavailable') {
         // An explicit FM gesture may start the station with the engine silent.
@@ -288,6 +296,7 @@ function start(boot: Startup) {
       drawHud()
     },
     onSource(mode) {
+      hike?.leave()
       if (mode!==stream.stats().mode) { runs.reset();guidance?.dispose();marks?.dispose() }
       stream.setMode(mode)
     },
@@ -307,7 +316,59 @@ function start(boot: Startup) {
     },
   }, index, frame, atlasPaint, runs, view ? undefined : canvas)
 
+  function stopAvailable(){
+    if(!view||!scenery?.coast?.ready||!stream.atlantic||!constraint.road||constraint.recovering||
+      runs.guiding||runs.touring||runs.drift.round&&!runs.drift.round.ended||runs.passing&&!runs.passing.ended||
+      Math.abs(car.speed)>.65||boot.waiting||paused)return false
+    const s=stream.grade?.coast?.near(car.position.x,car.position.z)?.s
+    return s!==undefined&&s>=3975&&s<=4390
+  }
+  if(view)hike=bindWalk(document.querySelector<HTMLElement>('#ui')!,{
+    book:passport.coast,
+    silent:()=>muted,
+    toggleAudio,
+    enabled:()=>hud.allowGamepad&&!paused&&!interrupted,
+    enter(){
+      if(!stopAvailable())return false
+      const pose=stream.grade!.coast!.pose
+      const [x,z,y,yaw,pitch,roll]=parking
+      const px=pose.x+x*pose.scale,pz=pose.z+z*pose.scale
+      // Neither the parked car nor the eye should cause a rebase while
+      // the old road anchor is being held. Rebase at a driving step only.
+      controls.releasePedals()
+      parkedAt={x:car.position.x,z:car.position.z,heading:car.heading,deck:car.deck}
+      car.restart({x:px,z:pz,heading:-yaw},y)
+      car.mesh.rotation.set(Math.atan(pitch),yaw,Math.atan(roll),'YXZ')
+      car.setOnboard(false)
+      hud.clearDrivingPanels()
+      cockpit?.setMode('chase')
+      cabin?.update(view.camera)
+      debug.show(false)
+      view.setCameraMode('chase')
+      view.glass(-1,city.driveSide,0)
+      view.follow(car.position,car.heading,0,true)
+      return true
+    },
+    leave(){
+      if(!parkedAt)return
+      controls.releasePedals()
+      car.restart(parkedAt,parkedAt.deck,stream.grade,constraint.road?.crossing)
+      parkedAt=undefined
+      car.setOnboard(cameraMode==='cockpit')
+      cockpit?.setMode(cameraMode)
+      debug.show(true)
+      view.setCameraMode(cameraMode)
+      view.follow(car.position,car.heading,0,true,0,city.driveSide,constraint.road?.width,constraint.road?.crossing)
+    },
+    picture:hud.openStudio,
+    lighting(){
+      applyLighting(preset==='day'?'night':preset==='night'?'dusk':'day')
+      drawHud()
+    },
+  })
+
   function teleport(destination: Destination) {
+    hike?.leave()
     passport.flush()
     const refreshWeather = weatherSync !== 'manual'
     ++weatherRevision
@@ -323,7 +384,7 @@ function start(boot: Startup) {
     landmarks?.rebase()
     // Photogrammetric terrain closes the hotel tunnel and covers the
     // race-day surface. The public Monte Carlo departure supports it.
-    if(city.circuit)google?.disable()
+    if(city.circuit||city.id==='atlantic')google?.disable()
     else google?.teleport()
     stream.reset()
     configureCar()
@@ -390,7 +451,7 @@ function start(boot: Startup) {
       againstTraffic: hit.line.oneWay !== 0 && car.vx * hit.directionX + car.vz * hit.directionZ < -0.6,
     } : null
     hud.update({
-      ...stats, source: stats.source==='live'?'OSM Live':stats.source==='archive'?'OSM Offline':'Mock Fallback',
+      ...stats, source: stats.source==='live'?'OSM Live':stats.source==='archive'?stream.atlantic?'NVDB Offline':'OSM Offline':'Mock Fallback',
       road, sliding: constraint.sliding, boundaries: debug.enabled, preset, wet, quality,
       cameraMode, weather, weatherSync, muted, radio: radioState, city, finish, model, manual:car.gearbox.selected, cinematic, google: googleState,
       fps, triangles: info?.render.triangles ?? 0, drawCalls: info?.render.calls ?? 0, geometries: info?.memory.geometries ?? 0,
@@ -422,21 +483,24 @@ function start(boot: Startup) {
       return
     }
     view?.adapt(duration,!paused && Math.abs(car.speed) > 1)
-    const gamepad = controls.read(hud.allowGamepad && !document.hidden && document.hasFocus(), hud.gamepad)
+    const gamepad = controls.read(hud.allowGamepad && !document.hidden && document.hasFocus(),
+      hike?.active?hike.pad:command=>command==='walk'?hike?.enter():hud.gamepad(command))
+    const walking=hike?.active
+    hike?.offer(!walking&&hud.allowGamepad&&stopAvailable())
     const manual=car.manualInput || !!(gamepad&&(gamepad.pedal || gamepad.steering || gamepad.boost || gamepad.handbrake))
     const touring=runs.touring
-    car.setAnalog(paused || document.hidden ? undefined : runs.cruiseInput(dt,manual)??gamepad)
+    car.setAnalog(walking || paused || document.hidden ? undefined : runs.cruiseInput(dt,manual)??gamepad)
     car.gearbox.assisted=runs.touring
     const wasPlaced = !!constraint.road
     const x=car.position.x,z=car.position.z
     const driving=wasPlaced && !paused && !document.hidden && !constraint.recovering
     car.drafting=!!runs.race?.drafting && !!runs.guiding
-    car.update(paused || runs.locked || document.hidden ? 0 : dt, constraint,stream.grade)
+    if(!walking)car.update(paused || runs.locked || document.hidden ? 0 : dt, constraint,stream.grade)
     if (driving && !touring && constraint.road && !constraint.recovering && Math.abs(car.speed)>.05) {
       passport.travel(city.id,constraint.road.source,Math.hypot(car.position.x-x,car.position.z-z),dt)
     }
     car.position.z = frame.clampLocalZ(car.position.z)
-    const delta = frame.rebaseIfNeeded(car.position.x, car.position.z)
+    const delta = !walking && frame.rebaseIfNeeded(car.position.x, car.position.z)
     if (delta) {
       car.position.x += delta.x
       car.position.z += delta.z
@@ -453,9 +517,15 @@ function start(boot: Startup) {
       debug.invalidate()
     }
     updateStream()
-    if (!photo) debug.update(car.position.x, car.position.z,stream.grade)
+    if (!photo&&!walking) debug.update(car.position.x, car.position.z,stream.grade)
     view?.setGrade(stream.grade)
-    view?.follow(car.position, car.heading, dt, !wasPlaced && !!constraint.road, car.speed, city.driveSide, constraint.road?.width, constraint.road?.crossing)
+    if(walking&&hike&&scenery?.coast&&stream.grade?.coast){
+      const pose=stream.grade.coast.pose
+      if(!paused&&!document.hidden)hike.update(dt,scenery.coast.seconds,gamepad)
+      const eye=walking.eye
+      hike.point.set(pose.x+eye.x*pose.scale,eye.y,pose.z+eye.z*pose.scale)
+      view?.walk(hike.point,eye.heading,eye.pitch,eye.fov,paused?0:dt)
+    }else view?.follow(car.position, car.heading, dt, !wasPlaced && !!constraint.road, car.speed, city.driveSide, constraint.road?.width, constraint.road?.crossing)
     const movingDt = paused ? 0 : dt
     const current=constraint.road
     runs.update(document.hidden ? 0 : movingDt,current ? {
@@ -503,25 +573,26 @@ function start(boot: Startup) {
     if(driven)marks?.update(movingDt,{x:driven.x,z:driven.z,deck:car.deck,crossing:current?.crossing,heading:car.heading},skid,wet,stream.grade)
     view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && exposed && cameraMode==='chase',
       !wet && cameraMode!=='cockpit'?skid:undefined)
-    wipe=cameraMode==='cockpit' && !photo && windscreen?Math.max(0,wipe)+movingDt:-1
-    const modeled=!!(view && cabin?.update(view.camera,cameraMode==='cockpit' && !photo && (quality==='high'||model==='f6')?{
+    wipe=!walking&&cameraMode==='cockpit' && !photo && windscreen?Math.max(0,wipe)+movingDt:-1
+    const modeled=!!(view && cabin?.update(view.camera,!walking&&cameraMode==='cockpit' && !photo && (quality==='high'||model==='f6')?{
       session:runs.active,body:car.body,model,side:city.driveSide,steering:car.steering,speed:car.speed,dt:movingDt,throttle:car.throttle,
       braking:car.braking,cruise:runs.touring,preset,wipe,tach:car.gearbox.reading,
       onboard:model==='r4'?{guide:runs.guiding,grade:stream.grade,heading:car.heading,x:car.position.x,z:car.position.z}:undefined,
     }:undefined))
     const film=view?.glass(modeled?wipe:-1,model==='f6'?0:city.driveSide,car.speed)
     cockpit?.update(movingDt, car.steering, car.speed, windscreen && !(film&&modeled), city.driveSide, car.throttle, preset, modeled||model==='f6', wipe,car.gearbox.reading,model==='f6')
-    audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice,car.gearbox.reading,cover)
+    audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice,car.gearbox.reading,cover,walking)
     audio.race(runs.guiding?runs.race:undefined,driven)
     if (view && (cameraMode !== 'cockpit' || photo)) stream.reflectStreet(car.reflections,car.position,index.revision)
     if (view && quality === 'high' && wet) {
       car.getTailLightSpan(tailLeft, tailRight)
       stream.setCarReflection(tailLeft, tailRight, photo && !photo.showCar ? 0 : car.braking ? 1 : .4,model==='s72')
     }
-    if (view && scenery) view.panorama=scenery.update(car.position.x,car.position.z,
+    const observer=walking&&hike?hike.point:car.position
+    if (view && scenery) view.panorama=scenery.update(observer.x,observer.z,
       !!current && current.source!=='mock' && googleState.status!=='ready',preset,weather,city.id,index.revision,movingDt,quality==='high',runs.race?.countdown??-1)
     if (view) {
-      view.inlet=!!scenery?.inlet && (!!current?.crossing?.bay||!!stream.circuit)
+      view.inlet=!!scenery?.inlet && (!!current?.crossing?.bay||!!stream.circuit||stream.atlantic)
       view.baseMap(scenery?.baseMap,scenery?.baseMapRadius)
       view.auxiliary=scenery?.auxiliary
       view.lookingGlass=cabin?.auxiliary
@@ -615,6 +686,7 @@ function start(boot: Startup) {
     cancelAnimationFrame(animation)
     // A dialog can own a live studio, lights and render targets. Release it
     // before the shared renderer or any of the driving subsystems it calls.
+    hike?.dispose()
     hud.dispose()
     liveWeather.cancel()
     radio.dispose()

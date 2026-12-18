@@ -1,0 +1,88 @@
+{
+  "step": 2.5,
+  "starts": {
+    "atlantic": {
+      "s": 4015,
+      "lon": 7.360800628,
+      "lat": 63.017912508,
+      "heading": -1.7608296
+    },
+    "vevang": {
+      "s": 42.5,
+      "lon": 7.294068965,
+      "lat": 63.00424733,
+      "heading": -0.2527982
+    },
+    "karvag": {
+      "s": 8175,
+      "lon": 7.430168184,
+      "lat": 63.009660564,
+      "heading": -0.8331163
+    }
+  },
+  "spans": [
+    {
+      "name": "Klipabrua",
+      "start": 930.068,
+      "end": 1053.379,
+      "length": 119.0,
+      "width": 7.3,
+      "main": 38.0,
+      "year": 1985
+    },
+    {
+      "name": "Hulvågbrua",
+      "start": 2914.036,
+      "end": 3121.689,
+      "length": 208.0,
+      "width": 7.3,
+      "main": 26.56,
+      "year": 1987
+    },
+    {
+      "name": "Myrbærholmbrua",
+      "start": 3149.144,
+      "end": 3234.561,
+      "length": 87.0,
+      "width": 7.3,
+      "main": 22.45,
+      "year": 1987
+    },
+    {
+      "name": "Storseisundbrua",
+      "start": 3551.976,
+      "end": 3813.365,
+      "length": 260.0,
+      "width": 7.3,
+      "main": 130.0,
+      "year": 1988
+    },
+    {
+      "name": "Geitøybrua",
+      "start": 5418.108,
+      "end": 5464.793,
+      "length": 45.0,
+      "width": 7.3,
+      "main": 22.47,
+      "year": 1988
+    },
+    {
+      "name": "Storlauvøybrua",
+      "start": 6452.386,
+      "end": 6495.966,
+      "length": 45.5,
+      "width": 7.9,
+      "main": 22.5,
+      "year": 1988
+    },
+    {
+      "name": "Litllauvøybrua",
+      "start": 7308.112,
+      "end": 7424.262,
+      "length": 116.5,
+      "width": 7.3,
+      "main": 25.5,
+      "year": 1988
+    }
+  ]
+}

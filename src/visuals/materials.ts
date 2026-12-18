@@ -7,6 +7,7 @@ import { makeShopfronts, type Streetscape } from './shopfronts'
 import type { Sightline } from './sightline'
 import { finishFacades } from './facades'
 import { tokyoStripes,expressLamps } from './daiba/striping'
+import { road64Paint } from './road64Paint'
 import { gridPaint,galleryLamps } from './gridPaint'
 import { hazeOnPass } from './aerial'
 import { WaterFinish } from './water'
@@ -175,6 +176,15 @@ export class TileMaterials {
             : vec4(uv.x, roadInfo);
           vBayDeck = vRoad.z>=72.?4.:vRoad.z>=54.?3.:vRoad.z>=36.?2.:vRoad.z>=18.?1.:0.;
           vRoad.z -= 18.*vBayDeck;
+          #ifdef RF_FV64
+            if(vRoad.z>9.5&&vRoad.z<14.5&&vBayDeck==0.){
+              vBayDeck=9.-vRoad.z;
+              // Two lanes throughout FV64. Carry signed distance to the
+              // nearest deck joint in place of the ordinary lane count.
+              vRoad.z=vRoad.w;
+              vRoad.w=0.;
+            }
+          #endif
           vRoadDistance = uv.y;
           #ifdef USE_NORMALMAP
             vRoadWorld = (modelMatrix * vec4(position, 1.0)).xyz;
@@ -352,7 +362,7 @@ export class TileMaterials {
               grain = mix(.36,grain,.58);
             }
             float width = max(vRoad.y, 1.0);
-            float lane = width / max(vRoad.z, 1.0);
+            float lane = width / (vBayDeck<0. ? 2. : max(vRoad.z, 1.0));
             float fromCentre = abs(fract(vRoad.x/lane)-.5)*lane;
             float fromTrack = abs(fromCentre - min(.80, lane*.24));
             float aa = fwidth(vRoad.x);
@@ -383,7 +393,7 @@ export class TileMaterials {
             diffuseColor.rgb *= (1.0-.21*wheelWear) * (1.0-.41*edgeAO);
             #ifdef USE_NORMALMAP
               // Recessed grate slots, maintenance covers and a narrow concrete gutter.
-              if (fromEdge < .39) {
+              if (fromEdge < .39 && vBayDeck>=0.) {
                 float g = 1.-smoothstep(.18-edgeSoft,.19+edgeSoft,fromEdge);
                 diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.117,.115,.11)*(.54+aggregate.g),g);
                 float drain = abs(mod(vRoadDistance + (vRoad.x<lane ? 6. : 0.),19.)-9.5);
@@ -398,7 +408,7 @@ export class TileMaterials {
               }
               vec2 cap = vec2(vRoad.x-lane*.53, mod(vRoadDistance+11.2,28.)-14.);
               float d = length(cap);
-              if (d < .45 && vRoad.w > -.5) {
+              if (d < .45 && vRoad.w > -.5 && vBayDeck>=0.) {
                 float aa = min(.12,edgeSoft+alongSoft);
                 float mask = (1.-smoothstep(.32-aa,.335+aa,d))*(1.-smoothstep(.075,.12,aa));
                 float circle = 1.-smoothstep(.006,.018+aa,abs(d-.282));
@@ -409,6 +419,7 @@ export class TileMaterials {
               }
             #endif
             ${gridPaint}
+            ${road64Paint}
             ${tokyoStripes}
             // Wet binder darkens under a continuous film, polished tracks and
             // pooled water retain less diffuse response than the exposed chips.
@@ -569,6 +580,11 @@ export class TileMaterials {
 
   setRegion(country: string, city?: string,express=false) {
     const {defines}=this.roads as MeshStandardMaterial & {defines:Record<string,number>}
+    if((city==='atlantic')!==!!defines.RF_FV64){
+      if(city==='atlantic')defines.RF_FV64=1
+      else delete defines.RF_FV64
+      this.roads.needsUpdate=true
+    }
     if(express!==!!defines.RF_DAIBA){
       if(express)defines.RF_DAIBA=1
       else delete defines.RF_DAIBA

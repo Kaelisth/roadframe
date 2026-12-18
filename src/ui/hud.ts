@@ -33,7 +33,7 @@ export interface HudState extends DriveSettingsState {
   longitude: number
   speedKmh: number
   headingDeg: number
-  source: 'OSM Live' | 'OSM Offline' | 'Mock Fallback'
+  source: 'OSM Live' | 'OSM Offline' | 'NVDB Offline' | 'Mock Fallback'
   mode: 'auto' | 'mock' | 'atlas'
   paused: boolean
   road: (Pick<RoadLine, 'roadClass' | 'layer' | 'brunnel' | 'oneWay' | 'name' | 'nameEn'> & { againstTraffic: boolean }) | null
@@ -71,7 +71,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   const signal = events.signal
   root.innerHTML = layout()
   if (mapOnly && useMapMode()) root.querySelector('.rf-map-notice')!.textContent = 'Map mode'
-  const instruments = bindInstruments(root, index, frame)
+  const instruments = bindInstruments(root, index, frame, paint)
   root.classList.toggle('rf-flat', !!mapOnly)
   const fields = makeFields(root)
   const query = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!
@@ -84,6 +84,9 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   const settings = bindDriveSettings(root, actions, signal, t)
   const atlas = bindAtlas(root,frame,index,paint,signal,t,actions.onPause,runs,mapOnly)
   query('.rf-map-notice').hidden = !mapOnly
+  const walkKeys=root.querySelectorAll<HTMLElement>('.rf-trail-key')
+  const coastCredit=query<HTMLElement>('[data-map-credit=norway]')
+  const streetCredit=query<HTMLElement>('[data-map-credit=streets]')
   const imageryCredit = query<HTMLElement>('.rf-google-credit')
   const googleLogo = imageryCredit.querySelector<HTMLImageElement>('img')!
   const imagerySources = imageryCredit.querySelector<HTMLElement>('[data-field="imageryCredit"]')!
@@ -331,6 +334,13 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   let noRoad = false
   const hud = {
     clearMap: atlas.clear,
+    openStudio,
+    clearDrivingPanels(){
+      releaseAll()
+      photoMode(false)
+      toggleTelemetry(false)
+      settings.close()
+    },
     workshop,
     get allowGamepad() {
       return !workshop.open && !journal.open && !studio.open && !dialog.open && !atlas.open && !trips.open && !root.classList.contains('rf-configuring')
@@ -362,6 +372,12 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
           !actionButton('settings').matches('[aria-expanded="true"]')) notify('Radio unavailable')
       previousRadio = state.radio.status
       settings.update(state, translated)
+      const isCoast=state.city.id==='atlantic'&&state.mode!=='mock'
+      if(streetCredit.hidden!==isCoast){
+        streetCredit.hidden=isCoast
+        coastCredit.hidden=!isCoast
+        walkKeys.forEach(el=>el.hidden=!isCoast||!!mapOnly)
+      }
       const showCredit = state.google.status === 'ready'
       imageryCredit.hidden = !showCredit
       root.classList.toggle('rf-hybrid', showCredit)

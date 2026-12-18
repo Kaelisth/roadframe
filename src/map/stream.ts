@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { CoastalMap } from './nautical'
 import { BuildingAtlas } from './manhattan'
 import { DistrictArchive, preferArchive, readPacked } from './archive'
 import { Grade, reliefAt, installRelief } from './grade'
@@ -202,7 +203,9 @@ export class TileStream {
   private readonly depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
   private district='custom'
   private event?:import('../core/cities').CircuitId
+  get atlantic(){return this.mode!=='mock'&&this.district==='atlantic'}
   get circuit(){return this.mode==='mock'?undefined:this.event}
+  readonly chart=new CoastalMap()
   private readonly archive=new DistrictArchive()
   readonly buildingAtlas=new BuildingAtlas()
   private readonly native = new NativeTiles()
@@ -233,8 +236,8 @@ export class TileStream {
     const zone=reliefAt(this.frame)
     const grid=zone && this.mode==='mock'
     const active=this.planOnly || grid?undefined:zone
-    this.grade=this.circuit==='monaco'?Grade.circuit(this.frame):grid?undefined:Grade.at(this.frame)
-    if(this.materials)this.materials.rural.value=!!this.grade?.relief
+    this.grade=this.atlantic?Grade.atlantic(this.frame):this.circuit==='monaco'?Grade.circuit(this.frame):grid?undefined:Grade.at(this.frame)
+    if(this.materials)this.materials.rural.value=!!this.grade?.relief||this.atlantic
     if(active && this.preparing===active.id)return
     this.survey?.abort()
     this.survey=undefined
@@ -258,12 +261,12 @@ export class TileStream {
     private light?: GroundLight, private readonly planOnly = false,
     launch?:{id:string;countryCode:string;mode:SourceMode;circuit?:import('../core/cities').CircuitId}) {
     this.crossings=new Crossings(frame)
-    if(launch){this.mode=launch.mode;this.event=launch.circuit}
+    if(launch){this.mode=launch.mode;this.event=launch.circuit;this.district=launch.id}
     this.setElevation()
     if (!planOnly) {
       this.furniture = new StreetFurniture(this.sightline)
       this.materials = new TileMaterials(maxAnisotropy, light, this.sightline)
-      this.materials.rural.value=!!this.grade?.relief
+      this.materials.rural.value=!!this.grade?.relief||this.atlantic
       this.materials?.setRoadFrame(frame)
     }
     if(launch)this.setRegion(launch.countryCode,launch.id,launch.circuit)
@@ -280,7 +283,7 @@ export class TileStream {
     if (this.windowKey === key && now < this.checkAt) return
     this.windowKey = key
     this.checkAt = now + 500
-    if (!this.circuit && this.mode === 'auto' && !this.source && !this.metadata && now >= this.metadataRetryAt) this.readMetadata()
+    if (!this.circuit && !this.atlantic && this.mode === 'auto' && !this.source && !this.metadata && now >= this.metadataRetryAt) this.readMetadata()
 
     // Center first, then the surrounding cells, then the predicted frontier.
     const core = neighborhood(this.current).sort((a, b) => distance(a, this.current) - distance(b, this.current))
@@ -312,7 +315,7 @@ export class TileStream {
       const archive=(!!this.circuit||preferArchive(this.district,this.mode)) && cell.archiveRevision!==this.revision
       if (!cell.mock && (!cell.data || (this.mode==='mock' && cell.data.source!=='mock') ||
         (archive && (this.mode==='atlas' || cell.data.source==='mock')))) this.requestMock(cell,priority,archive)
-      if (!this.circuit && this.mode === 'auto' && this.source && !cell.live && now >= Math.max(cell.retryAt, this.liveRetryAt) && cell.liveRevision !== this.revision) {
+      if (!this.circuit && !this.atlantic && this.mode === 'auto' && this.source && !cell.live && now >= Math.max(cell.retryAt, this.liveRetryAt) && cell.liveRevision !== this.revision) {
         this.requestLive(cell, this.source, priority)
       }
     }
@@ -340,6 +343,16 @@ export class TileStream {
     const fallback=()=>this.pool.run(job,controller.signal,priority)
     const load=async()=>{
       cell.archiveRevision=this.revision
+      if(this.atlantic){
+        this.chart.prepare()
+        try{
+          return await this.pool.run({...job,atlantic:true,source:'archive'},controller.signal,priority)
+        }catch{
+          if(controller.signal.aborted)throw controller.signal.reason
+          const {coastTile}=await import('../workers/coast')
+          return coastTile({...job,requestId:0})
+        }
+      }
       if(this.circuit){
         try{
           return await this.pool.run({...job,circuit:this.circuit,source:'archive'},controller.signal,priority)
@@ -402,7 +415,7 @@ export class TileStream {
     if (this.disposed) return
     // Replacing an entire mountain chart by a demo city also changes the
     // vertical reference. Never mix the old hills and flat demo geometry.
-    const swap=(mode==='mock')!==(this.mode==='mock') && (this.event||reliefAt(this.frame))
+    const swap=(mode==='mock')!==(this.mode==='mock') && (this.event||this.district==='atlantic'||reliefAt(this.frame))
     this.mode = mode
     if(swap)this.reset()
     else this.cancelRequests()
@@ -415,6 +428,7 @@ export class TileStream {
     this.source = undefined
     this.native.clear()
     this.archive.clear()
+    this.chart.clear()
     this.buildingAtlas.clear()
     this.metadataRetryAt = this.checkAt = 0
     this.liveRetryAt = 0

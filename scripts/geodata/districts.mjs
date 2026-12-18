@@ -16,7 +16,7 @@ await mkdir(output,{recursive:true})
 await mkdir(cache,{recursive:true})
 const app=await createServer({appType:'custom',server:{middlewareMode:true,hmr:false,ws:false},
   optimizeDeps:{noDiscovery:true,include:[]}})
-const {DEPARTURES}=await app.ssrLoadModule('/src/core/cities.ts')
+const {OSM_DISTRICTS}=await app.ssrLoadModule('/src/core/cities.ts')
 const {LocalFrame}=await app.ssrLoadModule('/src/core/geo.ts')
 const {firstRow,atlasRadius,lastColumn}=await app.ssrLoadModule('/src/map/archive.ts')
 const {roadClasses}=await app.ssrLoadModule('/src/map/types.ts')
@@ -118,7 +118,7 @@ function derive(bytes,frame,p,home,first,radiusTiles,east,city) {
 }
 
 try {
-  for (const city of DEPARTURES) {
+  for (const city of OSM_DISTRICTS) {
     if (process.argv.length>3 && !process.argv.slice(3).includes(city.id))continue
     const frame=new LocalFrame(city.lon,city.lat),home=frame.tileAt(0,0)
     const tiles=new Map(), parts=[]

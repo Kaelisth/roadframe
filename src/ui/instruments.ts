@@ -1,3 +1,4 @@
+import type { AtlasPaint } from './atlasPaint'
 import type { Guide } from '../game/session'
 import { drawGuidance } from './routePaint'
 import {engineNote,gearText,type TachReading} from '../vehicle/gearbox'
@@ -61,6 +62,8 @@ class Radar {
   private paths: Path2D[] = []
   private monuments: {x: number, z: number}[] = []
   private revision = -1
+  private chart = -1
+  private shore?:HTMLCanvasElement
   private cx = 0
   private cz = 0
   private x = Infinity
@@ -70,8 +73,11 @@ class Radar {
   private route?:Guide['route']
   private last = -Infinity
   private zoom = .40
-  constructor(canvas: HTMLCanvasElement, private index: RoadIndex, private frame: LocalFrame) {
-    this.g = canvas.getContext('2d')!
+  constructor(canvas: HTMLCanvasElement, private index: RoadIndex, private frame: LocalFrame, private paint:AtlasPaint) {
+    // A small, repeatedly stroked instrument is cheaper to rasterise
+    // locally than to put every dashed join on the WebGL command queue.
+    // Use the same backing for the cached chart and the visible dial.
+    this.g = canvas.getContext('2d',{willReadFrequently:true})!
   }
   private rebuild(x: number, z: number) {
     this.paths = roadStyles.map(() => new Path2D())
@@ -82,6 +88,22 @@ class Radar {
       path.lineTo(road.bx,road.bz)
     }
     this.monuments = landmarkSites.map(site => this.frame.toLocal(site.lon,site.lat))
+    // The nautical chart is often thousands of points. Keep a north-up
+    // patch under the dial while the car turns. At .26x the 93px radar
+    // has a 358 m radius. Leave another 45 m for its rebuild interval.
+    if(this.paint.grade?.coast){
+      if(!this.shore){
+        this.shore=document.createElement('canvas')
+        this.shore.width=this.shore.height=836
+      }
+      const g=this.shore.getContext('2d',{willReadFrequently:true})!
+      g.setTransform(1,0,0,1,418-x,418-z)
+      g.clearRect(x-418,z-418,836,836)
+      this.paint.coastalRadar(g,x,z,418)
+    }else if(this.shore){
+      this.shore.width=this.shore.height=0
+      this.shore=undefined
+    }
     this.cx = x
     this.cz = z
     this.revision = this.index.revision
@@ -91,11 +113,12 @@ class Radar {
     const marked = this.route!==guide?.route || this.pin?.x !== pin?.x || this.pin?.z !== pin?.z
     this.route=guide?.route
     this.pin = pin
-    const changed = this.index.revision !== this.revision || Math.hypot(x-this.cx,z-this.cz) > 45
+    const changed = this.chart!==this.paint.chartVersion || this.index.revision !== this.revision || Math.hypot(x-this.cx,z-this.cz) > 45
     const zoom = .4 - Math.min(1,Math.abs(speed)*.03)*.14
     if (!changed && !marked && now-this.last < 48) return
     if (!changed && !marked && Math.hypot(x-this.x,z-this.z) < .14 && Math.abs(this.angle-heading) < .001 &&
         Math.abs(this.zoom-zoom) < .001) return
+    this.chart=this.paint.chartVersion
     if (changed) this.rebuild(x,z)
     this.x=x; this.z=z; this.angle=heading
     this.zoom += (zoom-this.zoom) * Math.min(1,(now-this.last)*.003)
@@ -112,6 +135,7 @@ class Radar {
     g.save()
     g.scale(this.zoom,this.zoom)
     g.translate(-x,-z)
+    if(this.shore)g.drawImage(this.shore,this.cx-418,this.cz-418)
     g.lineJoin = g.lineCap = 'round'
     for (let i=0; i<this.paths.length; i++) {
       const style = roadStyles[i]
@@ -119,7 +143,7 @@ class Radar {
       g.strokeStyle = style.color
       g.stroke(this.paths[i])
     }
-    if (guide) drawGuidance(g,guide,this.zoom,true)
+    if (guide) drawGuidance(g,guide,this.zoom,{x,z})
     g.restore()
     for (const site of this.monuments) {
       const dx = (site.x - x)*this.zoom, dz = (site.z - z)*this.zoom
@@ -164,12 +188,14 @@ class Radar {
   }
   dispose() {
     this.paths.length = this.monuments.length = 0
+    if(this.shore)this.shore.width=this.shore.height=0
+    this.shore=undefined
     this.g.canvas.width = this.g.canvas.height = 0
   }
 }
 
-export function bindInstruments(root: HTMLElement, index: RoadIndex, frame: LocalFrame) {
-  const radar = new Radar(root.querySelector('.rf-radar canvas')!, index, frame)
+export function bindInstruments(root: HTMLElement, index: RoadIndex, frame: LocalFrame, paint:AtlasPaint) {
+  const radar = new Radar(root.querySelector('.rf-radar canvas')!, index, frame, paint)
   const needle = root.querySelector<SVGGElement>('.rf-revs')!
   const bar = root.querySelector<SVGPathElement>('.rf-tach-bar')!
   const speedo = root.querySelector<HTMLElement>('[data-field=speed]')!
