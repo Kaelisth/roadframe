@@ -14,6 +14,12 @@
 - `tests/garage.test.mjs` 比较六种车型在 20、60、144 Hz 下的加速与制动。`tests/cup.test.mjs` 检查专业组的动力、不同路宽与入弯制动、发车后切换车型时的配速一致性。2.2 km 宽直道上，四组最快对手分别达到 199.5、262.1、299.3 和 324.7 km/h。
 - `tests/optics.test.mjs` 检查立面采样、停驶反射、浮动原点、切城清理、阴影坐标、车身深度、裁剪位置及渲染失败时的状态恢复。不同分辨率下用投影矩阵验证亚像素对齐，最高测试到 2730 × 1536 横屏、1080 × 2100 竖屏。
 
+### 直线计时与桥面遮挡
+
+- `tests/browser/launch.py` 在金门大桥从静止起步，使用普通油门，中途暂停再继续，冲线后按住制动。F6 加速到 100、200、300 km/h 分别用时 2.193、5.181、10.944 秒，四分之一英里用时 8.845 秒，1 km 用时 15.753 秒，峰值 332 km/h。100–0 km/h 的制动距离 19.16 m 在仪表上显示为 19.2 m。
+- 20 Hz 和模拟 10 Hz 都在 6.70 秒达到 233 km/h。另在触摸模拟下每隔 400 ms 推进一帧，丢弃超出 100 ms 的时间，防止切回页面后车辆一次跳过多个街区。暂停期间计时不增加。制动灯在停车后保留 550 ms，松开重按即倒车。
+- 1240 × 732 桌面，Fast，真实车速 321 km/h 时，金门大桥里程约 724 m 的复现点曾丢失车道线。逐层读取线性颜色后定位为 2010 m 的连续底板在特定投影下覆盖了路面。将宽板分为最多 32 m 的共端点单元后，绘制结构前后的取样颜色完全一致。路面和钢梁的绘制批次不变。`tests/landscape.test.mjs` 同时检查金门与布鲁克林两座大桥的端点和长度。
+
 ### 反光的连续性
 
 `tests/browser/reflections.py` 使用固定 30 Hz 时钟，采集不含界面文字的 WebGL 画布。明治通使用 576 × 360 的原车追尾镜头，从静止踩下油门，逐帧跟踪同一组车身顶点，投影后以 σ = 0.63 像素的高斯核和双线性插值采样。水面使用 480 × 302 的固定朝向检查镜头，沿海岸匀速移动，比较固定矩形中的像素。前后版本使用相同视点、光照、时钟、取样区域和序列长度。
@@ -37,6 +43,9 @@ python tests/browser/fullThrottle.py "$base"
 python tests/browser/drive.py "${base}?source=mock&quality=fast&car=gt&lang=en"
 python tests/browser/shibuya.py "$base" --east
 python tests/browser/shibuya.py "$base" --east --phone
+python tests/browser/launch.py "$base" --link
+python tests/browser/launch.py "$base" --phone --zh --ms 100
+python tests/browser/launch.py "$base" --phone --compact --ms 400 --ui
 python tests/browser/reflections.py "$base" --city meiji --frames 27
 python tests/browser/reflections.py "$base" --city meiji --fast --frames 20
 python tests/browser/reflections.py "$base" --city gate --frames 25

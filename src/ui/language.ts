@@ -4,6 +4,7 @@ export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  'Launch timer':'直线计时',
   'Aurora':'极光青',aurora:'极光青','Coast Watch':'海岸观察','Eldhusøya walk':'环岛步道',
   '3D workshop':'立体车库','Auto rotate':'自动环绕','Save car photo':'保存车辆照片',
   'Drag to rotate. Pinch or scroll to zoom.':'拖动旋转，双指或滚轮缩放','Factory trim':'恢复原厂外观',

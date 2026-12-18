@@ -1,3 +1,4 @@
+import { timingBar,timingDock } from './launchPanel'
 import { journalMarkup } from './journal'
 import { studioMarkup } from './studio'
 import { runsMarkup } from './runPanel'
@@ -69,6 +70,7 @@ function telemetry() {
     </div>
     <div class="rf-sections">
       <dl class="rf-metrics">${metrics.map(([key, label]) => `<div><dt>${label}</dt><dd data-field="${key}">—</dd></div>`).join('')}</dl>
+      ${timingDock()}
       <section class="rf-stream rf-panel-section">
         <div class="rf-grid" aria-hidden="true">${'<i></i>'.repeat(9)}</div>
         <div><h3>Tile stream</h3><span class="rf-tile" data-field="tile">— / — / —</span></div>
@@ -111,6 +113,7 @@ function help() {
       <div><dt>Accelerate / reverse</dt><dd><kbd>W</kbd><kbd>S</kbd><span>or</span><kbd>↑</kbd><kbd>↓</kbd></dd></div>
       <div><dt>Steer left / right</dt><dd><kbd>A</kbd><kbd>D</kbd><span>or</span><kbd>←</kbd><kbd>→</kbd></dd></div>
       <div><dt>Overtake boost</dt><dd><kbd>Shift</kbd><span>+</span><kbd>W</kbd></dd></div>
+      <div><dt>Launch timer</dt><dd><kbd>U</kbd></dd></div>
       <div><dt>Auto / manual</dt><dd><kbd>V</kbd></dd></div>
       <div><dt>Shift down / up</dt><dd><kbd>Q</kbd><kbd>E</kbd></dd></div>
       <div><dt>Handbrake / drift</dt><dd><kbd>Space</kbd></dd></div>
@@ -160,6 +163,7 @@ export function layout() {
       <span class="rf-heading">${icon('compass',13)}<b data-field="heading">000°</b><span data-field="cardinal">N</span></span>
     </aside>
     ${tachometer()}
+    ${timingBar()}
     <div class="rf-shortcuts" aria-label="Keyboard controls">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span>
       <span><kbd>Shift</kbd> Boost</span>

@@ -16,6 +16,7 @@ import type { AtlasPaint } from './atlasPaint'
 import type { PadCommand } from '../vehicle/gamepad'
 import { bindLanguage } from './language'
 import { icon } from './icons'
+import { bindLaunch } from './launchPanel'
 import { bindInstruments } from './instruments'
 import { layout, metrics, presets } from './layout'
 import type { LocalFrame } from '../core/geo'
@@ -153,6 +154,8 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     }
     root.classList.toggle('rf-clean', on)
   }
+  const chronograph=bindLaunch(root,signal,language,()=>lastState?.model??'gt',()=>!runs.guiding,
+    show=>{settings.close();photoMode(false);toggleTelemetry(show)},notify,()=>{releaseAll();actions.onReset()})
   onClick('collapse', () => toggleTelemetry())
   onClick('dock-close', () => toggleTelemetry(false))
   const openPanel = () => { releaseAll(); toggleTelemetry(false) }
@@ -243,9 +246,10 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
     if (atlas.open && event.code !== 'KeyG') return
     if (event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return
-    if (!['KeyI','KeyV','KeyQ','KeyE','KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','KeyJ','KeyK','KeyL','Escape','Slash'].includes(event.code)) return
+    if (!['KeyU','KeyI','KeyV','KeyQ','KeyE','KeyB', 'KeyR', 'KeyT', 'KeyM', 'KeyH', 'KeyC','KeyP','KeyG','KeyJ','KeyK','KeyL','Escape','Slash'].includes(event.code)) return
     event.preventDefault()
     switch (event.code) {
+      case 'KeyU': chronograph.toggle();break
       case 'KeyI': openWorkshop();break
       case 'KeyV': notify(actions.onTransmission()?'Manual · Q down / E up':'Automatic');break
       case 'KeyQ': paddle(-1);break
@@ -333,6 +337,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
   }
   let noRoad = false
   const hud = {
+    timing:chronograph.timer,
     clearMap: atlas.clear,
     openStudio,
     clearDrivingPanels(){
@@ -355,6 +360,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
       atlas.update(x,z,heading,speed)
       instruments.update(time,x,z,heading,speed,throttle,runs.guiding?undefined:atlas.point,runs.guiding,tach)
       trips.update(time)
+      chronograph.update(time)
     },
     update(state: HudState, translated = false) {
       root.classList.toggle('rf-sequential',state.manual)
@@ -364,6 +370,7 @@ export function createHud(root: HTMLElement, actions: HudActions, index: RoadInd
       atlas.style(state)
       trips.street(state.road?.name,state.road?.nameEn)
       if (translated) {
+        chronograph.update(0,true)
         fullscreen.title = t(document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen')
         fullscreen.setAttribute('aria-label', fullscreen.title)
         toast.hidden = true

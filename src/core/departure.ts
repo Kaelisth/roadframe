@@ -18,6 +18,6 @@ export function departure(search:string) {
   const quality=pick<Quality>('quality',['high','fast'])
   const wet=q.get('wet')==='1' || q.get('wet')!=='0' && (weather==='rain' ||
     (!q.has('weather') && preset==='night'))
-  return {city,preset,weather,mode,quality,wet,model:pick('car',models),
+  return {city,preset,weather,mode,quality,wet,timer:q.get('timer')==='1',model:pick('car',models),
     finish:pick('paint',Object.keys(finishes) as Finish[])}
 }

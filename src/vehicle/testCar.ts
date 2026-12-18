@@ -82,6 +82,7 @@ export class TestCar {
   private steerInput = 0
   private wheelAngle = 0
   private serviceBrakeActive = false
+  private brakeHold = 0
   get steering(): number { return this.steerInput }
   get serviceBrake(): boolean { return this.serviceBrakeActive }
   get handbrake(): boolean { return this.held('handbrake') || !!this.analog?.handbrake }
@@ -155,6 +156,7 @@ export class TestCar {
     this.analog = undefined
     this.keys.clear()
     this.touch.clear()
+    this.brakeHold = 0
     this.serviceBrakeActive = false
     this.coupe.setBraking(false)
   }
@@ -215,7 +217,12 @@ export class TestCar {
       const sin = Math.sin(this.heading), cos = Math.cos(this.heading)
       let longitudinal = oldX * sin - oldZ * cos
       const lateral = (oldX * cos + oldZ * sin) * Math.exp(-(handbrake ? profile.drift : profile.grip) * h)
-      this.serviceBrakeActive = longitudinal * throttle < 0
+      // The brake and reverse share one control. A brief neutral detent
+      // lets the driver stop without rolling backwards on the next substep.
+      if(throttle>=0)this.brakeHold=0
+      else if(longitudinal>.03)this.brakeHold=.55
+      else this.brakeHold=Math.max(0,this.brakeHold-h)
+      this.serviceBrakeActive = longitudinal * throttle < -1e-7 || this.brakeHold>0
       const manual=this.gearbox.manual
       if(manual)this.gearbox.update(longitudinal,this.serviceBrakeActive?0:Math.abs(throttle),h)
       const ratio2=(longitudinal/top)**2
@@ -236,7 +243,7 @@ export class TestCar {
       } else if (throttle) {
         const brake=profile.brakes*(1+.24*ratio2)
         const rate=this.serviceBrakeActive?brake:profile.acceleration
-        longitudinal=approach(longitudinal,throttle>0?0:-8,rate*Math.abs(throttle)*h)
+        longitudinal=approach(longitudinal,this.serviceBrakeActive?0:-8,rate*Math.abs(throttle)*h)
       } else {
         const roll=(manual?this.gearbox.coast:1.05)+.003*longitudinal**2/(1+(longitudinal/32)**2)
         longitudinal=approach(longitudinal,0,roll*h)

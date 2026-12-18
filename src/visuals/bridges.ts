@@ -4,6 +4,16 @@ import { Structure, type Point3, lerp, signs } from './structure'
 const oxide=0xbf4127, enamel=0xdc5030, deep=0x712924, zinc=0xadb5b9, buff=0xbca482
 const steel=0x555d68, iron=0x423f3c, bronze=0x766551, tungsten=0xffcb82
 
+// A single 2 km rectangle that straddles the near plane can interpolate
+// in front of asphalt several centimetres above it, especially on tiled
+// renderers. Split at binary fractions so adjacent faces share their end
+// points exactly, including at the abutments. Still one instanced draw.
+function longitudinal(m:Structure,x:number,y:number,w:number,h:number,length:number,color:number,light=0) {
+  const count=2**Math.ceil(Math.log2(length/(w>3?32:64)))
+  const step=length/count
+  for(let i=0;i<count;i++)m.box(x,y,(i+.5-count/2)*step,w,h,step,color,light)
+}
+
 function roadLight(m:Structure,x:number,z:number,y:number,shade:number,warm=true) {
   const side=Math.sign(x),end=x-1.68*side
   m.fixture(()=>{
@@ -74,10 +84,10 @@ export function goldenGate(m:Structure) {
     const x=u<1?12.91+.81*u*u:13.72
     return [side*x,y,z]
   }
-  m.box(0,-.23,0,27.3,1.18,2014,deep)
-  m.box(0,.36,0,18.64,.051,2010,0x555a5e)
-  m.box(0,.67,0,.29,.57,2013,0xaca89b)
-  m.box(0,.97,0,.32,.052,2013,0xbbb9a7)
+  longitudinal(m,0,-.23,27.3,1.18,2014,deep)
+  longitudinal(m,0,.36,18.64,.051,2010,0x555a5e)
+  longitudinal(m,0,.67,.29,.57,2013,0xaca89b)
+  longitudinal(m,0,.97,.32,.052,2013,0xbbb9a7)
   for (let i=-248;i<=248;i++) {
     m.box(0,.766,i*4,.347,.125,.12,0xd8a050,.54)
   }
@@ -96,12 +106,12 @@ export function goldenGate(m:Structure) {
       m.beam([s*12.92,.3,z],c,.176,.176,oxide,.29)
       if (k%2===0) m.post(c[0],c[1]+.65,z,.45,.54,0xffbd6a,5)
     }
-    m.box(s*11.3,.47,0,4.68,.18,1998,0xaba393)
-    m.box(s*9.12,.77,0,.41,.6,1998,oxide,.19)
-    m.box(s*9.12,1.121,0,.32,.16,1998,enamel,.31)
-    m.box(s*9.12,1.392,0,.24,.143,1998,oxide,.31)
-    m.box(s*13.42,-.56,0,.6,1.57,1998,oxide,.19)
-    m.box(s*13.4,-7.79,0,.7,.78,1998,oxide,.19)
+    longitudinal(m,s*11.3,.47,4.68,.18,1998,0xaba393)
+    longitudinal(m,s*9.12,.77,.41,.6,1998,oxide,.19)
+    longitudinal(m,s*9.12,1.121,.32,.16,1998,enamel,.31)
+    longitudinal(m,s*9.12,1.392,.24,.143,1998,oxide,.31)
+    longitudinal(m,s*13.42,-.56,.6,1.57,1998,oxide,.19)
+    longitudinal(m,s*13.4,-7.79,.7,.78,1998,oxide,.19)
     railing(m,s*13.38,-999,999,.56,oxide,4)
     for (let z=-994;z<=994;z+=7) {
       m.box(s*9.13,1.163,z,.17,.61,.15,deep,.24)
@@ -180,9 +190,9 @@ export function brooklynBridge(m:Structure) {
     }
     flag(m,z)
   }
-  m.box(0,-.29,0,33.48,1.44,917,0x776356)
-  m.box(0,1.57,0,3.18,.4,911,0x98735a)
-  m.box(0,.49,0,2.13,2.27,911,0x725747)
+  longitudinal(m,0,-.29,33.48,1.44,917,0x776356)
+  longitudinal(m,0,1.57,3.18,.4,911,0x98735a)
+  longitudinal(m,0,.49,2.13,2.27,911,0x725747)
   for(const s of signs) {
     railing(m,s*1.47,-454,454,1.71,iron,3.7)
     railing(m,s*16.45,-454,454,.5,bronze)
@@ -212,9 +222,9 @@ export function brooklynBridge(m:Structure) {
         const z=d*span
         m.beam([x,41.3,z],[x,2.65,z+f*(k*12.4+3)],.126,.126,bronze,.21)
       }
-      m.box(x,1.98,0,.31,.28,910,0x745441,.24)
-      m.box(x,2.82,0,.25,.28,910,bronze,.21)
-      m.box(x,.9,0,.39,.92,910,0x817364,.19)
+      longitudinal(m,x,1.98,.31,.28,910,0x745441,.24)
+      longitudinal(m,x,2.82,.25,.28,910,bronze,.21)
+      longitudinal(m,x,.9,.39,.92,910,0x817364,.19)
       for (let i=-75;i<75;i++) {
         m.beam([x,i%2?2.76:1.05,i*6],[x,i%2?1.05:2.76,(i+1)*6],.15,.14,0x804b30,.34)
       }

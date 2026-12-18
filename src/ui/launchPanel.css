@@ -1,0 +1,98 @@
+.rf-launch-dock button {
+  width:100%; min-height:36px; display:flex; align-items:center; gap:8px; border-radius:10px;
+  padding:5px 10px; background:#a7dcfb0a; color:#f2f8ff; border:1px solid #cce9ff30; font-size:13px;
+}
+.rf-launch-dock button:hover { background:#def6ff17 }
+.rf-launch-dock button svg { color:#67efd4 }
+.rf-launch-dock kbd { margin-left:auto }
+.rf-launch-log button { margin-top:10px; justify-content:center; font-size:12px }
+.rf-launch-log { padding:9px 1px 0; font-variant-numeric:tabular-nums }
+.rf-launch-row {
+  display:grid; align-items:center; grid-template-columns:minmax(47px,1fr) 1.12fr 1.12fr; gap:4px;
+  height:25px; text-align:right; font-size:12px; color:#cad6e4
+}
+.rf-launch-row > :first-child { text-align:left }
+.rf-launch-row:first-child { font-size:11px; color:#95aabe; border-bottom:1px solid #d6f4ff2b; margin-bottom:3px }
+.rf-launch-row b { color:#fff; font-weight:655 }
+.rf-launch-log small { display:block; color:#b7c8df; font-size:11px; line-height:1.5; margin-top:8px }
+.rf-launch {
+  --clock:#69f6d6;
+  position:absolute; left:50%; bottom:calc(var(--rf-below) + 34px); transform:translateX(-50%); z-index:2;
+  width:min(336px,calc(100vw - var(--rf-left) - var(--rf-right))); isolation:isolate;
+  padding:0 12px 9px; border:1px solid #eaf4ff47; border-radius:16px;
+  background:linear-gradient(123deg,#182738ed,#0c1623e8); backdrop-filter:blur(16px) saturate(1.13);
+  box-shadow:0 6px 32px #01081a42, inset 0 1px #eef8ff0d; pointer-events:auto;
+  font-variant-numeric:tabular-nums; color:#f7fbff;
+}
+.rf-launch[data-phase=invalid],.rf-launch[data-phase=waiting] { --clock:#ffa469 }
+.rf-launch-head { display:flex; align-items:center; gap:2px; height:51px; margin-right:-6px }
+.rf-launch-head button { display:flex; gap:8px; align-items:center; height:38px }
+.rf-launch-head button:not(:first-child) { width:30px; flex-shrink:0; border-radius:12px; color:#bad0e2 }
+.rf-launch-head button:not(:first-child):hover { background:#eff7ff15; color:#fff }
+.rf-launch-summary { flex:1; min-width:0; text-align:left; padding-right:5px }
+.rf-launch-summary svg { color:var(--clock); flex-shrink:0 }
+.rf-launch-summary > span { min-width:0; flex:1; display:grid; font-size:13px; font-weight:650; line-height:1.32 }
+.rf-launch-summary > span > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.rf-launch-summary small { color:#b5c7db; font-size:10.5px; font-weight:550; letter-spacing:.01em }
+.rf-launch-summary b { font:italic 800 26px/1 Barlow,sans-serif; color:var(--clock); white-space:nowrap }
+.rf-launch-summary i { font-size:14px }
+.rf-launch-scale { height:2px; background:#7c96ae44; position:relative; border-radius:2px }
+.rf-launch-scale span { display:block; height:100%; transform-origin:left; background:var(--clock) }
+.rf-launch-scale::after { content:""; position:absolute; inset:-1px auto -1px 40.2336%; width:1px; background:#d5e9fa9c }
+.rf-launch-times { display:flex; margin:8px -7px 0 }
+.rf-launch-times > div { display:grid; flex:1; text-align:center; line-height:1.12; gap:2px; font-size:13px }
+.rf-launch-times > div + div { border-left:1px solid #dff5ff26 }
+.rf-launch-times small { color:#b6c9de; font-size:10px; font-weight:530 }
+.rf-launch-times b { font-weight:650; font-family:Inter,sans-serif }
+.rf-launch-times .is-best b,.rf-launch-row.is-best b { color:#73fadd }
+.rf-timing .rf-shortcuts,:is(.rf-configuring,.rf-telemetry) .rf-launch { display:none }
+@media (min-width:960px) {
+  .rf-launch { top:calc(var(--rf-above) + var(--rf-control) + 14px); bottom:auto }
+  .rf-timing .rf-run-key { max-width:calc(50vw - var(--rf-left) - 185px) }
+}
+@media (any-pointer:coarse),(max-width:754px) {
+  .rf-launch { top:calc(var(--rf-above) + var(--rf-control) + 12px); bottom:auto }
+  .rf-timing .rf-run-key { visibility:hidden }
+}
+/* Keep the approach to the next corner and the entire car unobstructed.
+   The tachometer is up top on touch devices. A tablet has room between
+   the gauges, a handset has room just below them. */
+@media (any-pointer:coarse) and (min-height:521px) and (min-width:545px) {
+  .rf-launch { width:min(336px,calc(100vw - var(--rf-left) - var(--rf-right) - 2 * clamp(121px,min(21vw,30vh),194px) - 12px)) }
+}
+@media (any-pointer:coarse) and (max-width:544px) and (min-height:521px) {
+  .rf-launch { top:calc(var(--rf-above) + var(--rf-control) + 136px); width:min(312px,calc(100vw - var(--rf-left) - var(--rf-right))); padding-bottom:7px }
+  .rf-launch-head { height:43px }
+  .rf-launch-times { margin-top:6px }
+}
+@media (any-pointer:coarse) and (max-width:544px) and (min-height:521px) and (max-height:698px) {
+  .rf-launch {
+    transform:none; left:calc(var(--rf-left) + 100px);
+    top:calc(var(--rf-above) + var(--rf-control) + 14px);
+    width:calc(100vw - var(--rf-left) - var(--rf-right) - 227px);
+    padding:4px 4px 7px; border-radius:14px;
+  }
+  .rf-launch-times, .rf-launch-summary small, .rf-launch .rf-launch-summary svg { display:none }
+  .rf-launch-head { height:auto; display:flex; flex-wrap:wrap; gap:0; margin:0; justify-content:center }
+  .rf-launch-head .rf-launch-summary {
+    display:grid; flex:0 0 100%; text-align:center; padding:0; gap:2px; height:58px; justify-items:center;
+  }
+  .rf-launch-summary > span { width:100%; line-height:1.1; font-size:11px; align-self:end }
+  .rf-launch-summary > span > span { white-space:normal; font-size:10px; overflow-wrap:anywhere }
+  .rf-launch .rf-launch-summary b { font-size:21px }
+  .rf-launch .rf-launch-summary i { font-size:11px }
+  .rf-launch-head button:not(:first-child) { height:33px; width:min(50%,42px); justify-content:center }
+}
+@media (any-pointer:coarse) and (max-height:520px) {
+  .rf-launch { width:min(320px,calc(100% - 291px)); min-width:238px }
+  .rf-launch-head { height:41px }
+  .rf-launch-times { margin-top:5px }
+}
+@media (max-width:356px) and (min-height:699px),(max-width:356px) and (pointer:fine),(any-pointer:coarse) and (max-height:520px) and (max-width:590px) {
+  .rf-launch { padding:0 9px 7px }
+  .rf-launch-summary svg { display:none }
+  .rf-launch-summary > span { font-size:11px }
+  .rf-launch-summary small { font-size:9.5px }
+  .rf-launch-summary b { font-size:21px }
+  .rf-launch-times > div { font-size:11px }
+}

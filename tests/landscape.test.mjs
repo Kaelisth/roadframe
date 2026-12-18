@@ -424,3 +424,24 @@ test('the network timer stops before inflating a survey, retries only a stalled 
   assert.equal(calls,3)
   assert.equal(timers.size,0)
 })
+
+test('long spans · separate deck courses share exact end points below the driving surface',async()=>{
+  const {Structure}=await load('visuals/structure')
+  const {goldenGate,brooklynBridge}=await load('visuals/bridges')
+  for(const [fn,width,length] of [[goldenGate,18.64,2010],[goldenGate,27.3,2014],[brooklynBridge,33.48,917]]) {
+    const kit=new Structure()
+    fn(kit)
+    const {matrix}=kit.components().prism
+    const joints=[]
+    for(let i=0;i<matrix.length;i+=16){
+      if(Math.abs(matrix[i]-width)>.001 || matrix[i+12]!==0)continue
+      assert.ok(matrix[i+10]<=32)
+      const centre=matrix[i+14],half=matrix[i+10]*.5
+      joints.push([centre-half,centre+half])
+    }
+    assert.ok(joints.length>=32)
+    assert.equal(joints[0][0],-length/2)
+    assert.equal(joints.at(-1)[1],length/2)
+    for(let i=1;i<joints.length;i++)assert.equal(joints[i][0],joints[i-1][1])
+  }
+})

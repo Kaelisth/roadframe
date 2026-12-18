@@ -312,7 +312,7 @@ function start(boot: Startup) {
     },
     onSource(mode) {
       hike?.leave()
-      if (mode!==stream.stats().mode) { runs.reset();guidance?.dispose();marks?.dispose() }
+      if (mode!==stream.stats().mode) { hud.timing.interrupt();runs.reset();guidance?.dispose();marks?.dispose() }
       stream.setMode(mode)
     },
     onPause() {
@@ -320,7 +320,7 @@ function start(boot: Startup) {
       car.clearInput()
       drawHud()
     },
-    onRecenter() { if(runs.locked)return; if(runs.touring)runs.cancel(); constraint.recenter() },
+    onRecenter() { if(runs.locked)return; if(runs.touring)runs.cancel(); hud.timing.interrupt();constraint.recenter() },
     onToggleBoundaries() {
       debug.setEnabled(!debug.enabled)
       drawHud()
@@ -390,6 +390,7 @@ function start(boot: Startup) {
   }
 
   function teleport(destination: Destination) {
+    hud.timing.interrupt()
     hike?.leave()
     passport.flush()
     const refreshWeather = weatherSync !== 'manual'
@@ -498,7 +499,7 @@ function start(boot: Startup) {
     if (disposed || interrupted) return
     const duration = lastTime ? (time - lastTime) / 1000 : 0
     lastTime = time
-    const dt = Math.min(duration, 0.1)
+    const dt = Math.max(0, Math.min(duration, 0.1))
     if (hud.workshop.frame(dt)) {
       audio.update(0,0,false,false,true)
       animation=requestAnimationFrame(tick)
@@ -510,36 +511,60 @@ function start(boot: Startup) {
     const walking=hike?.active
     hike?.offer(!walking&&hud.allowGamepad&&stopAvailable())
     const manual=car.manualInput || !!(gamepad&&(gamepad.pedal || gamepad.steering || gamepad.boost || gamepad.handbrake))
-    const touring=runs.touring
-    car.setAnalog(walking || paused || document.hidden ? undefined : runs.cruiseInput(dt,manual)??gamepad)
-    car.gearbox.assisted=runs.touring
+    // Below 20 fps the driver, cruise pilot, rivals and timer must agree
+    // on elapsed time. Two bounded 50 ms ticks cover up to a 100 ms frame.
+    // Input, streaming, the camera and visual effects remain once per frame.
     const wasPlaced = !!constraint.road
-    const x=car.position.x,z=car.position.z
-    const driving=wasPlaced && !paused && !document.hidden && !constraint.recovering
-    car.drafting=!!runs.race?.drafting && !!runs.guiding
-    if(!walking)car.update(paused || runs.locked || document.hidden ? 0 : dt, constraint,stream.grade)
-    if (driving && !touring && constraint.road && !constraint.recovering && Math.abs(car.speed)>.05) {
-      passport.travel(city.id,constraint.road.source,Math.hypot(car.position.x-x,car.position.z-z),dt)
+    const ticks=dt>.05?2:1
+    const slice=dt/ticks
+    for(let i=0;i<ticks;i++){
+      const touring=runs.touring
+      car.setAnalog(walking || paused || document.hidden ? undefined : runs.cruiseInput(slice,manual)??gamepad)
+      car.gearbox.assisted=runs.touring
+      const x=car.position.x,z=car.position.z,from=car.speed
+      const driving=!!constraint.road && !paused && !document.hidden && !constraint.recovering
+      car.drafting=!!runs.race?.drafting && !!runs.guiding
+      if(!walking)car.update(paused || runs.locked || document.hidden ? 0 : slice, constraint,stream.grade)
+      if(hud.timing.active){
+        if(walking || runs.guiding)hud.timing.close()
+        else if(!paused && !document.hidden)hud.timing.sample({
+          dt:slice,model,from,speed:car.speed,heading:car.heading,dx:car.position.x-x,dz:car.position.z-z,
+          eligible:driving && !!constraint.road && !constraint.recovering,
+          sliding:constraint.sliding,throttle:car.throttle,braking:car.serviceBrake && !car.handbrake,
+        })
+      }
+      if (driving && !touring && constraint.road && !constraint.recovering && Math.abs(car.speed)>.05) {
+        passport.travel(city.id,constraint.road.source,Math.hypot(car.position.x-x,car.position.z-z),slice)
+      }
+      car.position.z = frame.clampLocalZ(car.position.z)
+      if(i===ticks-1){
+        const delta = !walking && frame.rebaseIfNeeded(car.position.x, car.position.z)
+        if (delta) {
+          car.position.x += delta.x
+          car.position.z += delta.z
+          car.reflections.shift(delta.x,delta.z)
+          view?.shift(delta.x, delta.z)
+          traffic.shift(delta.x, delta.z)
+          runs.shift(delta.x,delta.z)
+          marks?.shift(delta.x,delta.z)
+          guidance?.invalidate()
+          constraint.shift(delta.x,delta.z)
+          stream.rebase()
+          scenery?.rebase()
+          landmarks?.rebase()
+          google?.rebase()
+          debug.invalidate()
+        }
+        updateStream()
+      }
+      const current=constraint.road
+      runs.update(paused || document.hidden ? 0 : slice,current ? {
+        x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
+        vx:car.vx,vz:car.vz,handbrake:car.handbrake,axis:current.crossing,
+        model,driveSide:city.driveSide,deck:current.crossing?.bay?car.position.y:car.roadHeight,absolute:!!current.crossing?.bay,steering:car.steering,braking:car.braking,
+        speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
+      } : undefined)
     }
-    car.position.z = frame.clampLocalZ(car.position.z)
-    const delta = !walking && frame.rebaseIfNeeded(car.position.x, car.position.z)
-    if (delta) {
-      car.position.x += delta.x
-      car.position.z += delta.z
-      car.reflections.shift(delta.x,delta.z)
-      view?.shift(delta.x, delta.z)
-      traffic.shift(delta.x, delta.z)
-      runs.shift(delta.x,delta.z)
-      marks?.shift(delta.x,delta.z)
-      guidance?.invalidate()
-      constraint.shift(delta.x,delta.z)
-      stream.rebase()
-      scenery?.rebase()
-      landmarks?.rebase()
-      google?.rebase()
-      debug.invalidate()
-    }
-    updateStream()
     if (!photo&&!walking) debug.update(car.position.x, car.position.z,stream.grade)
     view?.setGrade(stream.grade)
     const pilot=photo?.flight
@@ -556,12 +581,6 @@ function start(boot: Startup) {
     }else view?.follow(car.position, car.heading, dt, !wasPlaced && !!constraint.road, car.speed, city.driveSide, constraint.road?.width, constraint.road?.crossing)
     const movingDt = paused ? 0 : dt
     const current=constraint.road
-    runs.update(document.hidden ? 0 : movingDt,current ? {
-      x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
-      vx:car.vx,vz:car.vz,handbrake:car.handbrake,axis:current.crossing,
-      model,driveSide:city.driveSide,deck:current.crossing?.bay?car.position.y:car.roadHeight,absolute:!!current.crossing?.bay,steering:car.steering,braking:car.braking,
-      speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
-    } : undefined)
     if(runs.passing?.ended==='done'&&runs.passing.grade!=='Finish')passport.mark(city.id,'trip','archive')
     const round=runs.drift.round
     if (round?.ended==='done' && round.grade!=='Finish')passport.mark(city.id,'trip',round.source)
@@ -702,6 +721,7 @@ function start(boot: Startup) {
   applyWeather(weather,wet)
   view?.follow(car.position, car.heading, 0, true, 0, city.driveSide)
   drawHud()
+  if(launch.timer)hud.timing.open(model)
   animation = requestAnimationFrame(tick)
 
   return (releaseContext: boolean) => {
