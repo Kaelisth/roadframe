@@ -69,7 +69,8 @@ def check(args):
             interval=args.ms
             page.add_init_script(CLOCK.replace('now+=50',f'now+={interval}'))
             lang='zh' if args.zh else 'en'
-            page.goto(args.url+f'?city=gate&time=dusk&source=atlas&quality=fast&car=f6&wet=0&lang={lang}&timer={int(args.link)}')
+            car='vx' if args.vx else 'f6'
+            page.goto(args.url+f'?city=gate&time=dusk&source=atlas&quality=fast&car={car}&wet=0&lang={lang}&timer={int(args.link)}')
             page.wait_for_function('runDrive.ready')
             page.wait_for_function("""()=>{
               runDrive.advance(1)
@@ -137,23 +138,38 @@ def check(args):
             # Pausing releases the held control. A new touch must be recognised.
             release('W')
             press('W')
-            inspect=not args.ui and not args.phone and not args.compact and interval==50
+            inspect=not args.vx and not args.ui and not args.phone and not args.compact and interval==50
             if inspect:page.evaluate(WATCH_DECK)
             assert frame(121,'three-hundred')['speed']>=300
             if inspect:
                 deck=page.evaluate('cityProbe.bridgeCheck')
                 print('Deck',deck,flush=True)
                 assert deck and not deck['error'] and deck['before']==deck['after'],deck
-            end=frame(87,'finish')
-            assert end['phase']=='runout' and abs(end['seconds']-15.75)<.04,end
+            if args.vx:
+                crossing=frame(52,'line')
+                assert crossing['phase']=='runout' and crossing['speed']<400,crossing
+                end=frame(60,'finish')
+                assert end['phase']=='runout' and end['speed']==412 and 18<end['seconds']<18.6,end
+                assert page.locator('.rf-launch').get_attribute('data-challenge')=='brake'
+            else:
+                end=frame(87,'finish')
+                assert end['phase']=='runout' and abs(end['seconds']-15.75)<.04,end
             release('W');press('S')
-            brake=frame(91,'braking')
+            if args.vx:
+                frame(24,'foil')
+                assert page.locator('.rf-launch').get_attribute('data-challenge')=='stop'
+            brake=frame(86 if args.vx else 91,'braking')
             release('S')
             assert brake['phase']=='done' and brake['speed']==0,brake
-            record=page.evaluate("JSON.parse(localStorage.getItem('roadframe.accel.v1.f6'))")
+            record=page.evaluate("car=>JSON.parse(localStorage.getItem('roadframe.accel.v1.'+car))",car)
             print('Results',json.dumps(record),flush=True)
-            assert 18<record['brake']<20 and record['peak']==332
-            for key,target in [('to100',2.19),('to200',5.18),('to300',10.94),('quarter',8.85)]:
+            assert 18<record['brake']<20 and record['peak']==(412 if args.vx else 332)
+            if args.vx:
+                targets=[('to100',2.26),('to200',4.85),('to300',9.2),('to400',16.775),('kilometre',14.967),('quarter',8.63)]
+                assert 23.46<record['sprint']<23.82 and abs(brake['seconds']-record['sprint'])<.008
+            else:
+                targets=[('to100',2.19),('to200',5.18),('to300',10.94),('quarter',8.85)]
+            for key,target in targets:
                 assert abs(record[key]-target)<.04,record
             if args.phone:
                 page.set_viewport_size({'width':760,'height':365})
@@ -162,7 +178,7 @@ def check(args):
                 frame(2,'return')
             page.locator('[data-clock-action=detail]').click()
             page.locator('.rf-launch-log').wait_for(state='visible')
-            assert '15.75' in page.locator('.rf-launch-log [data-reading=kilometre]').inner_text()
+            assert ('14.96' if args.vx else '15.75') in page.locator('.rf-launch-log [data-reading=kilometre]').inner_text()
             shot('log')
             page.locator('[data-clock-action=return]').click()
             page.wait_for_function("""()=>{
@@ -179,7 +195,10 @@ def check(args):
             assert not page.locator('.rf-launch').is_visible()
             page.keyboard.press('u')
             page.keyboard.press('h')
-            assert '332' in page.locator('.rf-launch-log [data-reading=peak]').inner_text()
+            assert ('412' if args.vx else '332') in page.locator('.rf-launch-log [data-reading=peak]').inner_text()
+            if args.vx:
+                saved=page.locator('.rf-launch-log [data-reading=sprint] span').last.inner_text()
+                assert f"{record['sprint']:.3f}" in saved,saved
             page.evaluate("dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false}))")
             result=page.evaluate('({gl:graphicsProbe.resources(),three:cityProbe.renderer.info.memory})')
             assert not errors,errors
@@ -194,6 +213,7 @@ if __name__=='__main__':
     cli.add_argument('url',nargs='?',default='http://127.0.0.1:3000/')
     cli.add_argument('--ms',type=int,choices=[50,100,400],default=50,help='Milliseconds between draws')
     cli.add_argument('--link',action='store_true')
+    cli.add_argument('--vx',action='store_true')
     cli.add_argument('--phone',action='store_true')
     cli.add_argument('--compact',action='store_true')
     cli.add_argument('--zh',action='store_true')

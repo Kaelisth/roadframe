@@ -63,6 +63,8 @@ export function viewer(renderer:WebGLRenderer,high:boolean,side:1|-1,shared?:Out
     hero.setFinish(s.finish)
     hero.setNightFactor(s.headlights?1:0)
     hero.setBraking(s.brakes)
+    // In the parked exhibit the brake switch demonstrates the deployed air brake.
+    if(s.model==='vx')hero.foil.position.set(s.brakes?.213:0,s.brakes?.787:0)
     hero.animateWheels(s.steering,0)
     platform.lights(rooms[s.room],s.brakes,s.headlights,s.model==='r4'?2.066:2.224,s.steering)
     last={...s}

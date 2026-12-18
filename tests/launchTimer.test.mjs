@@ -159,7 +159,7 @@ test('standing starts · production driveline crosses a kilometre and brakes to 
     }
   })
   const timer=new LaunchTimer(memory())
-  for(const model of ['gt','f6']){
+  for(const model of ['gt','f6','vx']){
     car.configure(model,1)
     let reference
     for(const hz of [20,60]){
@@ -176,6 +176,14 @@ test('standing starts · production driveline crosses a kilometre and brakes to 
       car.setInput('forward',true)
       for(let i=0;timer.phase!=='runout' && i<hz*24;i++)advance()
       assert.equal(timer.phase,'runout')
+      if(model==='vx'){
+        assert.equal(timer.challenge,'go')
+        const mark=timer.current.kilometre
+        for(let i=0;i<hz*6&&car.speed*3.6<411.99;i++)advance()
+        assert.equal(timer.challenge,'brake')
+        near(mark,timer.elapsed)
+        assert.ok(timer.current.to400>mark)
+      }
       car.setInput('forward',false)
       car.setInput('backward',true)
       for(let i=0;timer.phase!=='done' && i<hz*9;i++)advance()
@@ -184,9 +192,44 @@ test('standing starts · production driveline crosses a kilometre and brakes to 
       t.diagnostic(`${model} · ${hz} Hz · ${JSON.stringify(splits)}`)
       near(splits.peak,topSpeed(model),.01)
       assert.ok(splits.brake>16&&splits.brake<27)
-      assert.equal(!!splits.to300,model==='f6')
+      assert.equal(!!splits.to300,model!=='gt')
+      if(model==='vx'){
+        assert.equal(timer.challenge,'complete')
+        assert.ok(splits.sprint>22&&splits.sprint<24)
+        assert.ok(timer.fullDistance>1610&&timer.fullDistance<1640)
+        if(reference)near(splits.sprint,reference.sprint,.11)
+        timer.open('vx')
+        near(timer.previous.to400,Math.min(reference?.to400??Infinity,splits.to400))
+        near(timer.previous.sprint,Math.min(reference?.sprint??Infinity,splits.sprint))
+      }
       if(reference)for(const k of ['to100','to200','quarter','kilometre'])near(splits[k],reference[k],.06)
       reference=splits
     }
+  }
+})
+
+test('400–0 · speed after the kilometre, interrupted stops, and missed attempts',()=>{
+  for(const cause of ['release','swerve','timeout','handbrake','none']){
+    const timer=new LaunchTimer(memory()),dt=.05
+    timer.open('vx')
+    accelerate(timer,dt,112,5)
+    assert.equal(timer.phase,'runout')
+    near(timer.elapsed,20)
+    near(timer.current.to400,400/3.6/5)
+    near(timer.current.peak,403.2)
+    if(cause==='timeout')for(let i=0;i<14/dt;i++)sample(timer,dt,112,112)
+    for(let i=0;i<112;i++)sample(timer,dt,112-i,111-i,{
+      braking:!(cause==='release'&&i===21),sliding:cause==='swerve'&&i===17,handbrake:cause==='handbrake'&&i===2,
+    })
+    assert.equal(timer.phase,'done')
+    if(cause==='none'){
+      near(timer.current.sprint,28)
+      near(timer.fullDistance,1568)
+    }else assert.equal(timer.current.sprint,undefined)
+    timer.open('vx')
+    near(timer.previous.to400,400/3.6/5)
+    near(timer.previous.kilometre,20)
+    assert.equal(timer.previous.sprint!==undefined,cause==='none')
+    if(cause==='none')near(timer.previous.sprint,28)
   }
 })

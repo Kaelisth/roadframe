@@ -72,7 +72,7 @@ export const lettering=`
     float stripe=theta*9.5493-phase*5.;
     float fade=1.-smoothstep(.19,.74,fwidth(stripe));
     float cut=1.-smoothstep(.05,.13,abs(fract(stripe)-.5));
-    if(uSeries<4.5)diffuseColor.rgb*=1.-.69*cut*fade*smoothstep(.31,.337,radius);
+    if(uSeries<4.5 || uSeries>5.5)diffuseColor.rgb*=1.-.69*cut*fade*smoothstep(.31,.337,radius);
     else{
       // Slick shoulders carry a compound identifier, a finer wear band
       // and the small pebbled areas on either side of a polished crown.
@@ -90,6 +90,6 @@ export const lettering=`
     float rib=1.-smoothstep(.1,.21,scallop);
     float height=smoothstep(.273,.291,radius)*(1.-smoothstep(.326,.342,radius));
     diffuseColor.rgb*=1.+rib*.22*height*(1.-smoothstep(.03,.52,fwidth(theta)*35.));
-    diffuseColor.rgb+=vec3(.032,.034,.037)*stamp.r + (uSeries>4.5?vec3(.869,.595,.073):vec3(.238,.235,.214))*stamp.g;
+    diffuseColor.rgb+=vec3(.032,.034,.037)*stamp.r + (uSeries>4.5 && uSeries<5.5?vec3(.869,.595,.073):vec3(.238,.235,.214))*stamp.g;
   }
 `

@@ -96,3 +96,7 @@
   .rf-launch-summary b { font-size:21px }
   .rf-launch-times > div { font-size:11px }
 }
+
+.rf-launch[data-challenge=brake] .rf-launch-summary { color:#ffd5bd }
+.rf-launch[data-challenge=brake] .rf-launch-scale span { background:#ff7239 }
+.rf-launch[data-challenge=stop] .rf-launch-scale span { background:#82dafa }

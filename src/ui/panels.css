@@ -182,7 +182,7 @@
 }
 
 .rf-models {
-  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:10px
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:10px
 }
 .rf-models button {
   display:grid;place-items:center;gap:3px;
@@ -191,6 +191,18 @@
   font-size:11px;font-weight:650;line-height:15px
 }
 .rf-models svg {width:69%;max-width:71px}
+/* The long-wheelbase silhouette shares the last two slots, leaving
+   enough room for a readable terminal speed even on small displays. */
+.rf-models [data-model=vx], .rf-works-grid.rf-works-series [data-option=vx] {
+  grid-column:span 2; display:grid; grid-template:1fr 1fr / 1.08fr 1fr;
+  gap:0 2px; justify-items:center; align-items:center; min-width:0
+}
+.rf-models [data-model=vx] svg, .rf-works-series [data-option=vx] svg { grid-row:1 / -1; width:89%; max-width:90px }
+.rf-models [data-model=vx] > span, .rf-works-series [data-option=vx] > span { align-self:end }
+.rf-models button small, .rf-works-series button small {
+  color:#fba575; font-size:10px; white-space:nowrap; line-height:1.4; font-weight:600; align-self:start
+}
+.rf-models button small span, .rf-drawers .rf-works-series button small span { font-size:9px }
 .rf-models [aria-pressed=true]{border-color:#ff8044ab;color:#ff8044;background:#ff7a3115}
 .rf-models [aria-pressed=true] span { color:#fff }
 @media (hover:hover) {

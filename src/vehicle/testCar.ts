@@ -14,7 +14,7 @@ import type { RoadConstraint } from './roadConstraint'
 
 /** Half the widest body element, including the mirrors (in ground metres). */
 export const CAR_HALF_WIDTH = 1.12
-// A legal step must not skip the mouth of a lane, even at 332 km/h.
+// A legal step must not skip the mouth of a lane, even at 412 km/h.
 const MAX_TRAVEL=.30
 const SHADOW_LIFT = 0.012 // clears the lane markings at surface + 0.008 m
 
@@ -113,6 +113,7 @@ export class TestCar {
   }
   get position(): Vector3 { return this.mesh.position }
 
+  get wingAngle(){return this.coupe.foil.position.y}
   get reflections() { return this.coupe.strip }
 
   configure(model:VehicleModel,side:1|-1,trim?:Decoration) {
@@ -223,6 +224,7 @@ export class TestCar {
       else if(longitudinal>.03)this.brakeHold=.55
       else this.brakeHold=Math.max(0,this.brakeHold-h)
       this.serviceBrakeActive = longitudinal * throttle < -1e-7 || this.brakeHold>0
+      const aeroBrake=profile===garage.vx?this.coupe.foil.update(h,longitudinal,this.serviceBrakeActive):0
       const manual=this.gearbox.manual
       if(manual)this.gearbox.update(longitudinal,this.serviceBrakeActive?0:Math.abs(throttle),h)
       const ratio2=(longitudinal/top)**2
@@ -241,7 +243,7 @@ export class TestCar {
         const coast=Math.max(0,longitudinal-drag*h)
         longitudinal=coast>cap?coast:Math.min(cap,Math.max(0,longitudinal+(acceleration*throttle-drag)*h))
       } else if (throttle) {
-        const brake=profile.brakes*(1+.24*ratio2)
+        const brake=profile.brakes*(1+.24*ratio2)+aeroBrake
         const rate=this.serviceBrakeActive?brake:profile.acceleration
         longitudinal=approach(longitudinal,this.serviceBrakeActive?0:-8,rate*Math.abs(throttle)*h)
       } else {
@@ -324,6 +326,7 @@ export class TestCar {
     this.speed = this.vx = this.vz = 0
     this.gearbox.reset()
     this.reflections.reset()
+    this.coupe.foil.reset()
     this.steerInput = this.rollRate = this.pitchRate = this.wheelAngle = 0
     this.coupe.animateWheels(0,0)
     this.platform=0

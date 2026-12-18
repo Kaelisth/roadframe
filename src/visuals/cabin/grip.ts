@@ -19,8 +19,8 @@ function grip(a:number,b:number,extra=0):Point {
 export function steeringWheel(model:VehicleModel,thread:number) {
   if(model==='s72')return walnut()
   const t=new Trim(),p=t.hide,m=t.metal,s=t.silk
-  const race=model==='apex'||model==='r4'
-  p.grid(144,18,(u,v)=>grip(tau*u,tau*v),model==='spyder'?0x493831:0x181a20)
+  const race=model==='apex'||model==='r4'||model==='vx'
+  p.grid(144,18,(u,v)=>grip(tau*u,tau*v),model==='vx'?0x331d1c:model==='spyder'?0x493831:0x181a20)
   for(const a of [0,Math.PI,.5*Math.PI,1.5*Math.PI]){
     const centre=a===.5*Math.PI
     t.inlay.grid(9,22,(u,v)=>grip(a+(u-.5)*(centre?.084:.84),v*tau,.00071),

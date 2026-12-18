@@ -2,7 +2,7 @@ import { topSpeed, type VehicleModel } from '../vehicle/garage'
 
 export const quarterMile=402.336
 const hundred=100/3.6
-const splits=['to100','to200','to300','quarter','kilometre','brake','peak'] as const
+const splits=['to100','to200','to300','to400','sprint','quarter','kilometre','brake','peak'] as const
 export type Split=typeof splits[number]
 type Readings=Partial<Record<Split,number>>
 type TimerPhase='off'|'waiting'|'armed'|'timing'|'runout'|'done'|'invalid'
@@ -16,10 +16,16 @@ export interface TimingSample {
   from:number
   speed:number
   braking:boolean
+  handbrake?:boolean
   throttle:number
   sliding:boolean
   eligible:boolean
   model:VehicleModel
+}
+
+export const supportsSplit=(model:VehicleModel,k:Split)=>{
+  if(k==='to300')return topSpeed(model)>=300
+  return k!=='to400'&&k!=='sprint'||topSpeed(model)>=400
 }
 
 const key=(model:VehicleModel)=>'roadframe.accel.v1.'+model
@@ -33,7 +39,7 @@ function bestTimes(store:Store|undefined,model:VehicleModel):Readings {
     const raw=JSON.parse(store?.getItem(key(model))??'null') as Readings|null
     for(const name of splits){
       const value=raw?.[name]
-      if(typeof value==='number' && Number.isFinite(value) && value>0 &&
+      if(supportsSplit(model,name) && typeof value==='number' && Number.isFinite(value) && value>0 &&
         value<=(name==='peak'?topSpeed(model)+.1:name==='brake'?350:120))best[name]=value
     }
   }catch{ /* A new run still works in private browsing. */ }
@@ -58,6 +64,20 @@ export class LaunchTimer {
   private cross=0
   private brakeAt=-1
   private rollout=0
+  // A long-geared car may cross 400 after the standing kilometre.
+  // Its clock runs independently so the 1 km result stays immutable.
+  private fullTime=0
+  private blockSprint=false
+  private stopping=false
+  get challenge(){
+    if(!supportsSplit(this.model,'sprint'))return 'off'
+    if(this.current.sprint)return 'complete'
+    if(this.blockSprint)return 'missed'
+    if(this.stopping)return 'stop'
+    return this.current.to400?'brake':'go'
+  }
+  get sprintClock(){return this.fullTime}
+  get fullDistance(){return this.covered}
   private covered=0
   constructor(private readonly store=local()){}
   get active(){return this.phase!=='off'}
@@ -69,6 +89,8 @@ export class LaunchTimer {
     this.phase='waiting'
     this.distance=this.elapsed=this.cross=this.trap=this.rollout=this.covered=0
     this.brakeAt=-1
+    this.blockSprint=this.stopping=false
+    this.fullTime=0
     this.current={}
     this.previous=this.session.get(model)??bestTimes(this.store,model)
     this.saved={...this.previous}
@@ -95,6 +117,8 @@ export class LaunchTimer {
     if(this.phase==='armed')this.phase='waiting'
     if(!this.recording)return
     this.reason=reason
+    this.blockSprint=true
+    this.stopping=false
     // Leaving the straight after a clean kilometre cannot spoil its time.
     this.phase=this.current.kilometre?'done':'invalid'
     this.brakeAt=-1
@@ -133,6 +157,7 @@ export class LaunchTimer {
     const a=Math.max(0,f.from),b=Math.max(0,f.speed),runs=this.current
     const was=this.covered
     this.covered+=dist
+    this.fullTime+=dt
     if(this.phase==='timing'){
       // Crossing times use speed at either end of the step. For a distance
       // split, integrate the same linear velocity and invert its integral.
@@ -157,6 +182,7 @@ export class LaunchTimer {
       this.distance=Math.min(1000,this.covered)
       if(this.covered>=1000){
         const line=atDistance(1000)
+        this.rollout=this.fullTime-line.seconds
         runs.kilometre=this.elapsed=line.seconds
         runs.peak=Math.max(runs.peak??0,line.speed*3.6)
         this.phase='runout'
@@ -167,17 +193,40 @@ export class LaunchTimer {
       }
     }else{
       this.rollout+=dt
-      if(this.rollout>12&&!this.braking){this.phase='done';return}
+      if(this.rollout>12&&!this.braking&&!this.stopping){
+        this.phase='done'
+        this.commit()
+        return
+      }
+    }
+    if(supportsSplit(this.model,'sprint')){
+      // Full throttle through the marker, then one uninterrupted stop.
+      // Reaction time and any coasting count in the combined time.
+      const first=!runs.to400 && b>=4*hundred
+      const terminal=(runs.peak??0)<hi*3.6-.001 && b>=hi-.0001
+      runs.peak=Math.max(runs.peak??0,b*3.6)
+      if(first)runs.to400=this.fullTime-dt+dt*clamp((4*hundred-a)/Math.max(1e-8,b-a))
+      if((first||terminal)&&this.phase==='runout')this.commit()
+      if(f.handbrake){this.blockSprint=true;this.stopping=false}
+      if(runs.to400&&!this.blockSprint){
+        if(f.braking)this.stopping=true
+        else if(this.stopping){
+          this.stopping=false
+          this.blockSprint=true
+        }
+      }
     }
 
     // A single uninterrupted pedal application across the 100 km/h line.
     // Release, handbrake, or a wall must never produce a record stop.
-    if(f.braking && a>=hundred && b<hundred){
+    if(f.braking && !f.handbrake && a>=hundred && b<hundred){
       this.brakeAt=was+dist*clamp((a*a-hundred*hundred)/Math.max(1e-8,a*a-b*b))
-    }else if(!f.braking)this.brakeAt=-1
+    }else if(!f.braking||f.handbrake)this.brakeAt=-1
     if(b<=.03 && this.elapsed>.2){
       if(!runs.to100&&!runs.quarter){this.interrupt('short');return}
       if(this.braking)runs.brake=this.covered-this.brakeAt
+      if(this.stopping && this.braking && runs.to400)runs.sprint=this.fullTime
+      this.stopping=false
       this.brakeAt=-1
       this.phase='done'
       this.commit()

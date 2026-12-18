@@ -7,7 +7,7 @@ const angles:Record<Focus,[number,number,number,number,number,number]>={
   hero:[-.79,.173,1,0,.736,0],
   tail:[2.43,.167,1.04,.009,.72,.094],
   wheel:[-1.34,.167,3.32,-.947,.425,-1.31],
-  deck:[.613,1.21,1.25,.026,.871,.214],
+  deck:[.613,1.21,1.027,0,.79,0],
   profile:[-Math.PI/2,.06,1.012,0,.696,0],
 }
 export interface Aperture {

@@ -1,13 +1,12 @@
-import { LaunchTimer, type Split } from '../game/launchTimer'
-import { garage, topSpeed, type VehicleModel } from '../vehicle/garage'
+import { LaunchTimer, supportsSplit, type Split } from '../game/launchTimer'
+import { garage, type VehicleModel } from '../vehicle/garage'
 import { icon } from './icons'
 import './launchPanel.css'
 
 const fields:Record<Split,string>={
-  to100:'0–100',to200:'0–200',to300:'0–300',quarter:'¼ mi',kilometre:'1 km',brake:'100–0',peak:'V max',
+  to100:'0–100',to200:'0–200',to300:'0–300',to400:'0–400',sprint:'0–400–0',quarter:'¼ mi',kilometre:'1 km',brake:'100–0',peak:'V max',
 }
 const splits=Object.keys(fields) as Split[]
-const valid=(model:VehicleModel,k:Split)=>k!=='to300'||topSpeed(model)>=300
 
 export function timingDock(){
   return `<section class="rf-launch-dock rf-panel-section">
@@ -72,7 +71,8 @@ export function bindLaunch(root:HTMLElement,events:AbortSignal,language:{readonl
   }
   let last=-Infinity,stamp=''
   function update(now=0,force=false){
-    const tag=timer.phase+timer.model+language.chinese+timer.braking
+    const challenge=timer.challenge
+    const tag=timer.phase+timer.model+language.chinese+timer.braking+challenge
     const change=tag!==stamp||force
     if(!change&&(!timer.recording||now>=last&&now-last<32))return
     stamp=tag;last=now
@@ -94,7 +94,8 @@ export function bindLaunch(root:HTMLElement,events:AbortSignal,language:{readonl
       put(labels.car,garage[timer.model].name)
       put(labels.pass,say('This run','本次'))
       put(labels.best,say('Best','最佳'))
-      put(labels.note,say('Standing start. Keep straight. Brake continuously from above 100 km/h to a stop.',
+      put(labels.note,challenge!=='off'?say('Keep accelerating beyond 1 km. At 400 km/h, brake and hold to a stop. Release or edge contact cancels the combined time.',
+        '过一公里继续加速。达到 400 km/h 后持续刹车至停稳。中途松刹车或触碰路缘会取消全程计时。'):say('Standing start. Keep straight. Brake continuously from above 100 km/h to a stop.',
         '静止起步，保持直线。超过 100 km/h 后持续踩刹车至停车，可测制动距离。'))
       let prompt=''
       switch(timer.phase){
@@ -112,23 +113,36 @@ export function bindLaunch(root:HTMLElement,events:AbortSignal,language:{readonl
         })[timer.reason];break
       }
       if(timer.braking)prompt=say('Braking · hold','制动中 · 保持')
+      if(timer.recording){
+        if(challenge==='go'&&!timer.braking)prompt=say('Reach 400 km/h','目标 400 km/h')
+        if(challenge==='brake')prompt=say('Brake now','现在刹车')
+        if(challenge==='stop')prompt=say('Hold the brake','保持制动')
+        if(challenge==='missed')prompt=say('Brake released','制动中断')
+      }
+      if(challenge==='complete')prompt='0–400–0'
+      bar.dataset.challenge=timer.recording?challenge:'idle'
       put(labels.prompt,prompt)
     }
     if(!timer.active)return
     const result=timer.phase==='runout'||timer.phase==='done'
     const previous=timer.previous,read=timer.current
     const showStop=!!read.brake||timer.braking
-    put(labels.seconds,timer.elapsed.toFixed(2))
+    const raceClock=(challenge==='go'||challenge==='brake'||challenge==='stop')&&timer.recording
+    put(labels.seconds,(read.sprint??(raceClock?timer.sprintClock:timer.elapsed)).toFixed(2))
     const runner=garage[timer.model].name
-    const caption=result&&read.brake?say('100–0 in ','百公里制动 ')+format('brake',read.brake):
+    const caption=challenge==='complete'||raceClock&&timer.phase==='runout'?
+      Math.round(timer.fullDistance).toLocaleString('en-US')+' m':
+      result&&read.brake?say('100–0 in ','百公里制动 ')+format('brake',read.brake):
       result&&timer.trap?`¼ mi · ${Math.round(timer.trap)} km/h`:
       `${Math.floor(timer.distance).toLocaleString('en-US')} / 1,000 m`
     put(labels.line,runner+'  ·  '+caption)
     fill.style.transform=`scaleX(${timer.distance/1000})`
     for(const {k,row,cell} of rows){
       if(change){
-        row.hidden=!valid(timer.model,k)
-        cell.hidden=row.hidden||k==='peak'||k==='brake'&&!showStop||showStop&&k==='quarter'
+        row.hidden=!supportsSplit(timer.model,k)
+        // Five compact slots even on mobile. All splits remain in H.
+        cell.hidden=row.hidden||k==='peak'||k==='sprint'||k==='brake'&&!showStop||
+          k==='quarter'&&(showStop||challenge!=='off')||k==='to100'&&showStop&&challenge!=='off'
       }
       const data=read[k],old=previous[k]
       const better=result&&data!==undefined&&(old===undefined||(k==='peak'?data>old:data<old))

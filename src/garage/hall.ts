@@ -75,11 +75,17 @@ export function buildHall(){
       panel(overhead,14.04,2.45,.31,3.76,.13,0xffffff,3.05*s)
       panel(backdrop,14.03,2.45,.051,3.76,.13,0xffffff,2.77*s)
     }
-    // The large off-axis photographic flags have actual depth.
-    panel(ribs,8.81,6.842,.117,1.017,12.34,0x535657)
+  }
+  // A deck shot may be taken from above the rig. Keep all off-axis flags
+  // and softboxes at the end of the same three index buffers. The room
+  // probe sees all the lights, the photographer only sees the walls.
+  const wallFaces=[ribs.indexCount,overhead.indexCount,backdrop.indexCount]
+  for(let i=0;i<12;i++){
+    const a=i*pi/6
+    ribs.add(new BoxGeometry(.117,1.017,12.34).translate(0,6.842,8.81).rotateY(a),0x535657)
     if(i%2===0){
-      panel(overhead,9,5.26,3.72,.15,.83,0xb5d8ff)
-      panel(overhead,9.64,5.26,3.72,.15,.08)
+      overhead.add(new BoxGeometry(3.72,.15,.83).translate(0,5.26,9).rotateY(a),0xb5d8ff)
+      overhead.add(new BoxGeometry(3.72,.15,.08).translate(0,5.26,9.64).rotateY(a))
     }
   }
   for(const x of [-1,1]){
@@ -93,16 +99,11 @@ export function buildHall(){
   const trim=new Mesh(ribs.finish(),new MeshStandardMaterial({metalness:.38,roughness:.49,vertexColors:true}))
   const lamps=new Mesh(overhead.finish(),new MeshBasicMaterial({vertexColors:true}))
   const strip=new Mesh(backdrop.finish(),new MeshBasicMaterial({vertexColors:true}))
-  // Separate flags from the plinth in the same indexed draw by fading
-  // their radiant surfaces out of the direct camera.
-  strip.material.onBeforeCompile=s=>{
-    s.vertexShader='varying float vFlag;\n'+s.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\n vFlag=step(1.,position.y);')
-    s.fragmentShader='varying float vFlag;\nuniform float uCapture;\n'+s.fragmentShader.replace(
-      '#include <clipping_planes_fragment>','if(vFlag>.5 && uCapture<.5)discard;')
-    s.uniforms.uCapture=capture
+  const curtains=[trim,lamps,strip]
+  function flags(on:boolean){
+    for(const [i,part] of curtains.entries())part.geometry.setDrawRange(0,on?Infinity:wallFaces[i])
   }
-  const capture={value:0}
+  flags(false)
   group.add(wall,trim,lamps,strip)
   function light(p:Fixtures){
     trim.material.color.setHex(p.trim)
@@ -115,12 +116,12 @@ export function buildHall(){
     group,light,
     prefilter(renderer:WebGLRenderer,scene:Scene){
       const filter=new PMREMGenerator(renderer)
-      capture.value=1
+      flags(true)
       try{
         const rt=filter.fromScene(scene,0,.12,72,{size:128,position:new Vector3(0,.916,0)})
         rt.texture.name='Workshop · softboxes'
         return rt
-      }finally{capture.value=0;filter.dispose()}
+      }finally{flags(false);filter.dispose()}
     },
     dispose(){
       group.removeFromParent()

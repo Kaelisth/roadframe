@@ -7,6 +7,7 @@ import type { Rim } from './options'
 import {singleSeater,turbine} from './singleSeater'
 import {rally,gravelWheel} from './rally'
 import { spyder } from './spyder'
+import { scimitar, veloce } from './veloce'
 import { heritage,periodRim } from './heritage'
 import type { VehicleModel } from './garage'
 
@@ -320,6 +321,7 @@ export function makeBodywork(model:VehicleModel='gt',side:1|-1=1,cabin=true) {
   const paint = new Panels(), glass = new Panels(), trim = new Panels(), metal = new Panels()
   const head = new Panels(), rear = new Panels()
   if (model==='f6')singleSeater(paint,glass,trim,metal,head,rear,cabin)
+  else if (model==='vx') veloce(paint,glass,trim,metal,head,rear)
   else if (model==='spyder') spyder(paint,glass,trim,metal,head,rear)
   else if(model==='r4')rally(paint,glass,trim,metal,head,rear)
   else if(model==='s72') heritage(paint,glass,trim,metal,head,rear)
@@ -330,10 +332,10 @@ export function makeBodywork(model:VehicleModel='gt',side:1|-1=1,cabin=true) {
     nose(paint,trim,metal,head)
     if (model==='apex') aerokit(paint,trim,metal,rear,(x,z)=>deck(z,x/halfWidth(z)))
   }
-  if(model==='gt'||model==='apex'||model==='spyder') {
+  if(model==='gt'||model==='apex'||model==='vx'||model==='spyder') {
     // Wheel houses are open only on the outboard side. An inner tub and
     // vertical returns mask the far floor under steering lock and at axle level.
-    const r=model==='spyder'?.412:.4
+    const r=model==='spyder'?.412:model==='vx'?.409:.4
     trim.box(0,.156,0,1.288,.036,3.865,black)
     for(const axle of AXLES)for(const side of [-1,1]){
       trim.box(.635*side,.33,axle,.084,.379,1.021,black)
@@ -376,6 +378,7 @@ export function wheelGeometry(model:VehicleModel='gt',rim:Rim='stock') {
       continue
     }
     if(model==='f6'){turbine(wheel,side);continue}
+    if(model==='vx'){scimitar(wheel,side);continue}
     if(model==='s72')periodRim(wheel,side)
     if(model==='r4')gravelWheel(wheel,side)
     const spokes=model==='s72'||model==='r4'?0:model==='spyder'?15:model==='apex'?5:6

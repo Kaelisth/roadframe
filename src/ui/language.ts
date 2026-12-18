@@ -4,6 +4,7 @@ export type Language = 'en' | 'zh'
 const preference = 'roadframe.ui.language'
 
 const zh: Record<string, string> = {
+  'V12 hypercar':'V12 旗舰超跑','Air brake':'空气刹车',
   'Launch timer':'直线计时',
   'Aurora':'极光青',aurora:'极光青','Coast Watch':'海岸观察','Eldhusøya walk':'环岛步道',
   '3D workshop':'立体车库','Auto rotate':'自动环绕','Save car photo':'保存车辆照片',

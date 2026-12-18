@@ -184,15 +184,18 @@ export class EngineAudio {
     const v=.81*Math.min(1,air/120)+.33*Math.min(1,air/332)
     const note = reading??engineNote(speed, load, this.gear)
     this.gear = note.gear
-    // The short-stroke six uses three firing pulses per revolution and
-    // a separate crank order. Shorter envelopes articulate the torque cut.
-    const six=(reading?.line??0)>8000,shaft=note.rpm/60
-    g.crank.frequency.setTargetAtTime(shaft*(six?3:2*voice),now,six?.029:.085)
-    g.sub.frequency.setTargetAtTime(shaft*1.003*(six?1:voice),now,six?.045:.11)
-    const intake=six?242+shaft*(4.72+6.4*load)+415*load:185+.14*note.rpm*voice+350*load
-    g.tone.frequency.setTargetAtTime(intake,now,six?.034:.11)
-    const level=six?.056+.049*load+.009*v:.088+.055*load+.018*v
-    g.exhaust.gain.setTargetAtTime(six?level*(.54+.46*(reading?.coupling??1)):level,now,six?.023:.08)
+    // A four-stroke V12 fires six times per turn. Split the exhaust
+    // between that high order and the lower second order from the banks.
+    const f6=reading?.model==='f6',v12=reading?.model==='vx',sport=f6||v12
+    const shaft=note.rpm/60
+    g.crank.frequency.setTargetAtTime(shaft*(v12?6:f6?3:2*voice),now,sport?.029:.085)
+    g.sub.frequency.setTargetAtTime(shaft*1.003*(v12?2:f6?1:voice),now,sport?.045:.11)
+    const intake=v12?235+shaft*(6.14+6.8*load)+290*load:
+      f6?242+shaft*(4.72+6.4*load)+415*load:185+.14*note.rpm*voice+350*load
+    g.tone.frequency.setTargetAtTime(intake,now,sport?.034:.11)
+    const level=sport?.056+.049*load+.009*v:.088+.055*load+.018*v
+    const gain=v12?.9*level:level
+    g.exhaust.gain.setTargetAtTime(sport?gain*(.54+.46*(reading?.coupling??1)):gain,now,sport?.023:.08)
     g.airflow.frequency.setTargetAtTime(380 + 1230 * v, now, .22)
     const shelter=exposure?.shelter??0,tunnel=exposure?.tunnel??0
     g.echo.gain.setTargetAtTime(.108*shelter+.194*tunnel,now,.136)

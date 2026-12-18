@@ -88,6 +88,12 @@ export function bindWorkshop(root:HTMLElement,actions:ShopActions & DriveSetting
           const id=pick==='page'?page:pick==='angle'?bay?.orbit.focus:build[pick as keyof Display]
           b.setAttribute('aria-pressed',String(id===option))
         } else if(name==='headlights'||name==='brakes'||name==='spin'){
+          if(name==='brakes'){
+            const label=t(build.model==='vx'?'Air brake':'Brake lights')
+            b.title=label
+            b.setAttribute('aria-label',label)
+            b.querySelector('span')!.textContent=label
+          }
           b.setAttribute('aria-pressed',String(name==='spin'?!!bay?.orbit.revolving:build[name]))
         }
       }

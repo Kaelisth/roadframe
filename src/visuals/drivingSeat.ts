@@ -8,6 +8,7 @@ export interface DrivingSeat {
   onboard?:import('./cabin/tripmaster').Onboard
   tach?:import('../vehicle/gearbox').TachReading
   dt:number;model:VehicleModel;side:1|-1
+  wingAngle?:number
   steering:number;speed:number;throttle:number;braking:boolean
   cruise:boolean;preset:LightingPreset;wipe:number
 }

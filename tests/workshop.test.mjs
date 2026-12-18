@@ -117,3 +117,80 @@ test('a road scene releases both its standard and instanced depth variants befor
   assert.notEqual(a,next)
   mat.dispose()
 })
+
+test('studio softboxes stay in the reflection rig and do not occlude the overhead lens',async()=>{
+  const {buildHall}=await load('garage/hall')
+  const hall=buildHall()
+  const disposed=new Set()
+  for(const {material,geometry} of hall.group.children){
+    for(const item of [material,geometry])item.addEventListener('dispose',()=>disposed.add(item))
+  }
+  try{
+    let hidden=0
+    for(const {geometry:g} of hall.group.children.slice(1)){
+      const p=g.attributes.position,indices=g.index.array
+      assert.ok(g.drawRange.count>0&&g.drawRange.count<=indices.length)
+      for(const i of indices.subarray(0,g.drawRange.count)){
+        assert.ok(Math.hypot(p.getX(i),p.getZ(i))>13)
+      }
+      for(const i of indices.subarray(g.drawRange.count)){
+        if(Math.hypot(p.getX(i),p.getZ(i))<5)hidden++
+      }
+    }
+    assert.ok(hidden>32)
+  }finally{hall.dispose()}
+  assert.equal(disposed.size,8)
+})
+
+test('active aero · 31/23 m/s deployment hysteresis, high-speed trim and independent braking',async()=>{
+  const {AirBrake}=await load('vehicle/airBrake')
+  const actuator=new AirBrake(),wing=actuator.position
+  const advance=(v,brake=false,n=360)=>{
+    let drag=0
+    for(let i=0;i<n;i++)drag=actuator.update(1/120,v,brake)
+    return drag
+  }
+  assert.equal(advance(30),0)
+  assert.deepEqual(wing.toArray(),[0,0])
+  assert.equal(advance(46),0)
+  assert.ok(wing.x>.172 && wing.y>.12)
+  advance(27)
+  assert.ok(wing.x>.172)
+  advance(114)
+  assert.ok(wing.x>.172 && wing.y<.023)
+  const drag=advance(114,true,76)
+  assert.ok(wing.x>.212 && wing.y>.785 && drag>2.67 && drag<2.75)
+  assert.equal(advance(12,true),0)
+  assert.deepEqual(wing.toArray(),[0,0])
+  assert.equal(advance(-7,true),0)
+  assert.deepEqual(wing.toArray(),[0,0])
+  advance(60)
+  actuator.reset()
+  assert.deepEqual(wing.toArray(),[0,0])
+})
+
+test('VX12 · both rotating foil finishes and the extending spar share one actuator, even after swapping rims',()=>{
+  const c=new Coupe(true)
+  try{
+    c.configure('vx',-1,original)
+    const body=c.body.children.filter(o=>o.isMesh)
+    assert.equal(body.length,2)
+    for(const [i,part] of body.entries()){
+      const s={...(i?ShaderLib.standard:ShaderLib.physical),uniforms:{}}
+      part.material.onBeforeCompile(s)
+      assert.equal(s.uniforms.uAirfoil.value,c.foil.position)
+      assert.match(s.vertexShader,/objectNormal\.yz=hinge/)
+      assert.match(s.vertexShader,/panelId==11\./)
+      const id=part.geometry.getAttribute('panelId').array
+      assert.ok(id.includes(11))
+      if(i)assert.ok(id.includes(12))
+    }
+    c.foil.update(.22,65,true)
+    const angle=c.foil.position.y
+    assert.ok(angle>.66)
+    c.configure('vx',-1,{...original,rim:'blade'})
+    assert.equal(c.foil.position.y,angle)
+    c.configure('f6',1,original)
+    assert.deepEqual(c.foil.position.toArray(),[0,0])
+  }finally{c.dispose()}
+})

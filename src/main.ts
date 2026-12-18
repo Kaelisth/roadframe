@@ -530,7 +530,7 @@ function start(boot: Startup) {
         else if(!paused && !document.hidden)hud.timing.sample({
           dt:slice,model,from,speed:car.speed,heading:car.heading,dx:car.position.x-x,dz:car.position.z-z,
           eligible:driving && !!constraint.road && !constraint.recovering,
-          sliding:constraint.sliding,throttle:car.throttle,braking:car.serviceBrake && !car.handbrake,
+          sliding:constraint.sliding,throttle:car.throttle,braking:car.serviceBrake,handbrake:car.handbrake,
         })
       }
       if (driving && !touring && constraint.road && !constraint.recovering && Math.abs(car.speed)>.05) {
@@ -623,7 +623,7 @@ function start(boot: Startup) {
     wipe=!walking&&cameraMode==='cockpit' && !photo && windscreen?Math.max(0,wipe)+movingDt:-1
     const modeled=!!(view && cabin?.update(view.camera,!walking&&cameraMode==='cockpit' && !photo && (quality==='high'||model==='f6')?{
       session:runs.active,body:car.body,model,side:city.driveSide,steering:car.steering,speed:car.speed,dt:movingDt,throttle:car.throttle,
-      braking:car.braking,cruise:runs.touring,preset,wipe,tach:car.gearbox.reading,
+      braking:car.braking,cruise:runs.touring,preset,wipe,wingAngle:car.wingAngle,tach:car.gearbox.reading,
       onboard:model==='r4'?{guide:runs.guiding,grade:stream.grade,heading:car.heading,x:car.position.x,z:car.position.z}:undefined,
     }:undefined))
     const film=view?.glass(modeled?wipe:-1,model==='f6'?0:city.driveSide,car.speed)

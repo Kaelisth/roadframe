@@ -21,6 +21,7 @@ export interface TachReading {
   gear:number
   rpm:number
   line?:number
+  model?:VehicleModel
   manual:boolean
   light:boolean
   coupling:number
@@ -47,6 +48,7 @@ export class Gearbox {
 
   configure(model:VehicleModel) {
     this.model=model
+    this.reading.model=model
     this.reading.line=garage[model].line
     this.reading.gear=Math.min(this.reading.gear,garage[model].ratios.length-1)
     this.cut=0

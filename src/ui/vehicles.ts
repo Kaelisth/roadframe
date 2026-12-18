@@ -1,7 +1,8 @@
 import {icon} from './icons'
-import { garage, models, type VehicleModel } from '../vehicle/garage'
+import { garage, models, topSpeed, type VehicleModel } from '../vehicle/garage'
 
 const shape:Record<VehicleModel,string>={
+  vx:'M2 29 8 23 32 17 52 8 67 7 85 14 104 17 109 22 104 30H2ZM88 16 90 9H107V13H95V18Z',
   f6:'M1 30 4 25 9 25 10 27 24 20 42 18 52 13 55 13 56 17 63 16 64 8 69 7 79 15 94 19 98 19V10H89V6H110V22H104L100 30Z',
   r4:'M5 30 6 19 26 16 43 5 78 5 98 15 105 17 105 30H5ZM81 4H105V7H98L96 15H93V8H81ZM13 21V16H3V21Z',
   gt:'M7 29 8 24Q10 20 36 16Q59 -1 86 13L104 16 105 26 95 29H7Z',
@@ -21,12 +22,18 @@ export function silhouette(id:VehicleModel) {
   </svg>`
 }
 
+export function modelBadge(id:VehicleModel){
+  const vmax=topSpeed(id)
+  const badge= id==='vx'?`<small>${vmax} <span>km/h</span></small>`:''
+  return `${silhouette(id)}<span>${garage[id].name}</span>${badge}`
+}
+
 export function garageOptions() {
   return `<section class="rf-panel-section rf-garage">
     <div class="rf-panel-heading"><h3 id="rf-model-label">Garage</h3><span data-field="modelName">Grand tourer</span></div>
     <div class="rf-models" role="group" aria-labelledby="rf-model-label">
       ${models.map(id=>`<button type="button" data-model="${id}" title="${garage[id].title}" aria-pressed="${id==='gt'}">
-        ${silhouette(id)}<span>${garage[id].name}</span>
+        ${modelBadge(id)}
       </button>`).join('')}
     </div>
     <button type="button" class="rf-open-garage" data-action="workshop" aria-keyshortcuts="I" aria-haspopup="dialog">

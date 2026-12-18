@@ -10,8 +10,8 @@ const sphere=(x:number,y:number,z:number,a:number,b:number,c:number)=>
 /** The dashboard, driver and seat shells are part of the opaque trim draw.
  * Side is the local seat offset, based on the destination's drive side. */
 export function interior(trim:Panels,metal:Panels,model:VehicleModel,driver:1|-1) {
-  const open=model==='spyder',track=model==='apex'||model==='r4',leather=open?earth:model==='s72'?0x92452b:0x25303a
-  const stitch=model==='r4'?0xee4619:(open||model==='s72')?0xe0b381:track?0xd2e83e:0xac4b24
+  const open=model==='spyder',track=model==='apex'||model==='r4',leather=model==='vx'?0x532015:open?earth:model==='s72'?0x92452b:0x25303a
+  const stitch=model==='vx'?0xebae63:model==='r4'?0xee4619:(open||model==='s72')?0xe0b381:track?0xd2e83e:0xac4b24
   trim.box(0,.415,.04,1.54,.22,1.76,black)
   trim.box(0,.64,.717,1.48,.36,.16,grip)
   trim.box(0,.79,.892,1.5,.132,.37,grip,.047)
@@ -59,7 +59,7 @@ export function interior(trim:Panels,metal:Panels,model:VehicleModel,driver:1|-1
   trim.add(new TorusGeometry(.16,.016,7,37).rotateX(-.41).translate(seat,.797,-.226),black)
   trim.add(new CylinderGeometry(.049,.052,.123,18).rotateX(1.11).translate(seat,.782,-.281),grip)
   for (const s of [-1,1]) metal.bar([seat,.791,-.257],[seat+s*.149,.817,-.239],.021,.026,gunmetal)
-  trim.line([[0,.976,-.551],[0,1.123,-.525]],.009,grip)
+  trim.line([[0,.976,-.551],[0,model==='vx'?1.055:1.123,-.525]],.009,grip)
   trim.box(0,.989,-.542,.213,.061,.045,grip,.015)
   metal.box(0,.989,-.519,.181,.048,.006,brushed)
   // Seated driver, full-face helmet and gloved hands on the wheel.

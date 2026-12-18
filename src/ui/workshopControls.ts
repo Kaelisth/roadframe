@@ -4,7 +4,7 @@ import { alloys, alloyColor, rims, wraps, type Rim } from '../vehicle/options'
 import { cobaltCost } from '../game/cup'
 import { flareCost } from '../game/portfolio'
 import { rewards, type Passport,type Reward } from '../game/passport'
-import { silhouette } from './vehicles'
+import { modelBadge } from './vehicles'
 import { icon } from './icons'
 
 type Label=(k:string)=>string
@@ -62,7 +62,7 @@ export function shopControls(t:Label,passport:Passport){
       <div class="rf-drawers">
         <div data-shelf="shell">
           <div class="rf-works-grid rf-works-series">
-            ${models.map(m=>pick('model',m,`${silhouette(m)}<span>${garage[m].name}</span>`,garage[m].name+' · '+t(garage[m].title))).join('')}
+            ${models.map(m=>pick('model',m,modelBadge(m),garage[m].name+' · '+t(garage[m].title))).join('')}
           </div>
           ${chip('Paint','finish')}
           <div class="rf-paint-stripe">

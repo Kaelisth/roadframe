@@ -148,7 +148,7 @@ test('the ordinary accelerator and the overtake map reach the same high, model-s
       assert.equal(car.braking,true)
       car.clearInput()
     }
-    assert.deepEqual(models.map(topSpeed),[268,306,238,204,222,332])
+    assert.deepEqual(models.map(topSpeed),[268,306,238,204,222,332,412])
     assert.ok(speeds.apex>speeds.gt && speeds.gt>speeds.spyder && speeds.spyder>speeds.s72)
   } finally {car.dispose()}
 })
@@ -247,7 +247,7 @@ test('top-speed runs · frame-independent launches, brake distance and no cruise
       const before=car.position.clone()
       for(let i=0;i<8/dt && car.speed>0;i++)car.update(dt)
       const braking=before.distanceTo(car.position)
-      assert.ok(car.speed<=0 && braking>90 && braking<220,model+' brake '+braking)
+      assert.ok(car.speed<=0 && (model==='vx'?braking>280&&braking<294:braking>90&&braking<220),model+' brake '+braking)
       timing.push([time,distance,braking])
       if(dt===1/60)t.diagnostic(`${model} · 100 in ${first.toFixed(2)}s, 200 in ${second.toFixed(2)}s, ${top.toFixed()} km/h in ${time.toFixed(2)}s over ${distance.toFixed()}m, stops in ${braking.toFixed()}m`)
     }

@@ -7,6 +7,8 @@ import {sidewall,lettering} from './sidewall'
 import { vinyl,works } from './livery'
 import { frontAxle,rearAxle,frontTrack,rearTrack,frontWidth,rearWidth,stopLight } from './singleSeater'
 import { models, type VehicleModel } from './garage'
+import { AirBrake,wingShader } from './airBrake'
+import { vxTail } from './veloce'
 import { merge } from '../visuals/shapes'
 import { CityStrip } from '../visuals/cityStrip'
 import { AXLES, makeBodywork, tailStrip, wheelGeometry, WHEEL_RADIUS } from './coachwork'
@@ -37,7 +39,7 @@ function panels(...parts: BufferGeometry[]) {
 const driverClip=`#include <project_vertex>
   if(uSeat && panelId>=7.)gl_Position=vec4(2.,2.,2.,1.);
 `
-function lacquer(strip: CityStrip, night: {value:number}, style:{value:number},pearl:{value:Color},wrap:{value:number},studio:boolean,stencil:typeof sidewall,seat:{value:boolean}) {
+function lacquer(strip: CityStrip, night: {value:number}, style:{value:number},pearl:{value:Color},wrap:{value:number},studio:boolean,stencil:typeof sidewall,seat:{value:boolean},wing:AirBrake) {
   const material = new MeshPhysicalMaterial({
     side: DoubleSide, vertexColors: true, color: finishes.ember,
     metalness: .53, roughness: .25,
@@ -51,6 +53,7 @@ function lacquer(strip: CityStrip, night: {value:number}, style:{value:number},p
   material.depthWrite=true
   material.name = 'Pearlescent enamel and smoked glass'
   material.onBeforeCompile = shader => {
+    shader.uniforms.uAirfoil=wing.uniform
     shader.uniforms.uSeat=seat
     shader.uniforms.uStencil={value:stencil()}
     shader.uniforms.uPearl=pearl
@@ -63,6 +66,7 @@ function lacquer(strip: CityStrip, night: {value:number}, style:{value:number},p
       .replace('#include <common>', '#include <common>\nattribute float surfaceId, panelId; uniform bool uSeat;\nvarying float vGlass; varying float vRegion;\nvarying vec3 vPanel;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPanel = position; vGlass=surfaceId; vRegion=panelId;')
       .replace('#include <project_vertex>',driverClip)
+    shader.vertexShader=wingShader(shader.vertexShader)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vPanel;
@@ -212,10 +216,11 @@ function lacquer(strip: CityStrip, night: {value:number}, style:{value:number},p
 
 // The rims, carbon trim and both light groups share a second indexed mesh.
 // LED pixels use their unlit, linear HDR colour before the common fog/output path.
-function details(head: Color, tail: Color, style:{value:number},seat:{value:boolean}) {
+function details(head: Color, tail: Color, style:{value:number},seat:{value:boolean},wing:AirBrake) {
   const material = new MeshStandardMaterial({side:DoubleSide,vertexColors:true,roughness:.38,metalness:.28})
   material.name = 'Carbon, alloy and LED optics'
   material.onBeforeCompile = shader => {
+    shader.uniforms.uAirfoil=wing.uniform
     shader.uniforms.uSeat=seat
     shader.uniforms.uHead = {value:head}
     shader.uniforms.uTail = {value:tail}
@@ -224,6 +229,7 @@ function details(head: Color, tail: Color, style:{value:number},seat:{value:bool
       .replace('#include <common>', '#include <common>\nattribute float surfaceId, panelId; uniform bool uSeat;\nvarying float vPart; varying vec3 vFit;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = surfaceId; vFit = position;')
       .replace('#include <project_vertex>',driverClip)
+    shader.vertexShader=wingShader(shader.vertexShader)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vPart; varying vec3 vFit;\nuniform float uSeries; uniform vec3 uHead, uTail;')
       .replace('#include <color_fragment>',`#include <color_fragment>
@@ -249,7 +255,8 @@ function details(head: Color, tail: Color, style:{value:number},seat:{value:bool
         float trimPeak=max3(outgoingLight);
         if(trimPeak>2.)outgoingLight*=(2.+2.8*(1.-exp(-(trimPeak-2.)/2.8)))/trimPeak;
         if (vPart > 1.5) outgoingLight = diffuseColor.rgb * (vPart < 2.5 ? uHead : uTail);
-        if(uSeries>4.5&&vPart>2.5&&abs(vFit.x)>.245)outgoingLight*=.56;
+        if(uSeries>4.5&&uSeries<5.5&&vPart>2.5&&abs(vFit.x)>.245)outgoingLight*=.56;
+        if(uSeries>5.5&&vPart>2.5)outgoingLight*=vec3(.54,.29,.22);
         if(uSeries>3.5 && uSeries<4.5 && vPart>1.5) {
           if(vPart<2.5 && vFit.z< -2.181) {
             float outboard=step(.251,abs(vFit.x));
@@ -294,6 +301,7 @@ function details(head: Color, tail: Color, style:{value:number},seat:{value:bool
 export class Coupe {
   readonly body = new Group()
   readonly wheels = new Group()
+  readonly foil=new AirBrake()
   private readonly night = {value:1}
   private readonly travel = {value:0}
   readonly seat={value:false}
@@ -321,11 +329,11 @@ export class Coupe {
   private lastSpin = NaN
 
   constructor(studio=false) {
-    this.paint=lacquer(this.strip,this.night,this.style,this.pearl,this.wrap,studio,()=>this.rubber??=sidewall(),this.seat)
+    this.paint=lacquer(this.strip,this.night,this.style,this.pearl,this.wrap,studio,()=>this.rubber??=sidewall(),this.seat,this.foil)
     const parts = makeBodywork()
     this.body.name = 'Coupe · sprung body'
     this.shell=new Mesh(panels(parts.paint,parts.glass),this.paint)
-    this.fittings=new Mesh(panels(parts.trim,parts.metal,parts.head,parts.rear),details(this.head,this.tail,this.style,this.seat))
+    this.fittings=new Mesh(panels(parts.trim,parts.metal,parts.head,parts.rear),details(this.head,this.tail,this.style,this.seat,this.foil))
     this.body.add(this.shell,this.fittings)
     this.decorateWheels()
     this.wheels.name = 'Coupe · axles'
@@ -358,6 +366,7 @@ export class Coupe {
   configure(model:VehicleModel,side:1|-1,trim:Decoration=original) {
     this.wrap.value=wraps.indexOf(trim.wrap)
     this.alloy.value.setHex(alloyColor[trim.alloy])
+    if(model!==this.model)this.foil.reset()
     if (model!==this.model || side!==this.side) {
       const parts=makeBodywork(model,side)
       this.shell.geometry.dispose()
@@ -441,7 +450,7 @@ export class Coupe {
 
   getTailLightSpan(left: Vector3, right: Vector3) {
     this.body.updateWorldMatrix(true, false)
-    const span=this.model==='f6'?stopLight:this.model==='r4'?{width:1.248,y:.767,z:2.105}:this.model==='spyder'?{width:1.126,y:.565,z:2.18}:this.model==='s72'?{width:1.36,y:.652,z:2.236}:tailStrip
+    const span=this.model==='vx'?vxTail:this.model==='f6'?stopLight:this.model==='r4'?{width:1.248,y:.767,z:2.105}:this.model==='spyder'?{width:1.126,y:.565,z:2.18}:this.model==='s72'?{width:1.36,y:.652,z:2.236}:tailStrip
     left.set(-span.width / 2, span.y, span.z).applyMatrix4(this.body.matrixWorld)
     right.set(span.width / 2, span.y, span.z).applyMatrix4(this.body.matrixWorld)
   }

@@ -14,6 +14,8 @@ export const garage={
     line:6550,cut:.117,ratios:[46,81,116,151,187,222]},
   f6: {name:'F6',title:'Single-seater',acceleration:12.73,brakes:19.8,yaw:2.34,grip:19.1,drift:1.83,roll:.46,voice:1.57,
     line:9200,cut:.085,ratios:[81,123,161,199,235,269,301,332]},
+  vx: {name:'VX12',title:'V12 hypercar',acceleration:12.31,brakes:19.4,yaw:1.98,grip:17.75,drift:1.99,roll:.54,voice:1.328,
+    line:8650,cut:.101,ratios:[96,147,196,243,287,329,371,412]},
 } as const
 export type VehicleModel=keyof typeof garage
 export const models=Object.keys(garage) as VehicleModel[]

@@ -55,7 +55,7 @@ export const vinyl=`
 // Project the same artwork from either side of the centre plane. The
 // asymmetric lettering is always readable, including above the nose.
 export const works=`
-  if(uCarStyle>4.5 && uWrap<.5 && vGlass<.5){
+  if(uCarStyle>4.5 && uCarStyle<5.5 && uWrap<.5 && vGlass<.5){
     float x=abs(vPanel.x),z=vPanel.z,h=vPanel.y;
     vec3 ink=vec3(.008,.018,.039),ice=vec3(.894,.947,.952);
     vec3 electrical=vec3(.046,.806,.711);
