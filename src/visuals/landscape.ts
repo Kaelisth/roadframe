@@ -7,6 +7,7 @@ import alpineLayer from '../data/relief/icefield.jpg'
 import soil from '../data/scans/aggregate.jpg'
 import { lakeSurface, misakaAir, snowMask } from './volcano'
 import { TerrainView } from './terrainView'
+import { CloudShadow, uplight } from './march'
 import { SoilShade } from './soilShade'
 import { finish } from './finish'
 import { deposits, earthColor, earthRelief, mineral } from './strata'
@@ -144,7 +145,7 @@ function field(data:Float32Array,step:number,clearance?:Uint8Array) {
   map.needsUpdate=true
   return map
 }
-function surveyMaps(grade:Grade){
+function surveyMaps(grade:Grade,cloud:CloudShadow){
   const {floor,clearance,range,inset,alps}=grade.relief!
   const shade=new SoilShade()
   const local=field(floor,grade.relief!.mesas?16:alps?12:8,clearance)
@@ -166,7 +167,8 @@ function surveyMaps(grade:Grade){
   const verge=finish(soil,'Earth · coarse grit')
   const focus=new Vector2()
   return {
-    uniforms:{uSoilShade:shade.map,uSoilFrame:shade.frame,uSurvey:{value:local},uRange:{value:horizon},uInset:{value:pass},uFocus:{value:focus},uLaser:{value:false},
+    uniforms:{uCloudBase:cloud.uCloudBase,uLightSlope:cloud.uLightSlope,uHumidity:cloud.uHumidity,
+      uSoilShade:shade.map,uSoilFrame:shade.frame,uSurvey:{value:local},uRange:{value:horizon},uInset:{value:pass},uFocus:{value:focus},uLaser:{value:false},
       uStrata:cliffDetail.map,uGrit:verge.map,uStrataReady:cliffDetail.ready,uGritReady:verge.ready,
       uMassif:massif?.map??{value:null},uMassifReady:massif?.ready??{value:false},
       uSnow:{value:snow??null},uHabitat:{value:habitat},uMineral:{value:grain},uLightCycle:{value:0},uLandHigh:{value:true}},
@@ -296,11 +298,13 @@ function earthMaterial(coast:boolean,desert:boolean,alpine:boolean,maps:ReturnTy
         ${fixed?`// Preserve increasing depths even beyond the urban far plane.
         gl_Position.z=min(gl_Position.z,gl_Position.w*.999992-.344);`:
         'gl_Position.z=min(gl_Position.z,gl_Position.w*.999993);'}`)
-    s.fragmentShader=(fuji?'#define FUJI\n':alpine?'#define ALPINE\n':desert?'#define COLORADO\n':coast?'#define PACIFIC\n':'')+deposits+s.fragmentShader
+    s.fragmentShader=(fuji?'#define FUJI\n':alpine?'#define ALPINE\n':desert?'#define COLORADO\n':coast?'#define PACIFIC\n':'')+deposits+uplight+s.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n'+earthColor)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n'+earthRelief)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.directDiffuse*=.11+.89*openSky;`)
+        float shadow=cloudShadow(vViewPosition);
+        reflectedLight.directDiffuse*=(.11+.89*openSky)*(1.-.82*shadow);
+        reflectedLight.indirectDiffuse*=vec3(1.)-vec3(.194,.139,.064)*shadow;`)
       .replace('#include <fog_fragment>',fuji?misakaAir:alpine?mountainAir:desert?desertAir:mountainHaze)
   }
   return m
@@ -315,9 +319,9 @@ export class Landscape {
   private readonly maps:ReturnType<typeof surveyMaps>
   private high?:boolean
   readonly survey
-  constructor(private scene:Scene,private grade:Grade) {
+  constructor(private scene:Scene,private grade:Grade,cloud=new CloudShadow()) {
     this.survey=grade.relief!
-    this.maps=surveyMaps(grade)
+    this.maps=surveyMaps(grade,cloud)
   }
   prepareView(camera:import('three').Camera){
     if(this.mesh)this.sectors?.prepare(this.mesh,camera)

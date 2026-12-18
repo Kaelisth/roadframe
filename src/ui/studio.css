@@ -6,6 +6,7 @@
   background:none;pointer-events:auto;overscroll-behavior:none;
 }
 .rf-studio::backdrop {background:transparent}
+.rf-studio.rf-proof > :not(.rf-film-area),.rf-studio.rf-proof .rf-thirds {visibility:hidden;pointer-events:none}
 .rf-film-area {position:absolute;inset:0;cursor:grab;touch-action:none;outline:none}
 .rf-film-area:active {cursor:grabbing}
 .rf-thirds {
@@ -151,7 +152,7 @@
   .rf-print-info:has(b:not(:empty),em:not(:empty)) small {display:none}
   .rf-shot-guide {max-width:min(225px,56vw)}
   .rf-shot-guide [data-lens=guide] {padding:0 10px;gap:4px}
-  .rf-studio .rf-framing-tip {top:calc(var(--rf-above) + 104px)!important}
+  .rf-studio .rf-framing-tip {top:calc(var(--rf-above) + 104px)!important;text-wrap:balance}
 }
 @media(max-width:464px) {
   .rf-print-info {max-width:calc(100% - 54px)}
@@ -165,4 +166,20 @@
   #rf-challenge button {min-height:25px}
   .rf-shot-guide [data-lens=guide] {min-height:29px}
   .rf-print-info {bottom:calc(100% + 2px)}
+}
+
+.rf-film-bar [data-lens=sky] {
+  display:flex;align-items:center;justify-content:center;gap:5px;width:auto;
+  padding:0 10px;border-radius:20px;font-size:12px;font-weight:600
+}
+.rf-film-dials [role=group][hidden] {display:none}
+.rf-film-dials [data-lens=place] {display:flex;align-items:center;justify-content:center;gap:5px;color:#ffb88b}
+@media(max-width:500px) {
+  .rf-film-bar strong {display:none}
+  .rf-film-dials [data-lens=place] span {display:none}
+}
+@media(max-width:351px) {
+  .rf-film-bar [data-lens=sky] {width:36px;padding:0}
+  .rf-film-bar [data-lens=sky] span {display:none}
+  .rf-film-bar button {width:34px}
 }

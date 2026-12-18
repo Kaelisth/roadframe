@@ -2,7 +2,7 @@ import type { Album,ShotInfo } from '../game/album'
 import type { Passport } from '../game/passport'
 import type { Source } from '../map/types'
 import { bindGuide,shotGuide } from './shotGuide'
-import { lensLimits, type LensKey, type PhotoLens } from '../core/photo'
+import { lensLimits,skyLimits, type LensKey, type PhotoLens } from '../core/photo'
 import type { HudState } from './hud'
 import { bindDrivingDialog } from './drivingDialog'
 import { icon } from './icons'
@@ -23,6 +23,7 @@ export interface StudioActions {
 
 const dials:Record<LensKey,string>={
   fov:'Lens',distance:'Distance',rise:'Aim',shift:'Pan',roll:'Roll',ev:'Exposure',aperture:'Blur',
+  azimuth:'Azimuth',altitude:'Altitude',clouds:'Clouds',haze:'Haze',hours:'Stars',
 }
 const keys=Object.keys(dials) as LensKey[]
 const controls=[
@@ -31,7 +32,7 @@ const controls=[
 ] as const
 
 export const studioMarkup=`<dialog class="rf-studio" aria-label="Photo mode">
-  <div class="rf-film-area" tabindex="0" autofocus aria-label="Drag to orbit. Pinch or scroll to zoom.">
+  <div class="rf-film-area" tabindex="0" autofocus aria-label="Drag to orbit. Pinch or scroll to zoom. Tap to hide tools.">
     <div class="rf-thirds" hidden aria-hidden="true"></div>
   </div>
   <header>
@@ -41,16 +42,23 @@ export const studioMarkup=`<dialog class="rf-studio" aria-label="Photo mode">
     </div>
     <nav class="rf-film-bar" aria-label="Photo tools">
       <button type="button" data-lens="light" aria-label="Cycle lighting" title="Cycle lighting">${icon('night',19)}</button>
+      <button type="button" data-lens="sky" aria-label="Sky controls" title="Sky controls" aria-pressed="false">
+        ${icon('dusk',17)}<span>Sky</span>
+      </button>
       ${controls.map(([key,glyph,label])=>`<button type="button" data-lens="${key}" aria-label="${label}" title="${label}" ${key==='reset'?'':`aria-pressed="${key==='car'}"`}>${icon(glyph,18)}</button>`).join('')}
     </nav>
   </header>
   ${shotGuide}
-  <small role="status" data-film-hint>Drag to orbit. Pinch or scroll to zoom.</small>
+  <small role="status" data-film-hint>Drag to orbit. Pinch or scroll to zoom. Tap to hide tools.</small>
   <div class="rf-film-foot">
     <div class="rf-film-row">
       <div class="rf-film-dials">
         <div role="group" aria-label="Lens controls">
-          ${keys.map(k=>`<button type="button" data-dial="${k}">${dials[k]}</button>`).join('')}
+          ${keys.filter(k=>!(k in skyLimits)).map(k=>`<button type="button" data-dial="${k}">${dials[k]}</button>`).join('')}
+        </div>
+        <div role="group" aria-label="Sky controls" data-panel="sky" hidden>
+          <button type="button" data-lens="place" aria-label="Place light on upper right third" title="Place light on upper right third">${icon('center',17)}<span>Place light</span></button>
+          ${keys.filter(k=>k in skyLimits).map(k=>`<button type="button" data-dial="${k}">${dials[k]}</button>`).join('')}
         </div>
         <div class="rf-film-slider">
           <button type="button" data-lens="less" aria-label="Decrease">${icon('minus',16)}</button>
@@ -75,7 +83,7 @@ export const studioMarkup=`<dialog class="rf-studio" aria-label="Photo mode">
 
 interface Point {x:number;y:number}
 const span=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y)
-const hint='Drag to orbit. Pinch or scroll to zoom.'
+const hint='Drag to orbit. Pinch or scroll to zoom. Tap to hide tools.'
 
 /** The native dialog owns all gestures, leaving the drive canvas, keys,
  * touch pedals and controller idle until the previous pause state returns. */
@@ -90,8 +98,13 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   const shutter=button('shutter'),promo=button('caption')
   const dialList=Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-dial]'))
   const pointers=new Map<number,Point>()
+  let tap:Point|undefined
+  const proof=(active:boolean)=>{
+    dialog.classList.toggle('rf-proof',active)
+    if(active)area.focus({preventScroll:true})
+  }
   let lens:PhotoLens|undefined
-  let saved:Pick<PhotoLens,LensKey|'yaw'|'elevation'>
+  let saved:Pick<PhotoLens,Exclude<LensKey,keyof typeof skyLimits>|'yaw'|'elevation'>
   let current:LensKey='fov'
   let caption=false
   let url=''
@@ -151,6 +164,8 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   }
   function finish() {
     pointers.clear()
+    tap=undefined
+    proof(false)
     clearPrint()
     root.classList.remove('rf-shooting')
     if(lens && !signal.aborted) actions.endPhoto()
@@ -165,13 +180,18 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     const v=lens[current]
     slider.value=String(v)
     output.value=current==='distance'?v.toFixed(1)+' m':current==='ev'?(v>0?'+':'')+v.toFixed(1)+' EV':
-      current==='aperture'?Math.round(v)+'%':Number(v.toFixed(1))+'°'
+      current==='hours'?(v>0?'+':'')+v.toFixed(1)+' h':
+      current==='aperture'||current==='clouds'||current==='haze'?Math.round(v)+'%':Number(v.toFixed(2))+'°'
     slider.setAttribute('aria-valuetext',output.value)
     button('car').setAttribute('aria-pressed',String(lens.showCar))
     promo.setAttribute('aria-pressed',String(caption))
   }
   function choose(key:LensKey) {
     current=key
+    const sky=key in skyLimits
+    button('sky').setAttribute('aria-pressed',String(sky))
+    get('[data-panel=sky]').hidden=!sky
+    get('[data-dial=fov]').parentElement!.hidden=sky
     for(const item of dialList) item.setAttribute('aria-pressed',String(item.dataset.dial===key))
     const [min,max,step]=lensLimits[key]
     slider.min=String(min)
@@ -191,6 +211,7 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   }
   async function shoot() {
     if(!lens || shutter.disabled || !preview.hidden) return
+    proof(false)
     const details=state()
     if(!details) return
     const ticket=++generation
@@ -236,6 +257,12 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   slider.addEventListener('input',()=>{ lens?.set(current,slider.valueAsNumber);redraw() },{signal})
   click('exit',()=>dialog.close())
   click('light',lighting)
+  click('sky',()=>choose(current in skyLimits?'fov':'azimuth'))
+  click('place',()=>{
+    if(!lens)return
+    lens.placeLight(actions.photoPose().aspect)
+    choose('altitude')
+  })
   click('more',()=>adjust(1))
   click('less',()=>adjust(-1))
   click('back',back)
@@ -255,6 +282,7 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   click('reset',()=>{
     if(!lens) return
     Object.assign(lens,saved)
+    lens.resetSky()
     lens.showCar=true
     actions.showPhotoCar()
     choose('fov')
@@ -262,6 +290,7 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   area.addEventListener('pointerdown',e=>{
     if (status.classList.contains('rf-framing-tip')) status.textContent=''
     if (e.button!==0 || pointers.size>=2) return
+    tap=pointers.size?undefined:{x:e.clientX,y:e.clientY}
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
     area.setPointerCapture(e.pointerId)
   },{signal})
@@ -269,6 +298,7 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     const last=pointers.get(e.pointerId)
     if(!last || !lens) return
     const pos={x:e.clientX,y:e.clientY}
+    if(tap&&span(tap,pos)>6)tap=undefined
     if (pointers.size===2) {
       const other=Array.from(pointers.values()).find(p=>p!==last)!
       lens.set('distance',lens.distance*span(last,other)/Math.max(1,span(pos,other)))
@@ -281,7 +311,12 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     pointers.set(e.pointerId,pos)
   },{signal})
   for (const type of ['pointerup','pointercancel','lostpointercapture'] as const)
-    area.addEventListener(type,e=>{pointers.delete(e.pointerId)},{signal})
+    area.addEventListener(type,e=>{
+      if(type==='pointerup'&&tap&&pointers.has(e.pointerId)&&span(tap,{x:e.clientX,y:e.clientY})<=6)
+        proof(!dialog.classList.contains('rf-proof'))
+      pointers.delete(e.pointerId)
+      tap=undefined
+    },{signal})
   area.addEventListener('wheel',e=>{
     if(!lens) return
     e.preventDefault()
@@ -290,11 +325,13 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   },{signal,passive:false})
   dialog.addEventListener('cancel',e=>{
     if (!preview.hidden) {e.preventDefault();back()}
+    else if(dialog.classList.contains('rf-proof')){e.preventDefault();proof(false)}
   },{signal})
   dialog.addEventListener('keydown',e=>{
     if (!lens || e.ctrlKey || e.altKey || e.metaKey) return
     if(e.code==='KeyK') {e.preventDefault();dialog.close();return}
     if(!preview.hidden) return
+    if(e.code==='KeyH'){e.preventDefault();if(!e.repeat)proof(!dialog.classList.contains('rf-proof'));return}
     if(e.code==='KeyT') {e.preventDefault();lighting();return}
     if(e.code==='Enter' && !(e.target instanceof HTMLButtonElement)) {e.preventDefault();void shoot();return}
     if (e.target===slider || !e.code.startsWith('Arrow')) return
@@ -308,6 +345,9 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     if(preset && preset!==lastLight) {
       button('light').innerHTML=icon(preset,19)
       lastLight=preset
+      get('[data-dial=hours]').hidden=preset!=='night'
+      if(current==='hours'&&preset!=='night')choose('azimuth')
+      else if(lens)redraw()
     }
   }
   return {

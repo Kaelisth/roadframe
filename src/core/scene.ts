@@ -71,6 +71,7 @@ export class DrivingScene {
   private departure=''
   private readonly lightDirection = new Vector3()
   private readonly shadowAnchor = new Vector3(Infinity,0,Infinity)
+  private photoRevision = -1
   private shadowRevision = -1
   private deck = .35
   private readonly undercarriage=new Vector3()
@@ -138,6 +139,7 @@ export class DrivingScene {
     this.resize()
   }
   setPreset(preset: LightingPreset) {
+    const changed=this.preset!==preset
     this.preset = preset
     if (this.hdr) {
       let reflection = this.reflections.get(preset)
@@ -147,7 +149,7 @@ export class DrivingScene {
       }
       this.scene.environment = reflection.texture
     }
-    this.applyAtmosphere()
+    this.applyAtmosphere(changed)
   }
 
   setWeather(weather: WeatherKind) {
@@ -182,7 +184,7 @@ export class DrivingScene {
     this.spray = undefined
   }
 
-  private applyAtmosphere() {
+  private applyAtmosphere(syncPhoto=false) {
     const p = composeAtmosphere(this.preset, this.weather)
     this.background.setHex(p.background)
     const desert=this.departure==='monument'
@@ -190,7 +192,7 @@ export class DrivingScene {
     const clear=this.weather==='clear'
     if(desert && clear)this.background.setHex(this.preset==='day'?0xa5bfd5:this.preset==='night'?0x282f4b:0xf3a17b)
     this.fog.color.copy(this.background)
-    this.baseDensity = this.fog.density = p.fogDensity
+    this.baseDensity = this.fog.density = p.fogDensity*(this.lens?.haze??100)*.01
     this.groundLight.chart.w = p.nightFactor
     this.sky.color.setHex(p.sky)
     this.sky.groundColor.setHex(p.bounce)
@@ -214,6 +216,14 @@ export class DrivingScene {
       this.sun.intensity*=1.052
       this.sky.intensity*=.93
     }
+    if(this.lens){
+      if(syncPhoto)this.lens.setSource(this.lightDirection)
+      const base=this.lightDirection.y
+      skyVector(this.lens.azimuth,this.lens.altitude,this.lightDirection)
+      this.sun.intensity*=(.73+.34*this.lightDirection.y)/(.73+.34*base)
+    }
+    this.photoRevision=this.lens?.lightVersion??-1
+    this.dome.compose(this.lens?.clouds??100,this.lens?.hours??0)
     this.scene.environmentRotation.y=Math.atan2(p.sunPosition[2],p.sunPosition[0])
       -Math.atan2(this.lightDirection.z,this.lightDirection.x)
     this.coach?.probe.invalidate()
@@ -275,7 +285,11 @@ export class DrivingScene {
   }
 
   beginPhoto(car:Vector3,heading:number) {
-    if(!this.lens) this.lens=new PhotoLens(this.camera,car,heading)
+    if(!this.lens){
+      this.lens=new PhotoLens(this.camera,car,heading)
+      this.lens.setSource(this.lightDirection)
+      this.photoRevision=this.lens.lightVersion
+    }
     this.orbit.release()
     return this.lens
   }
@@ -285,7 +299,7 @@ export class DrivingScene {
     this.camera.fov=this.lens.projectionFov
     this.camera.updateProjectionMatrix()
     this.lens=undefined
-    this.renderer.toneMappingExposure=this.exposure
+    this.applyAtmosphere()
     this.cinematic.setFocus(1,0)
     this.refreshScenery()
   }
@@ -317,6 +331,7 @@ export class DrivingScene {
       ctx.drawImage(this.canvas,0,0)
       return print
     } finally {
+      this.dome?.transport.endPrint()
       this.resize()
       this.refreshScenery()
       // A buffer resize clears the onscreen frame. Restore it even if
@@ -327,6 +342,7 @@ export class DrivingScene {
 
   private focus(car:Vector3) {
     const lens=this.lens!
+    if(this.photoRevision!==lens.lightVersion)this.applyAtmosphere()
     lens.compose(this.camera,car)
     this.renderer.toneMappingExposure=this.exposure*2**lens.ev
     this.cinematic.setSpeed(0)
@@ -338,7 +354,7 @@ export class DrivingScene {
     if(!this.land || this.quality!=='high')return
     const shade=this.land.shade
     const ambient=this.weather==='clear'?1:this.weather==='rain'?.46:.21
-    shade.setSun(this.lightDirection,this.preset+this.weather,this.preset==='night'?0:ambient)
+    shade.setSun(this.lightDirection,this.preset+this.weather+this.photoRevision,this.preset==='night'?0:ambient)
     return shade
   }
 
@@ -352,7 +368,7 @@ export class DrivingScene {
     }
     this.ground.geometry.dispose()
     this.land?.dispose()
-    this.land=grade?.relief?new Landscape(this.scene,grade):undefined
+    this.land=grade?.relief?new Landscape(this.scene,grade,this.dome.transport.shadow):undefined
     this.ground.visible=!this.land
     this.ground.geometry=hillside(this.land?undefined:grade)
     if(!grade)this.contactNormal.set(0,1,0)
@@ -363,6 +379,7 @@ export class DrivingScene {
   arrive(id:string,latitude=35.6595) {
     this.rig.arrive(id)
     this.departure=id
+    this.dome.vapour.reset()
     this.dome.place(latitude,id)
     this.applyAtmosphere()
   }
@@ -419,6 +436,7 @@ export class DrivingScene {
     this.coach?.probe.invalidate()
     this.rig.shift(dx, dz)
     this.rain.shift(dx, dz)
+    this.dome.vapour.shift(dx,dz)
     this.spray?.shift(dx, dz)
     this.plaza.offset.x -= dx
     this.plaza.offset.y -= dz
@@ -431,6 +449,7 @@ export class DrivingScene {
   /** CPU meshes and image textures survive context loss. Rendered PMREMs,
    * depth maps and the planar reflection contain no pixels after restoration. */
   restore() {
+    this.dome.transport.clear()
     this.coach?.probe.dispose()
     this.scene.environment = null
     for (const map of this.reflections.values()) map.dispose()
@@ -456,6 +475,7 @@ export class DrivingScene {
     this.renderer.info.reset()
     this.groundLight.moving.render(this.renderer)
     this.dome.pixelScale(this.canvas.height)
+    this.dome.prepare(this.renderer,this.camera.position,print)
     this.dome.mesh.position.copy(this.camera.position)
     const p = this.undercarriage
     const waterDepth=stream.basinFrame(this.plaza.basin)||(this.inlet&&this.cover.tunnel<.1?(stream.circuit&&stream.circuit!=='monaco'?4.37:-.126):0)

@@ -5,12 +5,14 @@ import galaxy from '../data/sky/milky-way.webp'
 import albedo from '../data/sky/maria.webp'
 import { finish } from './finish'
 import { stellarField,toHorizon } from './observatory'
+import { SkyTransport } from './march'
+import { CloudVolume } from './cloudVolume'
 import { turbulence, cloudsGLSL } from './clouds'
 import type { GroundLight } from './groundLight'
 import type { LightingPreset, WeatherKind } from './atmosphere'
 
-const zenith = { night: 0x08122e, dusk: 0x343f74, day: 0x347db7 }
-const upperAir = { night: 0x223e68, dusk: 0xc58080, day: 0x9ecbec }
+const zenith = { night: 0x08122e, dusk: 0x343f74, day: 0x165b9d }
+const upperAir = { night: 0x223e68, dusk: 0xc58080, day: 0x5d9ed6 }
 const clouds = { night: 0x405278, dusk: 0xe6a582, day: 0xf7faff }
 
 const noise = /* glsl */ `
@@ -29,12 +31,17 @@ float valueNoise(vec2 p) {
 /** The sky is rendered in the same linear light as the city and converges
  * exactly to the active fog colour on the horizon. */
 export class CitySky {
+  private latitude=35.66
+  readonly vapour=new CloudVolume()
+  readonly transport=new SkyTransport()
   private readonly galaxy=finish(galaxy,'Milky Way · equatorial radiance',2)
   private readonly lunar=finish(albedo,'Lunar maria · near side')
   private readonly uniforms = {
+    ...this.transport.uniforms,
+    skyEye:this.vapour.uniforms.skyEye,glide:this.vapour.uniforms.glide,massMix:{value:0},
     uGalaxy:this.galaxy.map,uMilky:this.galaxy.ready,
     uLunar:this.lunar.map,uMoon:this.lunar.ready,
-    uHorizon:{value:toHorizon(35.66,21.35)},uDark:{value:0},uPixelScale:{value:1},
+    cloudStrength:{value:1},uHorizon:{value:toHorizon(35.66,21.35)},uDark:{value:0},uPixelScale:{value:1},
     horizon:{value:new Color()}, topSky:{value:new Color()}, middleSky:{value:new Color()},
     cloudLight:{value:new Color()}, sunVector:{value:new Vector3()},
     airField:{value:turbulence()}, clock:{value:0}, detailed:{value:true},
@@ -64,6 +71,10 @@ export class CitySky {
         float h = max(0.,d.y);
         vec3 sky = mix(horizon, middleSky, smoothstep(0.,.235,h));
         sky = mix(sky, topSky, smoothstep(.17,.89,h));
+        if(dusk+night<.5){
+          sky=mix(horizon,middleSky,1.-exp(-h*9.74));
+          sky=mix(sky,topSky,smoothstep(.075,.759,h));
+        }
         sky*=1.-.49*night*uDark*smoothstep(.0,.22,h);
         float angle = clamp(dot(d,sunVector),0.,1.);
         vec3 solar = mix(vec3(1.,.82,.63),vec3(1.,.39,.12),dusk);
@@ -123,10 +134,16 @@ export class CitySky {
   }
 
   place(lat:number,id:string){
+    this.transport.clear()
     const u=this.uniforms
     u.uDark.value=id==='monument'?1:id==='furka'||id==='belvedere'||id==='gletsch'?.978:id==='bixby'||id==='rocky-creek'||id==='iroha'?.885:
       id==='fuji'?.73:id==='gate'||id==='custom'?.43:.026
-    toHorizon(lat,21.35,u.uHorizon.value)
+    this.latitude=lat
+    this.compose(100,0)
+  }
+  compose(clouds:number,hours:number){
+    this.uniforms.cloudStrength.value=clouds*.01
+    toHorizon(this.latitude,21.35+hours,this.uniforms.uHorizon.value)
   }
 
   pixelScale(height:number){
@@ -146,6 +163,7 @@ export class CitySky {
   }
 
   advance(dt:number,high:boolean) {
+    this.vapour.update(high&&this.uniforms.overcast.value<1,dt||1/60)
     this.uniforms.clock.value+=Math.max(0,Math.min(.1,dt))
     this.uniforms.detailed.value=high
     const active=high&&!!this.uniforms.night.value&&this.uniforms.overcast.value<1
@@ -158,7 +176,21 @@ export class CitySky {
     if(this.stars)this.stars.visible=active && this.uniforms.overcast.value<.7
   }
 
+  prepare(renderer:import('three').WebGLRenderer,p:Vector3,print=false){
+    const u=this.uniforms,v=this.vapour.uniforms
+    this.vapour.observer(p)
+    if(v.vapour.value){
+      this.transport.render(renderer,v.vapour.value,u.airField.value,u.skyEye.value,u.sunVector.value,
+        u.overcast.value**2,u.clock.value,print)
+    }else this.transport.clear()
+    u.massMix.value=u.cloudA.value?v.massMix.value:0
+    this.transport.shadow.set(v.vapour.value,p,u.skyEye.value,u.clock.value,u.sunVector.value,
+      u.overcast.value**2,u.massMix.value*(1-u.night.value)*(1-u.overcast.value)*u.cloudStrength.value)
+  }
+
   dispose() {
+    this.transport.dispose()
+    this.vapour.dispose()
     this.galaxy.dispose()
     this.lunar.dispose()
     if(this.stars){

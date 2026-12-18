@@ -4,7 +4,25 @@
 
 生产包在 Linux、Node.js 24.22.3、Chromium 156 / SwiftShader、Playwright WebKit 26.5 和 Firefox 153 下验证。下表中的浏览器检查使用打包后的应用。另用 Vite 开发服务验证涩谷实时地图、两条模块 Worker、设置地图标记后立即起步及关闭页面时的清理。测试脚本只在测试标签页注入观测器，生产网页不暴露调试对象。截图来自实际渲染画面。
 
-## 构建和回归
+## 云层和摄影布光
+
+`tests/browser/skylight.py` 在 Chromium / SwiftShader 生产包中观察了实际提交的云层绘制、摄影画面及退出后的 GL 资源。使用纪念碑谷内置街区，暂停确定性时钟，在相邻检查点之间保留云层更新、跳过重复的城市绘制。以下数据用于功能和资源回归，不能用来推断硬件帧率。
+
+| 视口 | 两轮完整云层更新后的贴图宽度 | 黄昏和夜间布光 | 退出后的资源 |
+| --- | --- | --- | --- |
+| 桌面 846 × 474 | 1792 | 太阳和月亮投影均在右上三分点，实拍 PNG 2560 × 1434 | 全部为 0 |
+| 竖屏触控模拟 362 × 738 | 1280 | 中英文面板、轻点隐藏、星图旋转、复位与返回驾驶通过 | 全部为 0 |
+
+两组均在切换流畅、精致、雾天和晴天后验证。计数包含 Three.js 几何体和纹理及 GL 的 Buffer、Texture、VertexArray、Framebuffer、Renderbuffer 和 Program。手机一行使用浏览器模拟触控和视口，真机功耗需另测。
+
+```sh
+python tests/browser/skylight.py http://127.0.0.1:3000/ --print
+python tests/browser/skylight.py http://127.0.0.1:3000/ --phone
+```
+
+## 初版重构的历史基线
+
+### 构建和回归
 
 ```sh
 npm ci
@@ -13,7 +31,7 @@ npm test
 npm run bundle
 ```
 
-本次通过 90 项 Node 测试，包含此前的道路、气候、材质、音频、地标和资源回收用例。`npm run bundle` 会执行 `npm run build`、`npm run portable` 并生成下载页。从 Git 归档重新安装并完整构建，静态站点和单文件版与测试产物逐字节一致。本轮浏览器检查使用的生产入口为 `index-DHMhGVtI.js`。离线应用缓存包括 13 个文件，共约 1,140 KiB。下载包中有一个自包含 HTML，静态部署包中有 22 个文件。校验值写在 `dist/download/SHA256SUMS.txt`。
+初版重构通过 90 项 Node 测试，包含此前的道路、气候、材质、音频、地标和资源回收用例。`npm run bundle` 会执行 `npm run build`、`npm run portable` 并生成下载页。从 Git 归档重新安装并完整构建，静态站点和单文件版与测试产物逐字节一致。本轮浏览器检查使用的生产入口为 `index-DHMhGVtI.js`。离线应用缓存包括 13 个文件，共约 1,140 KiB。下载包中有一个自包含 HTML，静态部署包中有 22 个文件。校验值写在 `dist/download/SHA256SUMS.txt`。
 
 ## 画面开销
 

@@ -190,11 +190,13 @@ python scripts/geodata/canyon.py ../us163 build
 
 ## 天空与月面
 
-夜间地平坐标系使用固定恒星时 21.35 小时与各出发区的当地纬度。夏末构图可复现。月相、月亮在画面中的视直径、黄昏方向与星等经过艺术处理，不能用作观测预报。晴朗郊外可看见银河，城区则模拟灯光造成的天空增亮。
+夜间地平坐标系默认使用恒星时 21.35 小时与各出发区的当地纬度。夏末构图可复现。月相、月亮在画面中的视直径、黄昏方向与星等经过艺术处理，不能用作观测预报。晴朗郊外可看见银河，城区则模拟灯光造成的天空增亮。
 
 - [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/)，NASA Scientific Visualization Studio，Ernie Wright。星图含 Hipparcos-2、Tycho-2 和 Gaia DR2（Gaia team/ESA）数据。使用 ICRF/J2000 天球投影的 4K 线性 EXR。在等效角度邻域中保留 6,822 个亮点，量化像素坐标、强度及偏色，另外积算低频弥散星光。
 - [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720/)，NASA Scientific Visualization Studio，Ernie Wright。Lunar Reconnaissance Orbiter Camera，NASA/GSFC/Arizona State University。由 LROC WAC 全球底色估计可见半球明暗，再在球面上计算光照。
 - 安装 ImageMagick 7，在仓库根目录执行 `node scripts/geodata/observatory.mjs ../svs-cache`。脚本验证输入数据的 SHA-256，构建和游戏本身都无需访问这些服务。署名也保存在下载版的第三方声明中。数据提供方未参与游戏制作。
+
+云体使用本地生成的数据。安装 NumPy 与 SciPy 后运行 `python scripts/geodata/cumulus.py` 可重建 `src/data/sky/cumulus.bin`。固定种子的周期格点、气压场与对流核形成 160 × 160 × 32 个采样点，交错记录水滴密度和向上的透光量。水平覆盖 10.9 公里。云量、运动和高度是视觉模拟，与 Open-Meteo 的预报栅格无关。摄影调节的是光学强度和恒星时偏移。
 
 ## 富尔卡山口与冰川酒店
 

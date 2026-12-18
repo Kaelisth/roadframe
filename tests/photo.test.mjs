@@ -6,6 +6,7 @@ import { createServer } from 'vite'
 const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false},appType:'custom'})
 after(()=>server.close())
 const load=module=>server.ssrLoadModule('/src/'+module+'.ts')
+const {skyVector}=await load('visuals/observatory')
 const { PhotoLens,photoRatio }=await load('core/photo')
 const { CameraRig }=await load('core/cameraRig')
 const { DEPARTURES }=await load('core/cities')
@@ -183,4 +184,51 @@ test('denied IndexedDB offers a bounded session. Keep omits raw location and ful
   album.dispose()
   assert.equal((await album.list()).length,0)
   assert.equal(await album.keep(info,thumb,png),'unavailable')
+})
+
+test('Studio sunlight · place light projects onto the upper right thirds in shifted, rolled and portrait compositions',()=>{
+  for(const aspect of [.424,.9,1.64,2.13])for(const roll of [-12,0,15]){
+    const camera=new PerspectiveCamera(51,aspect,.35,2600)
+    camera.position.set(14,1.6,-71)
+    const p=new Vector3(12,.453,18)
+    const lens=new PhotoLens(camera,p,.23)
+    lens.yaw=123
+    lens.elevation=5
+    lens.set('roll',roll)
+    lens.set('shift',-14)
+    lens.set('rise',14)
+    const axis=skyVector(238.34,4.43)
+    lens.setSource(axis)
+    const start=lens.lightVersion
+    assert.ok(skyVector(lens.azimuth,lens.altitude).distanceTo(axis)<1e-11)
+    lens.placeLight(aspect)
+    lens.compose(camera,p)
+    const q=skyVector(lens.azimuth,lens.altitude).multiplyScalar(1250).add(camera.position).project(camera)
+    assert.ok(Math.abs(q.x-1/3)<1e-9&&Math.abs(q.y-1/3)<1e-9)
+    lens.set('haze',2)
+    lens.set('clouds',-50)
+    lens.set('hours',14)
+    assert.deepEqual([lens.haze,lens.clouds,lens.hours],[70,0,12])
+    lens.resetSky()
+    assert.ok(lens.lightVersion>start)
+    assert.ok(skyVector(lens.azimuth,lens.altitude).distanceTo(axis)<1e-11)
+    assert.deepEqual([lens.haze,lens.clouds,lens.hours],[100,100,0])
+  }
+})
+
+test('Sky composition · a marker below the horizon lifts the horizon and preserves the bumper without changing focal length',()=>{
+  const p=new Vector3(0,.44,0)
+  for(const aspect of [.47,1.7])for(const fov of [24,38,72]){
+    const camera=new PerspectiveCamera(fov,aspect,.2,2500)
+    const lens=new PhotoLens(camera,p,0)
+    Object.assign(lens,{distance:8.2,rise:0,elevation:43,yaw:0,fov})
+    lens.placeLight(aspect)
+    lens.compose(camera,p)
+    assert.equal(camera.fov,fov)
+    assert.ok(lens.altitude>4.48)
+    const light=skyVector(lens.azimuth,lens.altitude).multiplyScalar(1500).add(camera.position).project(camera)
+    assert.ok(Math.abs(light.x-1/3)<1e-9&&Math.abs(light.y-1/3)<1e-9)
+    const bumper=p.clone().add(new Vector3(0,.06,2.47)).project(camera)
+    assert.ok(bumper.y>-.94,JSON.stringify({fov,aspect,bumper}))
+  }
 })

@@ -7,6 +7,9 @@ const wrap=(n:number)=>Math.atan2(Math.sin(n*rad),Math.cos(n*rad))/rad
 /** Place the view in car-relative polar coordinates. Elevation rotates
  * around the car. Framing moves the optical axis without dollying, so a
  * bridge or a tower can stay in frame with the car in the lower third. */
+export const skyLimits={
+  azimuth:[0,360,.5],altitude:[2,85,.25],clouds:[0,100,1],haze:[70,180,1],hours:[-12,12,.1],
+} as const
 export const lensLimits={
   fov:[18,92,1],
   distance:[3.4,36,.1],
@@ -15,6 +18,7 @@ export const lensLimits={
   roll:[-18,18,.5],
   ev:[-2,2,.1],
   aperture:[0,100,1],
+  ...skyLimits,
 } as const
 export type LensKey=keyof typeof lensLimits
 
@@ -28,6 +32,14 @@ export class PhotoLens {
   roll=0
   ev=0
   aperture=0
+  azimuth=0
+  altitude=40
+  clouds=100
+  haze=100
+  hours=0
+  lightVersion=0
+  private aim=0
+  private incline=40
   showCar=true
   private readonly at=new Vector3()
   private readonly direction=new Vector3()
@@ -56,7 +68,56 @@ export class PhotoLens {
   }
   set(k:LensKey,v:number) {
     const [min,max]=lensLimits[k]
-    if(Number.isFinite(v)) this[k]=clamp(v,min,max)
+    if(!Number.isFinite(v))return
+    const value=clamp(v,min,max)
+    if(value!==this[k]&&k in skyLimits)this.lightVersion++
+    this[k]=value
+  }
+  /** Angles are absolute compass bearings. Keep the exact, unrounded
+   * preset so the car, its reflection and the skyline agree on entry. */
+  setSource(axis:Vector3) {
+    this.aim=this.azimuth=(360+Math.atan2(axis.x,-axis.z)/rad)%360
+    this.incline=this.altitude=Math.atan2(axis.y,Math.hypot(axis.x,axis.z))/rad
+    this.lightVersion++
+  }
+  resetSky(){
+    this.azimuth=this.aim
+    this.altitude=this.incline
+    this.clouds=this.haze=100
+    this.hours=0
+    this.lightVersion++
+  }
+  /** Intersect a ray through the top right thirds marker with the
+   * celestial sphere. Respect lens shift, roll and a portrait crop. */
+  placeLight(aspect:number){
+    const h=Math.tan(this.fov*rad*.5)/3,r=this.roll*rad
+    const x=h*(aspect*Math.cos(r)-Math.sin(r))
+    const y=h*(aspect*Math.sin(r)+Math.cos(r))
+    const pitch=()=>{
+      const a=this.elevation*rad
+      return Math.atan2(Math.max(-.46,this.distance*Math.sin(a)),this.distance*Math.cos(a))
+    }
+    // A chase frame can put the upper gridline below the horizon.
+    // In that case pitch up just far enough for the complete disc to
+    // rise above the mist. For a steep top-down view lower the boom too.
+    const minPitch=Math.asin(Math.min(.96,Math.sin(4.5*rad)*Math.hypot(x,y,1)/Math.hypot(y,1)))-Math.atan(y)
+    if(this.rise*rad-pitch()<minPitch){
+      let boom=Math.min(79,lensLimits.rise[1]-minPitch/rad)
+      if(this.showCar){
+        // Keep room for the back bumper, even with a narrow chase lens.
+        // Limit the boom angle rather than zooming out of a chosen lens.
+        const down=this.fov*rad*.435-minPitch
+        const space=.85*Math.cos(down)+2.55*Math.sin(down)
+        boom=Math.min(boom,(down-Math.asin(clamp(space/this.distance,-1,1)))/rad)
+      }
+      this.elevation=clamp(Math.min(this.elevation,boom),-3,79)
+      this.set('rise',(minPitch+pitch())/rad)
+    }
+    const tilt=clamp(this.rise*rad-pitch(),-1.55,1.55)
+    const flat=Math.cos(tilt)-y*Math.sin(tilt)
+    const up=Math.sin(tilt)+y*Math.cos(tilt)
+    this.set('azimuth',((this.yaw+this.shift+Math.atan2(x,flat)/rad)%360+360)%360)
+    this.set('altitude',Math.atan2(up,Math.hypot(x,flat))/rad)
   }
   orbit(horizontal:number,vertical:number) {
     this.yaw=wrap(this.yaw+horizontal)

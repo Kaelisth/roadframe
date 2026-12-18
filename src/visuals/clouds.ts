@@ -1,3 +1,4 @@
+import { volumeGLSL } from './cumulus'
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping } from 'three'
 
 /** A periodic scalar field. The weather shader advects and re-samples it at
@@ -23,7 +24,7 @@ export function turbulence() {
 
 export const cloudsGLSL=/*glsl*/`
   uniform sampler2D airField;
-  uniform float clock;
+  uniform float clock,cloudStrength;
   uniform bool detailed;
   float billow(vec2 p) {
     return texture2D(airField,(p+.5)/128.).r;
@@ -39,8 +40,16 @@ export const cloudsGLSL=/*glsl*/`
     sum+=billow(p)*.084;
     return sum+.054*billow(m*p);
   }
-  vec3 cloudscape(vec3 ray, vec3 sky, vec3 sunlight, float angle, out float cover) {
+  ${volumeGLSL}
+  vec3 cloudLightField(vec3 ray, vec3 sky, vec3 sunlight, float angle, out float cover) {
     float h=max(.001,ray.y);
+    float volume=detailed?massMix*(1.-smoothstep(.6,.961,overcast)):0.;
+    vec3 layer=sky;
+    float solid=0.;
+    if(volume>.002 && h>.017) {
+      layer=cumulus(ray,sky,angle,solid);
+      if(volume>=.999){cover=solid;return layer;}
+    }
     // Two height planes with different wind. Stretch the wispy upper
     // layer along the prevailing wind, and shade the denser cloud below.
     vec2 uv=ray.xz/(h+.055);
@@ -74,5 +83,13 @@ export const cloudsGLSL=/*glsl*/`
     float forward=pow(angle,5.)+pow(angle,37.)*.92;
     cloud+=sunlight*((1.-through)*.34+rim*.76)*forward*air*(1.-night);
     cloud+=night*vec3(.052,.088,.152)*forward*(.75+rim);
-    return mix(sky,cloud,cover*(.82+.14*overcast));
+    vec3 flatSky=mix(sky,cloud,cover*(.82+.14*overcast));
+    cover=mix(cover,solid,volume);
+    return mix(flatSky,layer,volume);
+  }
+  vec3 cloudscape(vec3 ray,vec3 sky,vec3 sunlight,float angle,out float cover){
+    if(cloudStrength<.001){cover=0.;return sky;}
+    vec3 tinted=cloudLightField(ray,sky,sunlight,angle,cover);
+    cover*=cloudStrength;
+    return mix(sky,tinted,cloudStrength);
   }`
