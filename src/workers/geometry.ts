@@ -240,7 +240,7 @@ export class TileBuilder {
   private cable?:ReturnType<typeof inCableDistrict>
   private surveyed?:ReturnType<typeof settlement>
   private onLine=false
-  private grade?:Grade
+  readonly grade?:Grade
   private rural?:import('../map/terrainDecode').WildId
   private crossing?:ReturnType<typeof spanInTile>
   private bay?:ReturnType<typeof bayAxis>
@@ -251,9 +251,9 @@ export class TileBuilder {
 
   private readonly landmarks: ReturnType<typeof landmarkFootprints>
 
-  constructor(readonly span: number, id?: TileId, private readonly planOnly = false, private readonly compact = false) {
+  constructor(readonly span: number, id?: TileId, private readonly planOnly = false, private readonly compact = false, valley=false) {
     if(id){this.cable=inCableDistrict(id,span);this.rural=Grade.district(id,span)}
-    if (id && !planOnly)this.grade=Grade.tile(id,span)
+    if (id && !planOnly)this.grade=Grade.tile(id,span,valley)
     this.landmarks = id ? landmarkFootprints(id,span) : []
     this.furniture = new FurnitureSampler(span)
     this.edges = new RoadEdges(span,this.grade)
@@ -364,7 +364,7 @@ export class TileBuilder {
   beacon(p:Point,y:number){this.furniture.beacon(p,y)}
 
   building(input: Point[][], height: number, base = 0, tint = 0xe1e2df, facadePhase = ((tint ^ Math.round(height * 10)) & 1023) * 2.8,
-    surveyedHeight?: number, slate?:Point[][][], bespoke=false) {
+    surveyedHeight?: number, slate?:Point[][][], bespoke=false, lintel?:number, foundation?:number) {
     const shadowLength = base === 0 && !this.grade ? Math.max(0.75, Math.min(3.4, height * 0.10)) : 0
     if (!(height > base) || !input.length || !overlapsTile(input[0], this.span, shadowLength)) return
     const rings = input.map(cleanRing).filter(r => r.length >= 3 && Math.abs(signedArea(r)) > 1e-6)
@@ -400,7 +400,7 @@ export class TileBuilder {
           lo=Math.min(lo,v);hi=Math.max(hi,v)
         }
       }
-      batch.datum=this.rural==='furka'?lo+Math.min(.9,(hi-lo)*.32):Math.max((lo+hi)*.5,hi-Math.min(height*.35,2.26))
+      batch.datum=foundation??(this.rural==='furka'?lo+Math.min(.9,(hi-lo)*.32):Math.max((lo+hi)*.5,hi-Math.min(height*.35,2.26)))
       // On steep lakefront streets the downhill entrance may be several
       // floors below the uphill one. Extend occupied bays down to that sill
       // while preserving the surveyed roof elevation and ridge.
@@ -420,7 +420,12 @@ export class TileBuilder {
     const phase = ((Math.round(facadePhase / 2.8) * 131) >>> 0) % 257 / 256
     const upper = !surveyedHeight && height >= 32 ? setback(rings,phase) : undefined
     const shoulder = upper ? height - (height-base) * (.20 + .08*phase) : height
-    this.walls(rings,base,shoulder,surveyedHeight ?? height,surveyedHeight ? 0 : base,tint,facadePhase,shadowLength,!!slate?.length)
+    this.walls(rings,base,lintel ?? shoulder,surveyedHeight ?? height,surveyedHeight ? 0 : base,tint,facadePhase,shadowLength,!!slate?.length)
+    if(lintel!==undefined){
+      // A continuous soffit beneath the surveyed upper envelope.
+      this.surface(batch,rings,lintel,tint)
+      return
+    }
     if (upper) {
       // The lower slab continues beneath the upper volume; its only exposed
       // part is the horizontal terrace. Both tiers respect courtyard holes.
@@ -506,7 +511,7 @@ export class TileBuilder {
       if (this.basin) return this.basin.green(rings)
     }
     const batch=this.batches.surfaces
-    const water=kind==='water'&&openWater&&this.grade&&!this.grade.relief
+    const water=kind==='water'&&openWater&&this.grade&&!this.grade.relief&&!this.grade.valley
     const start=batch.positions.length/3
     this.surface(batch, rings,
       kind === 'park' ? 0.025 : openWater && this.basin ? -this.basin.drop : 0.04, tint ?? (kind === 'park' ? 0x9fb59b : 0x93b7bd))

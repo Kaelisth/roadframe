@@ -13,6 +13,7 @@ import { Scramble } from './scramble'
 import { districtOf } from '../map/manhattan'
 import { baySurvey } from './bayBlocks'
 import { manhattanSurvey } from './manhattan'
+import { ShibuyaShells } from './shibuyaShells'
 import { shibuyaSurvey } from './shibuya'
 import { TileBuilder, type RoadOptions } from './geometry'
 
@@ -64,7 +65,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
   if (factor < 1) throw new Error('Source tile must contain its display tile')
   const childX = ((job.id.x % factor) + factor) % factor
   const childY = job.id.y % factor
-  const builder = new TileBuilder(job.size, job.id, job.planOnly, compact)
+  const builder = new TileBuilder(job.size, job.id, job.planOnly, compact,job.valley)
   builder.setBasin(job.id,job.unregistered)
   const local = (extent: number) => {
     const m = factor * job.size / extent
@@ -76,9 +77,12 @@ export function buildLive(job: TileJob, compact = false): TileData {
   const places = poi && readPlaces(poi, local(poi.extent), job.size)
   const entrances = places?.filter(p=>p.kind === 'metro') ?? []
   const portals: Portal[] = []
-  const bay=job.buildings && !job.planOnly && districtOf(job.id)==='bay' ? job.buildings : undefined
-  let survey = job.buildings && !bay && !job.planOnly ? manhattanSurvey(job.buildings,builder) :
-    tile.layers.building && (etoile?.survey(job.id,builder) ?? shibuyaSurvey(job.id,job.size,builder))
+  const blocks=job.planOnly?undefined:job.buildings
+  const district=blocks&&districtOf(job.id)
+  const bay=district==='bay'?blocks:undefined
+  const shells=blocks&&district==='shibuya'&&tile.layers.building ? new ShibuyaShells(blocks) : undefined
+  let survey = blocks && !bay && district!=='shibuya' ? manhattanSurvey(blocks,builder) :
+    tile.layers.building && (etoile?.survey(job.id,builder) ?? shibuyaSurvey(job.id,job.size,builder,shells))
   const plaza = survey && tile.layers.transportation && Scramble.forTile(job.id, job.size)
   const structure=builder.streetsFirst||bay?['transportation','building']:['building','transportation']
   for (const name of [...structure,'landcover','park','water']) {
@@ -145,6 +149,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
   if (plaza) builder.plaza(plaza)
   if (etoile && tile.layers.transportation && tile.layers.building) builder.plaza(etoile)
   const data = builder.finish(job.id,job.source==='archive'?'archive':'live')
+  if(shells && data.meshes.buildings)data.envelopes=shells.append(data.meshes.buildings)
   if (survey?.count) data.surveyCount = survey.count
   const names = tile.layers.transportation_name
   if (names) {
@@ -158,7 +163,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
 }
 
 export function buildMock(job: TileJob, compact = false): TileData {
-  const builder = new TileBuilder(job.size, job.flatGrid ? undefined : job.id, job.planOnly, compact)
+  const builder = new TileBuilder(job.size, job.flatGrid ? undefined : job.id, job.planOnly, compact,job.valley)
   generateMock(builder, job.id.x, job.id.y, job.id.z, job.size)
   return builder.finish(job.id, 'mock')
 }

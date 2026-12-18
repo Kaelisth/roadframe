@@ -1,4 +1,5 @@
 import { BoxGeometry, Color, DynamicDrawUsage, Frustum, type Camera, InstancedMesh, Matrix4, type Scene, ShaderMaterial, Vector3 } from 'three'
+import { stationProjection, valleyAir } from './aerial'
 import { DEPARTURES } from '../core/cities'
 import { Grade } from '../map/grade'
 import type { BuildingAtlas } from '../map/manhattan'
@@ -16,9 +17,9 @@ export function skylineMesh(key:string) {
   const bytes=Uint8Array.from(atob(url.slice(url.indexOf(',')+1)),c=>c.charCodeAt(0))
   const village=key==='fuji'
   const grid=new DataView(bytes.buffer), material=new ShaderMaterial({
-    defines:key==='san-francisco'?{EAST_RIVER:1,INLET:1}:village?{KAWAGUCHI:1}:key==='brooklyn'||key==='new-york'?{EAST_RIVER:1}:{},
+    defines:key==='san-francisco'?{EAST_RIVER:1,INLET:1}:village?{KAWAGUCHI:1}:key==='tokyo'?{VALLEY:1}:key==='brooklyn'||key==='new-york'?{EAST_RIVER:1}:{},
     uniforms:{
-      horizon:{value:new Color()},sunlight:{value:new Vector3()},night:{value:1},dusk:{value:0},storm:{value:0},
+      horizon:{value:new Color()},sunlight:{value:new Vector3()},night:{value:1},dusk:{value:0},storm:{value:0},optics:{value:.0035},
     },
     vertexShader:/*glsl*/`
       varying vec3 coord, wall;
@@ -50,8 +51,12 @@ export function skylineMesh(key:string) {
           }
         #endif
         vec3 v=(modelViewMatrix*instanceMatrix*vec4(p,1.)).xyz;
-        float d=length(v),r=max(0.,d-560.);
-        v*=min(1.,(560.+1000.*r/(r+1200.))/max(.01,d));
+        #ifdef VALLEY
+          ${stationProjection}
+        #else
+          float d=length(v),r=max(0.,d-560.);
+          v*=min(1.,(560.+1000.*r/(r+1200.))/max(.01,d));
+        #endif
         gl_Position=projectionMatrix*vec4(v,1.);
         #ifdef KAWAGUCHI
           // Here land uses the true perspective even at the horizon.
@@ -68,7 +73,7 @@ export function skylineMesh(key:string) {
       varying float level;
       flat varying float distanceM,phase;
       uniform vec3 horizon,sunlight;
-      uniform float night,dusk,storm;
+      uniform float night,dusk,storm,optics;
       float room(vec2 p) {
         vec3 x=fract(p.xyx*vec3(.1041,.1124,.1675));
         x+=dot(x,x.yzx+18.42);
@@ -110,6 +115,10 @@ export function skylineMesh(key:string) {
           blend=exp(-.00024*d)*(1.-storm);
           color*=.69+.29*level;
         #endif
+        #ifdef VALLEY
+          ${valleyAir('d','optics')}
+          blend=rfAir*(.89+.11*level);
+        #endif
         gl_FragColor=vec4(mix(horizon,color,blend),1.);
       }`,
   })
@@ -119,7 +128,7 @@ export function skylineMesh(key:string) {
   mesh.frustumCulled=false
   mesh.renderOrder=5
   const site=DEPARTURES.find(d=>d.id===key)
-  const relief=site&&Grade.at(new LocalFrame(site.lon,site.lat))
+  const relief=site&&Grade.at(new LocalFrame(site.lon,site.lat),key==='tokyo')
   const matrix=new Matrix4()
   for (let i=0;i<mesh.count;i++) {
     const v=(j:number)=>grid.getInt16(i*14+j*2,true)
@@ -187,20 +196,33 @@ export function skylineView(mesh:NonNullable<ReturnType<typeof skylineMesh>>,vil
 
 export class Horizon {
   private cull?:ReturnType<typeof skylineView>
+  private high=true
   private borough?:Borough
   private building?:AbortController
 
   prepareView(camera:Camera){
     if(!this.mesh?.visible)return
+    const fog=this.scene.fog
+    if(fog && 'density' in fog)this.mesh.material.uniforms.optics.value=fog.density
     this.cull?.(camera)
-    this.borough?.prepare(camera)
+    this.borough?.prepare(camera,this.high)
   }
   private mesh?:ReturnType<typeof skylineMesh>
   private key=''
   private mode=''
-  constructor(private scene:Scene,private frame:LocalFrame,private survey?:BuildingAtlas) {}
+  constructor(private scene:Scene,private frame:LocalFrame,private survey?:BuildingAtlas,private sun?:Vector3) {}
 
   private async skyline(key:string,abort:AbortSignal) {
+    if(key==='tokyo' && this.mesh){
+      const mod=await import('./stationHorizon')
+      if(abort.aborted||!this.mesh)return
+      const towers=await mod.stationHorizon(this.mesh.material.uniforms,abort)
+      if(!towers)return
+      if(abort.aborted||!this.mesh){towers.dispose();return}
+      this.mesh.add(towers.mesh)
+      this.borough=towers
+      return
+    }
     if(!this.survey||(key!=='new-york'&&key!=='brooklyn'&&key!=='san-francisco'))return
     const site=DEPARTURES.find(d=>d.id===key)
     const [mod,packets]=await Promise.all([
@@ -224,14 +246,15 @@ export class Horizon {
     this.mesh.scale.set(k,1,k)
   }
 
-  update(key:string,x:number,z:number,preset:LightingPreset,weather:WeatherKind) {
+  update(key:string,x:number,z:number,preset:LightingPreset,weather:WeatherKind,high=true) {
+    this.high=high
     if (this.key!==key) {
       this.dispose()
       this.key=key
       this.mesh=skylineMesh(key)
       if (this.mesh) {
         this.cull=skylineView(this.mesh,key==='fuji',()=>this.borough)
-        if(this.survey&&(key==='new-york'||key==='brooklyn'||key==='san-francisco')){
+        if(this.survey&&(key==='tokyo'||key==='new-york'||key==='brooklyn'||key==='san-francisco')){
           this.building=new AbortController()
           void this.skyline(key,this.building.signal).catch(()=>{ /* The OSM silhouette remains. */ })
         }
@@ -241,11 +264,12 @@ export class Horizon {
     }
     if (!this.mesh) return
     this.mesh.visible=weather!=='fog' && Math.hypot(this.mesh.position.x-x,this.mesh.position.z-z)<(key==='san-francisco'?9600:3550)
+    if(this.sun)this.mesh.material.uniforms.sunlight.value.copy(this.sun)
     if (this.mode===preset+weather) return
     this.mode=preset+weather
     const u=this.mesh.material.uniforms
     u.horizon.value.setHex(composeAtmosphere(preset,weather).background)
-    u.sunlight.value.fromArray(atmospheres[preset].sunPosition).normalize()
+    if(!this.sun)u.sunlight.value.fromArray(atmospheres[preset].sunPosition).normalize()
     u.dusk.value=Number(preset==='dusk')
     u.night.value=Number(preset==='night')
     u.storm.value=weather==='fog'?1:weather==='rain'?.64:0

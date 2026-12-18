@@ -92,6 +92,8 @@ export interface TileData {
   centerlines: RoadLine[]
   /** Building survey records present in this live child tile. */
   surveyCount?: number
+  /** Number of measured Shibuya upper shells carried by the building batch. */
+  envelopes?:number
   /** Nonzero for live tiles with relief under a featured bridge. */
   basin?:number
   places?: Place[]
@@ -106,6 +108,8 @@ export interface TileJob {
   circuit?:import('../core/cities').CircuitId
   /** Official FV64 alignment, open in both directions. */
   atlantic?:boolean
+  /** Authoritative station grade on archived and live Shibuya streets. */
+  valley?:boolean
   requestId: number
   planOnly?: boolean
   /** Authoring only. Export the original lane positions for survey registration. */

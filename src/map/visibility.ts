@@ -15,6 +15,8 @@ export class StreetView {
   private range = 0
   private wide = false
   private elevated = false
+  private sightHeight = 0
+  private optics = 1
   private localX = 0
   private localZ = 0
   private localScale = 1
@@ -30,7 +32,7 @@ export class StreetView {
     const horizontal = Math.hypot(this.direction.x, this.direction.z)
     const dx = this.direction.x / (horizontal || 1), dz = this.direction.z / (horizontal || 1)
     const range = Math.max(90, Math.min(camera.far, 2.25 / fog))
-    const elevated = height > 340
+    const elevated = height > 1150
     if (camera.position.distanceToSquared(this.last) < 36 && dx*this.forwardX+dz*this.forwardZ > .999 &&
         Math.abs(camera.fov-this.lastFov) < 2 && camera.aspect === this.lastAspect &&
         this.range === range && Math.abs(this.direction.y-this.pitch)<.025 && Math.abs(camera.matrixWorld.elements[1]-this.roll)<.023 && elevated === this.elevated) return false
@@ -44,6 +46,8 @@ export class StreetView {
     this.range = range
     this.elevated = elevated
     const half = Math.tan(camera.fov * Math.PI / 360)
+    this.sightHeight = Math.max(0,height)
+    this.optics = Math.max(.72,Math.min(1.78,.54/half))
     const depth = horizontal - half * Math.abs(this.direction.y)
     // The X/Z projection of a horizontal frustum does not widen when
     // crossing a bridge. Keep the full circle only when looking steeply
@@ -63,6 +67,19 @@ export class StreetView {
     const x = Math.max(0,-this.localX,this.localX-size)
     const z = Math.max(0,-this.localZ,this.localZ-size)
     return x*x+z*z < rangeForShadows**2
+  }
+
+  /** A slant range matters from above, especially for signs and people.
+   * Use optical size, so telephoto photographs keep the extra detail.
+   * Do not remove local shadow casters or the full-window inspection rig. */
+  fixture(x:number,z:number,pad:number,limit:number,shadow:boolean){
+    if(this.elevated)return true
+    if(this.sightHeight>38 && Number.isFinite(limit)){
+      const range=limit*Math.max(1,this.optics)+pad
+      const dx=(x-this.localX)*this.localScale,dz=(z-this.localZ)*this.localScale
+      if(dx*dx+dz*dz+this.sightHeight**2>range*range)return false
+    }
+    return this.includes(x,z,pad,limit,shadow)
   }
 
   includes(x: number, z: number, radius: number, maxDistance = Infinity, shadow = true) {
@@ -144,7 +161,7 @@ class InstanceWindow {
     let count = 0
     for (let i = 0; i < this.visible.length; i++) {
       const from = 16*i
-      const active = Number(view.includes(matrices[from+12], matrices[from+14], mesh.name === 'Pedestrians' ? 19 : 7, this.distance, mesh.castShadow))
+      const active = Number(view.fixture(matrices[from+12], matrices[from+14], mesh.name === 'Pedestrians' ? 19 : 7, this.distance, mesh.castShadow))
       changed ||= this.visible[i] !== active
       this.visible[i] = active
       if (!active) continue

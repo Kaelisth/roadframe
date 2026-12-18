@@ -33,10 +33,10 @@ export class Scenery {
   private readonly quarter:Quarter
   constructor(private scene:Scene, private frame:LocalFrame,private stream:TileStream,
     private cloud?:import('./march').CloudShadow,private sun?:import('three').Vector3) {
-    this.quarter=new Quarter(scene,frame)
+    this.quarter=new Quarter(scene,frame,stream.sightline)
     this.rebase()
     void import('./horizon').then(({Horizon})=>{
-      if (!this.disposed) this.skyline=new Horizon(this.scene,this.frame,this.stream.buildingAtlas)
+      if (!this.disposed) this.skyline=new Horizon(this.scene,this.frame,this.stream.buildingAtlas,this.sun)
     },()=>{})
   }
   rebase() {
@@ -77,7 +77,7 @@ export class Scenery {
     if (this.disposed) return 0
     this.quarter.update(x,z,allow,dt,atmospheres[preset].nightFactor,weather==='rain',high)
     const express=!!this.stream.circuit&&this.stream.circuit!=='monaco'
-    this.skyline?.update(allow&&!express&&!this.stream.atlantic?city:'',x,z,preset,weather)
+    this.skyline?.update(allow&&!express&&!this.stream.atlantic?city:'',x,z,preset,weather,high)
     let clarity=0
     if(allow&&city==='san-francisco'){
       if(!this.bayRecipe&&!this.bayPending){

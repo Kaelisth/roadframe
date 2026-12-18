@@ -7,6 +7,7 @@ import { sights } from '../map/sights'
 import { midtown } from '../map/avenues'
 
 interface Stage {
+  shopfronts?:boolean
   baseMapRadius?:number
   auxiliary?:import('./secondary').AuxRender
   root:Group
@@ -39,7 +40,7 @@ export class Quarter {
   private stage?:Stage
   private current=-1
   revision=0
-  constructor(private scene:Scene,private frame:LocalFrame){ this.rebase() }
+  constructor(private scene:Scene,private frame:LocalFrame,private sightline?:import('./sightline').Sightline){ this.rebase() }
   rebase() {
     for (const a of this.anchors) {
       const {x,z}=this.frame.toLocal(a.lon,a.lat)
@@ -72,6 +73,7 @@ export class Quarter {
       }
       this.current=next
       this.stage=make()
+      if(this.stage.shopfronts)this.sightline?.shopfronts(this.stage.root)
       this.revision++
       this.position()
       this.scene.add(this.stage.root)

@@ -1,6 +1,7 @@
 
 import { readPacked } from './archive'
 import type { TileId } from './types'
+import shibuya from '../data/city/shibuya-shells.bin?url'
 import bay from '../data/city/downtown-sf.bin?url'
 import downtown from '../data/city/downtown.bin?url'
 import midtown from '../data/city/midtown.bin?url'
@@ -8,6 +9,7 @@ import midtown from '../data/city/midtown.bin?url'
 const key=(x:number,y:number)=>y*32768+x
 export function districtOf({x,y,z}:TileId){
   if(z!==15)return
+  if(y>=12905&&y<=12906&&x>=29099&&x<=29100)return 'shibuya'
   if(y>=12662&&y<=12665&&x>=5241&&x<=5244)return 'bay'
   if(y>=12313&&y<=12315&&x>=9648&&x<=9650)return 'midtown'
   if(y>=12319&&y<=12322&&x>=9646&&x<=9650)return 'downtown'
@@ -17,7 +19,7 @@ export function districtOf({x,y,z}:TileId){
  * child tile. Only the requested section is copied into worker ownership. */
 export function blocksOf(buffer:ArrayBuffer) {
   const view=new DataView(buffer)
-  if(![0x4e594331,0x53464331].includes(view.getUint32(0,false)))throw Error('Unknown building survey')
+  if(![0x4e594331,0x53464331,0x4a504e31].includes(view.getUint32(0,false)))throw Error('Unknown building survey')
   const packets=new Map<number,Uint8Array<ArrayBuffer>>()
   let cursor=4
   while(cursor<buffer.byteLength) {
@@ -31,7 +33,7 @@ export function blocksOf(buffer:ArrayBuffer) {
   return packets
 }
 
-const files={bay,midtown,downtown}
+const files={shibuya,bay,midtown,downtown}
 export class BuildingAtlas {
   private request?:{area:string;ctrl:AbortController;pending:Promise<ReturnType<typeof blocksOf>|undefined>}
   async district(area:keyof typeof files) {

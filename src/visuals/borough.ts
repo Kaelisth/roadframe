@@ -2,15 +2,16 @@ import {
   BufferAttribute, BufferGeometry, DynamicDrawUsage, Frustum, InterleavedBuffer, InterleavedBufferAttribute,
   Matrix4, Mesh, ShaderMaterial, type Camera, type IUniform,
 } from 'three'
+import { stationProjection, valleyAir } from './aerial'
 import { bayline } from './bayline'
 import { LocalFrame } from '../core/geo'
 import type { BuildingAtlas } from '../map/manhattan'
 import { volumes, type Building } from '../workers/manhattan'
 
-interface Block {
+export interface Block {
   start:number;end:number
   x:number;z:number;y:number
-  dx:number;dz:number;radius:number
+  dx:number;dz:number;radius:number;trees?:boolean
 }
 type Survey=NonNullable<Awaited<ReturnType<BuildingAtlas['district']>>>
 
@@ -79,20 +80,26 @@ class Outline {
 
   finish(uniforms:Record<string,IUniform>,bay=false){
     if(!this.cursor)throw Error('Empty skyline')
-    const geometry=new BufferGeometry()
-    const packed=new InterleavedBuffer(this.vertices.slice(0,this.n*6),6)
-    geometry.setAttribute('position',new InterleavedBufferAttribute(packed,3,0))
-    geometry.setAttribute('parcel',new InterleavedBufferAttribute(packed,3,3))
-    const indices=this.indices.slice(0,this.cursor)
-    geometry.setIndex(new BufferAttribute(indices.slice(),1).setUsage(DynamicDrawUsage))
-    const material=new ShaderMaterial({uniforms,vertexShader,fragmentShader,defines:bay?{INLET:1}:{}})
-    const mesh=new Mesh(geometry,material)
-    mesh.name=(bay?'San Francisco':'Manhattan')+' · surveyed skyline'
-    mesh.frustumCulled=false
-    mesh.renderOrder=4
-    mesh.layers.enable(1)
-    return new Borough(mesh,this.parcels,indices)
+    return skylineBatch(this.vertices.slice(0,this.n*6),this.indices.slice(0,this.cursor),this.parcels,
+      uniforms,bay?'San Francisco':'Manhattan')
   }
+}
+
+export function skylineBatch(vertices:Int16Array,indices:Uint32Array,parcels:Block[],
+    uniforms:Record<string,IUniform>,name:'Shibuya'|'San Francisco'|'Manhattan'){
+  const geometry=new BufferGeometry()
+  const packed=new InterleavedBuffer(vertices,6)
+  geometry.setAttribute('position',new InterleavedBufferAttribute(packed,3,0))
+  geometry.setAttribute('parcel',new InterleavedBufferAttribute(packed,3,3))
+  geometry.setIndex(new BufferAttribute(indices.slice(),1).setUsage(DynamicDrawUsage))
+  const defines=name==='San Francisco'?{INLET:1}:name==='Shibuya'?{VALLEY:1}:{}
+  const material=new ShaderMaterial({uniforms,vertexShader,fragmentShader,defines})
+  const mesh=new Mesh(geometry,material)
+  mesh.name=name+' · surveyed skyline'
+  mesh.frustumCulled=false
+  mesh.renderOrder=4
+  mesh.layers.enable(1)
+  return new Borough(mesh,parcels,indices,name==='Shibuya')
 }
 
 export async function buildBorough(frame:LocalFrame,packets:Survey,uniforms:Record<string,IUniform>,abort:AbortSignal,bay=false){
@@ -122,29 +129,38 @@ class Borough {
   private readonly matrix=new Matrix4()
   private readonly frustum=new Frustum()
   private readonly mask:Uint8Array
-  constructor(readonly mesh:Mesh<BufferGeometry,ShaderMaterial>,private blocks:Block[],private source:Uint32Array){
+  constructor(readonly mesh:Mesh<BufferGeometry,ShaderMaterial>,private blocks:Block[],private source:Uint32Array,private valley=false){
     this.mask=new Uint8Array(blocks.length).fill(1)
   }
 
   /** Suppress older OSM oriented boxes, including separate antenna/roof
    * parts whose centroids lie inside the measured silhouette. */
   covers(x:number,z:number,height:number){
+    if(this.valley)return x*x+z*z<1790**2
     for(const p of this.blocks)if(Math.abs(x-p.x)<p.dx+1&&Math.abs(z-p.z)<p.dz+1&&height<p.y*2.36+12)return true
     return false
   }
 
-  prepare(camera:Camera){
+  prepare(camera:Camera,high=true){
     const world=this.mesh.matrixWorld
     const k=Math.hypot(world.elements[0],world.elements[2])
     const x=(camera.matrixWorld.elements[12]-world.elements[12])/k
     const z=(camera.matrixWorld.elements[14]-world.elements[14])/k
     const near=(404/k)**2
+    const street=this.valley&&camera.matrixWorld.elements[13]<37
     this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(world)
     this.frustum.setFromProjectionMatrix(this.matrix)
     let changed=false
     for(let i=0;i<this.blocks.length;i++){
       const b=this.blocks[i]
-      let active=(x-b.x)**2+(z-b.z)**2>=near?1:0
+      const d2=(x-b.x)**2+(z-b.z)**2
+      let active=d2>=near && (!b.trees || d2>=451**2 && d2<(high?3140:2070)**2)?1:0
+      if(street && active){
+        // Far sheds fall behind the nearest city blocks at driver height.
+        // Keep the complete terrain-facing silhouettes in aerial photos.
+        const range=b.trees?(high?1350:879):(high?497:332)+Math.max(0,b.y)*35
+        if(d2>range*range)active=0
+      }
       if(active)for(let j=0;j<4;j++){
         const p=this.frustum.planes[j],n=p.normal
         if(n.x*b.x+n.y*b.y+n.z*b.z+p.constant< -b.radius){active=0;break}
@@ -180,10 +196,16 @@ const vertexShader=/*glsl*/`
     eye=cameraPosition-(modelMatrix*vec4(coord,1.)).xyz;
     profile=parcel*vec3(.125,1.,1./4096.);
     vec3 footing=coord;
-    if(footing.y<.1)footing.y-=6.1;
+    #ifndef VALLEY
+      if(footing.y<.1)footing.y-=6.1;
+    #endif
     vec3 v=(modelViewMatrix*vec4(footing,1.)).xyz;
-    float d=length(v), r=max(0.,d-560.);
-    v*=min(1.,(560.+1000.*r/(r+1200.))/max(.01,d));
+    #ifdef VALLEY
+      ${stationProjection}
+    #else
+      float d=length(v), r=max(0.,d-560.);
+      v*=min(1.,(560.+1000.*r/(r+1200.))/max(.01,d));
+    #endif
     gl_Position=projectionMatrix*vec4(v,1.);
   }`
 
@@ -191,7 +213,7 @@ const fragmentShader=/*glsl*/`
   varying vec3 coord,eye;
   flat varying vec3 profile;
   uniform vec3 horizon,sunlight;
-  uniform float night,dusk,storm;
+  uniform float night,dusk,storm,optics;
   float hash(vec2 point){
     vec3 h=fract(point.xyx*vec3(.1342,.1411,.1024));
     h+=dot(h,h.yzx+19.19);
@@ -203,6 +225,21 @@ const fragmentShader=/*glsl*/`
     float seed=profile.z;
     float level=clamp(coord.y/profile.x,0.,1.);
     float d=length(eye.xz);
+    #ifdef VALLEY
+      ${valleyAir('d','optics')}
+      if(profile.y==5.){
+        float rim=smoothstep(-.26,1.,wall.y);
+        vec3 needles=mix(vec3(.021,.042,.041),vec3(.058,.129,.045),seed);
+        float rough=hash(floor(coord.xz*.29)+seed);
+        float sun=max(0.,dot(wall,sunlight));
+        vec3 tone=.44*vec3(.54,.78,.96)+.32*rim+sun*mix(vec3(.91,.89,.61),vec3(1.69,.74,.28),dusk);
+        vec3 colour=needles*tone*(.84+rough*.46);
+        colour=mix(colour,needles*vec3(.048,.092,.13),night);
+        float fade=rfAir*(1.-smoothstep(2110.,2580.,d));
+        gl_FragColor=vec4(mix(horizon,colour,fade),1.);
+        return;
+      }
+    #endif
     bool deco=profile.y==2., brick=profile.y==1.;
     bool glazed=profile.y>=3.||(profile.y==0.&&seed<.6);
     float course=abs(wall.z)>abs(wall.x)?coord.x:coord.z;
@@ -241,6 +278,10 @@ const fragmentShader=/*glsl*/`
     #else
       float blend=exp(-.00065*d)*(.762+.094*level)*(1.-storm);
     #endif
-    blend*=.78+.22*smoothstep(.0,.3,level);
+    #ifdef VALLEY
+      blend=rfAir*(.94+.06*level)*(1.-.85*smoothstep(2120.,2730.,d));
+    #else
+      blend*=.78+.22*smoothstep(.0,.3,level);
+    #endif
     gl_FragColor=vec4(mix(horizon,color,blend),1.);
   }`

@@ -58,6 +58,14 @@ npm run dev
 - **城市地图** 小地图随车头旋转，展开的大图上北下南，支持缩放和拖动。橙色标记给出方位和直线距离，跨越局部原点时保留，切城时清空。地图显示当前载入的街区。放置标记后可用 J 中的寻访任务规划一条沿路到达的路线。
 - **手柄** 需要浏览器允许 Gamepad API 并识别标准映射。若未识别，先让页面获得焦点并按一下手柄按钮。
 
+### 东京 · 涩谷谷地
+
+[晴天出发](http://localhost:3000/?city=tokyo&source=atlas&time=day&quality=high&car=gt&paint=alpine&wet=0&lang=zh)  ·  [雨后夜景](http://localhost:3000/?city=tokyo&source=atlas&time=night&wet=1&lang=zh)
+
+从站前广场向西开，穿过五组斑马线，沿道玄坂上坡。按 **C** 两次从高处看车流和街道转折。近处楼体保留日本国土交通省 PLATEAU 2025 的三角面、坡屋面与退台，路口商店内部、陈列、灯箱和广告单独建模。高画质额外使用重新排布的测绘立面色彩，反射和室内亮灯随光线变化。
+
+远处还有四区的 6,684 栋建筑，代代木公园与明治神宫周围的树群依据日本国土地理院航拍资料分布。站前高差与铁路线做了平滑处理，树高和建筑内部为估算或设计。参见[东京数据来源和复现方式](scripts/geodata/README.md#涩谷区)。
+
 ### 挪威 · 大西洋公路
 
 [![Storseisundbrua 主桥和群岛，游戏渲染，点击看 1920×1080 原图](docs/atlantic-bridge.webp)](docs/atlantic-bridge.webp)

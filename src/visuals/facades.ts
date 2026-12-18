@@ -1,8 +1,11 @@
 import type { WebGLProgramParametersWithUniforms } from 'three'
 
+import { shibuyaFinish } from './shibuyaFinish'
+
 const varyings = /* glsl */ `
   varying vec2 vFacadeUV;
-  varying vec2 vFacadeSurface;
+  varying vec2 vCladding;
+  varying vec4 vFacadeSurface;
   // Whole-metre facades land exactly at transitions in the artwork hash.
   // Interpolation can otherwise send adjacent pixels to different posters.
   flat varying vec3 vWallStyle;
@@ -16,6 +19,10 @@ const library = /* glsl */ `
   uniform vec3 uGroundTint;
   uniform vec3 uSourceGround;
   uniform sampler2D uStorefronts;
+  #ifndef RF_FAST
+    uniform sampler2D uTokyoAlbedo;
+    uniform bool uTokyoReady;
+  #endif
 
   float rfHash(vec2 p) {
     vec3 v = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
@@ -65,7 +72,9 @@ const library = /* glsl */ `
 const surface = /* glsl */ `
   float pane = 0.;
   vec3 interior = vec3(0.);
-  if (vFacadeUV.y > 2048.) {
+  if(vParcel<-.5){
+    ${shibuyaFinish}
+  } else if (vFacadeUV.y > 2048.) {
     // Faceted towers. Box UVs would stretch or shear the floor spacing at
     // the tapered end of a glazed triangle. Height is in metres here.
     float finish=floor(vFacadeUV.y-2048.+.5);
@@ -395,10 +404,19 @@ export function finishFacades(shader: WebGLProgramParametersWithUniforms) {
       ${varyings}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       vFacadeUV = uv.y < -512. || uv.y > 2048. ? uv : vec2(wallProfile.x * .03125,uv.y);
-      vFacadeSurface = vec2(normal.y,position.y);
+      vec3 toEye = cameraPosition - (modelMatrix*vec4(position,1.)).xyz;
+      vFacadeSurface = vec4(normal.y,position.y,toEye.xz);
       vWallStyle = wallProfile.yzw * vec3(.03125,.03125,1.);
       vParcel = max(0.,-8192.-uv.x);
-      vec3 toEye = cameraPosition - (modelMatrix*vec4(position,1.)).xyz;
+      vCladding=vec2(0.);
+      if(uv.x<=-13. && uv.x>=-14. && uv.y<=-13. && uv.y>=-14.){
+        // The low ten bits carry the podium datum in 1/16 metre,
+        // independent of the room count in the upper six bits.
+        vWallStyle.x=floor(wallProfile.y/1024.);
+        vFacadeSurface.y-=(mod(wallProfile.y,1024.)-256.)/16.;
+        vCladding=-13.-uv;
+        vParcel=-1.;
+      }
       vToEye = vec3(dot(toEye.xz,vec2(normal.z,-normal.x)),toEye.y,dot(toEye,normal));`)
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\n${varyings}\n${library}`)

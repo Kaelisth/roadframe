@@ -21,7 +21,10 @@ export function hillside(grade?:Grade) {
     const flat=(i:number)=>p.getY(row+i)===0&&p.getY(row+n+3+i)===0
     for(let i=0;i<n+2;){
       let end=i+1
-      if(flat(i)&&flat(end))while(end<n+2&&flat(end+1))end++
+      // The station LOD can later reference every vertex, including
+      // those on the level platform. Accumulate all of their normals
+      // here or normalise(0) can black out the plaza in a Lambert pass.
+      if(!grade.valley&&flat(i)&&flat(end))while(end<n+2&&flat(end+1))end++
       const a=row+i,b=a+n+3,d=row+end,c=d+n+3
       indices.push(a,b,d,b,c,d)
       i=end
@@ -53,6 +56,61 @@ export function hillside(grade?:Grade) {
     if(count){index.addUpdateRange(0,count);index.needsUpdate=true}
   }
   g.userData.restrict=restrict
+  if(grade.valley)stationLod(g,grade)
   g.name='Terrain · local ground'
   return g
+}
+
+/** A continuous four-to-one reduction outside the driving band. The low
+ * resolution quads at the boundary use a fan to retain every point on
+ * the higher-resolution edge. Do not change a diagonal under a car. */
+function stationLod(g:PlaneGeometry,grade:Grade){
+  const stride=grade.n+3,index=g.getIndex()!,last=grade.n+1
+  const out=index.array
+  let u=Infinity,v=Infinity
+  const limit=4
+  const id=(x:number,z:number)=>z*stride+x
+  const close=(x:number,z:number)=>Math.max(Math.abs(x+2-u),Math.abs(z+2-v))<=32
+  function restrict(x:number,z:number){
+    const a=1+Math.round((x-grade.lowX)/(4*grade.step))*4
+    const b=1+Math.round((z-grade.lowZ)/(4*grade.step))*4
+    if(u===a&&v===b)return
+    u=a;v=b
+    let count=0
+    const tri=(i:number,j:number,k:number)=>{
+      out[count++]=i;out[count++]=j;out[count++]=k
+    }
+    const face=(i:number,j:number,r:number,d:number)=>{
+      const k=id(i,j),top=id(i+r,j),bottom=id(i,j+d)
+      tri(k,bottom,top);tri(bottom,id(i+r,j+d),top)
+    }
+    // The four edge strips are planar and shared by both resolutions.
+    for(let k=0;k<=last;k++){
+      face(k,0,1,1);face(k,last,1,1)
+      if(k!==0&&k!==last){face(0,k,1,1);face(last,k,1,1)}
+    }
+    for(let j=1;j<last;j+=4)for(let i=1;i<last;i+=4){
+      if(close(i,j)){
+        for(let dz=0;dz<4;dz++)for(let dx=0;dx<4;dx++)face(i+dx,j+dz,1,1)
+        continue
+      }
+      const left=close(i-4,j),right=close(i+4,j),top=close(i,j-4),bottom=close(i,j+4)
+      if(!(left||right||top||bottom)){face(i,j,4,4);continue}
+      const centre=id(i+2,j+2)
+      const fan=(start:number,step:number,split:boolean)=>{
+        const delta=split?1:limit
+        for(let t=0;t<limit;t+=delta)tri(centre,start+t*step,start+(t+delta)*step)
+      }
+      fan(id(i,j),stride,left)
+      fan(id(i,j+4),1,bottom)
+      fan(id(i+4,j+4),-stride,right)
+      fan(id(i+4,j),-1,top)
+    }
+    g.setDrawRange(0,count)
+    index.clearUpdateRanges()
+    index.addUpdateRange(0,count)
+    index.needsUpdate=true
+  }
+  g.userData.restrict=restrict
+  restrict(0,0)
 }

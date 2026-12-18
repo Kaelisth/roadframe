@@ -1,3 +1,4 @@
+import type { ShibuyaShells } from './shibuyaShells'
 import { PlotIndex } from './plotIndex'
 import { hasShowcase } from '../map/scrambleFronts'
 import profiles from '../data/shibuya.bin?url&inline'
@@ -34,7 +35,7 @@ let decoded: Model[] | undefined
 /** Use measured sections on the live map only. Retain OSM in the gaps
  * between surveyed objects. A sampled area test is insensitive to small
  * differences between roof lines and the cadastral footprint. */
-export function shibuyaSurvey(id: TileId, span: number, builder: TileBuilder) {
+export function shibuyaSurvey(id: TileId, span: number, builder: TileBuilder, shells?:ShibuyaShells) {
   const corner = tileCorner(id)
   const scale = span / (WORLD_SIZE / 2 ** id.z)
   const cx = (anchor.x - corner.x) * scale, cz = (anchor.z - corner.z) * scale
@@ -42,16 +43,16 @@ export function shibuyaSurvey(id: TileId, span: number, builder: TileBuilder) {
   const margin = 540 * step
   if (cx < -margin || cz < -margin || cx > span + margin || cz > span + margin) return
 
-  return measured(id,span,builder,cx,cz,step,margin,decoded ??= readProfiles())
+  return measured(id,span,builder,cx,cz,step,margin,decoded ??= readProfiles(),shells)
 }
 
 export function measured(id:TileId, span:number,builder:TileBuilder,cx:number,cz:number,step:number,
-  _margin:number,models:Model[]) {
+  _margin:number,models:Model[],shells?:ShibuyaShells) {
   const landmarks = landmarkFootprints(id, span, 100)
   const local = (p: Point) => ({ x: cx + p.x * step, z: cz + p.z * step })
   const sites=new PlotIndex(span)
   let count = 0
-  for (const { levels, phase } of models) {
+  for (const [serial,{ levels, phase }] of models.entries()) {
     // A recessed upper floor may miss the landmark rectangle even though
     // the ground floor intersects it. Suppress that whole surveyed building.
     const landmark = landmarks.length > 0 && levels[0].polygons.some(p =>
@@ -59,6 +60,20 @@ export function measured(id:TileId, span:number,builder:TileBuilder,cx:number,cz
     const height = levels[levels.length - 1].top
     const start=levels[0].polygons[0][0][0]
     const bespoke=hasShowcase(phase,start.x,start.z)
+    // One datum per parcel, including its neighbouring tile fragments.
+    // Sample the uncut ground outline so a tower never separates from
+    // its podium when the street below it is on a slope.
+    let foundation:number|undefined
+    if(builder.grade?.valley){
+      let low=Infinity,high=-Infinity
+      for(const p of levels[0].polygons)for(const loc of p[0]){
+        const {x,z}=local(loc)
+        const h=builder.grade.elevation(x,z)
+        low=Math.min(low,h);high=Math.max(high,h)
+      }
+      foundation=Math.round(16*Math.max(.5*(low+high),high-1.12))/16
+    }
+    const lintel = landmark || bespoke ? undefined : shells?.take(serial,cx,cz,step,phase,builder,foundation)
     let base = 0, resident = false
     for (const { top, polygons, slate } of levels) {
       for (const polygon of polygons) {
@@ -69,8 +84,9 @@ export function measured(id:TileId, span:number,builder:TileBuilder,cx:number,cz
         if (landmark || !overlapsTile(outer, span, 4)) continue
         if (!base) resident = true
         builder.building(rings, top, base, BUILDING_COLORS[phase % BUILDING_COLORS.length],
-          phase * 2.8, height,slate?.map(poly=>poly.map(r=>r.map(local))),bespoke)
+          phase * 2.8, height,slate?.map(poly=>poly.map(r=>r.map(local))),bespoke,lintel,foundation)
       }
+      if(lintel!==undefined)break
       base = top
     }
     if (resident) count++

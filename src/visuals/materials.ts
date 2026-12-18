@@ -9,9 +9,10 @@ import { finishFacades } from './facades'
 import { tokyoStripes,expressLamps } from './daiba/striping'
 import { road64Paint } from './road64Paint'
 import { gridPaint,galleryLamps } from './gridPaint'
-import { hazeOnPass } from './aerial'
+import { hazeOnPass,stationHaze } from './aerial'
 import { WaterFinish } from './water'
 import { detailSample,finish } from './finish'
+import shibuya from '../data/city/shibuya-cladding.webp'
 import bitumen from '../data/scans/bitumen.jpg'
 import { asphaltMaps } from './asphalt'
 import type { Quality } from './quality'
@@ -85,18 +86,21 @@ export class TileMaterials {
   private readonly night = { value: 1 }
   private region: Streetscape = 'jp'
   private readonly storefronts = { value: makeShopfronts(this.region) }
+  readonly valley = {value:false}
   private readonly cityStyle = { value: 0 }
   private readonly wetness = { value: 0 }
   private readonly rainPhase = { value: -1 }
   private readonly ground = { value: new Color(0x425675) }
   private readonly sourceGround = { value: new Color(GROUND_COLOR) }
   private fast = false
+  private envelopeTiles=0
+  private readonly cladding:ReturnType<typeof finish>
   private readonly asphaltDetail:ReturnType<typeof finish>
   private readonly maps: ReturnType<typeof asphaltMaps>
   readonly rural = {value:false}
   readonly desert = {value:false}
   private readonly roadChart = { value: new Vector3(0, 0, 1) }
-  readonly water = new WaterFinish(this.surfaces,this.roadChart,this.night,this.cityStyle)
+  readonly water = new WaterFinish(this.surfaces,this.roadChart,this.night,this.cityStyle,this.valley)
   private readonly reflection = { value: null as Texture | null }
   private readonly projection = { value: new Matrix4() }
   private readonly hasMirror = { value: false }
@@ -106,6 +110,7 @@ export class TileMaterials {
   private readonly quadOptics = { value: false }
 
   constructor(maxAnisotropy: number, light?: GroundLight, sightline?: Sightline) {
+    this.cladding=finish(shibuya,'Shibuya · LoD2 cladding',Math.max(1,Math.min(4,maxAnisotropy)))
     this.asphaltDetail=finish(bitumen,'Asphalt · scan', Math.max(1, Math.min(maxAnisotropy,8)))
     this.maps = asphaltMaps(maxAnisotropy)
     this.roads = new MeshStandardMaterial({ vertexColors: true, map: this.maps.color, normalMap: this.maps.normal })
@@ -122,13 +127,18 @@ export class TileMaterials {
       shader.uniforms.uNightFactor = this.night
       shader.uniforms.uGroundTint = this.ground
       shader.uniforms.uSourceGround = this.sourceGround
+      shader.uniforms.uTokyoAlbedo=this.cladding.map
+      shader.uniforms.uTokyoReady=this.cladding.ready
+      shader.uniforms.uStationGrade=this.valley
       shader.uniforms.uStorefronts = this.storefronts
       shader.uniforms.uCityStyle = this.cityStyle
       shader.uniforms.uRural=this.rural
       finishFacades(shader)
-      shader.fragmentShader='uniform bool uRural;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
+      shader.fragmentShader='uniform bool uStationGrade; uniform bool uRural;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
         if(uRural){
           ${hazeOnPass('.142')}
+        } else if(uStationGrade){
+          ${stationHaze('length(vFacadeSurface.zw)')}
         } else if(uCityStyle>=3.) {
           #ifdef USE_FOG
             // Match the far survey at the handoff. A white fringe appears
@@ -158,6 +168,7 @@ export class TileMaterials {
       shader.uniforms.uCityMirror = this.reflection
       shader.uniforms.uCityProjection = this.projection
       shader.uniforms.uHasMirror = this.hasMirror
+      shader.uniforms.uStationGrade=this.valley
       shader.uniforms.uRural = this.rural
       shader.uniforms.uDesert = this.desert
       shader.uniforms.uRoadChart = this.roadChart
@@ -191,7 +202,7 @@ export class TileMaterials {
           #endif`)
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform bool uRural,uDesert;
+          uniform bool uRural,uDesert,uStationGrade;
           uniform float uWetness, uCityStyle, uNightFactor;
           #ifdef USE_NORMALMAP
             uniform sampler2D uCityMirror,uBitumen,uPavement;
@@ -428,6 +439,8 @@ export class TileMaterials {
         .replace('#include <fog_fragment>',`
           if (uRural) {
             ${hazeOnPass('(uDesert?.071:.168)')}
+          } else if (uStationGrade) {
+            ${stationHaze('length((vViewPosition * mat3(viewMatrix)).xz)')}
           } else if (bridge || raceway || express) {
             ${hazeOnPass('.171')}
           } else {
@@ -624,12 +637,20 @@ export class TileMaterials {
     this.roadChart.value.set(mod(origin.x), mod(origin.z), CHART_SCALE * projectedPerLocal)
   }
 
+  /** Only the four survey tiles use this atlas. Release it immediately
+   * on leaving the district, switching source or selecting Fast. */
+  envelope(active:boolean){
+    this.envelopeTiles+=active?1:-1
+    this.cladding.enable(this.envelopeTiles>0 && !this.fast)
+  }
+
   setQuality(quality: Quality) {
     const normal = quality === 'high' ? this.maps.normal : null
     if (this.roads.normalMap === normal) return
     // Three caches these two program variants. Fast removes the whole noise
     // block, tangent frame and normal fetch at compile time.
     this.fast = quality === 'fast'
+    this.cladding.enable(this.envelopeTiles>0 && !this.fast)
     this.asphaltDetail.enable(!this.fast)
     this.buildings.needsUpdate = true
     this.roads.normalMap = normal
@@ -664,6 +685,7 @@ export class TileMaterials {
     this.storefronts.value?.dispose()
     this.maps.color.dispose()
     this.maps.normal.dispose()
+    this.cladding.dispose()
     this.asphaltDetail.dispose()
     this.buildings.dispose()
     this.roads.dispose()

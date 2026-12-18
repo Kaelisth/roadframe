@@ -5,7 +5,10 @@
 [日本国土交通省 Project PLATEAU](https://www.mlit.go.jp/plateau/open-data/) 提供的 2025 年涩谷区 3D 都市模型，依据 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用。PLATEAU 数据目录的条目为 `13113_bldg_lod2_no_texture` 和 `13113_tran_lod3`。脚本内保留了数据集版本对应的官方地址。
 
 - `shibuya.py` 按建筑 ID 还原 Draco 网格，转换 ECEF 坐标到起点相对米制平面，从主要屋面高度截取若干水平剖面。去除面积很小的碎片，保留内院，在 0.1 米格网上简化轮廓。`shibuya.bin` 包含中心点距出生坐标 365 米以内的 643 栋建筑，共 1,276 个高度剖面。数值量化精度不等于测绘精度。
-- `frontage.py` 使用同一地区的有纹理版本 `13113_bldg_lod2`。从两个 Draco 数据块的批次表读取建筑层数。将沿街立面分成 25 厘米采样格，按重心坐标回查航拍纹理，取每层的中位色。输出 `shibuya-fronts.json`，记录路口 5 栋楼的 13 面墙、外墙高度、层数和色彩。分层使用等高近似，屋檐和退台对齐实测剖面。店铺内部、广告、露台与折纸鹤是艺术重建。游戏包不含原始纹理。
+- `frontage.py` 使用同一地区的有纹理版本 `13113_bldg_lod2`。从两个 Draco 数据块的批次表读取建筑层数。将沿街立面分成 25 厘米采样格，按重心坐标回查航拍纹理，取每层的中位色。输出 `shibuya-fronts.json`，记录路口 5 栋楼的 13 面墙、外墙高度、层数和色彩。分层使用等高近似，屋檐和退台对齐实测剖面。店铺内部、广告、露台与折纸鹤是艺术重建。首层商业门面只使用色彩统计。
+- `shibuya_skin.py` 将 `13113_bldg_lod2` 的建筑按 `gml:id` 对到已烘焙的剖面。保留三角面、坡屋面、退台和公共的首层切高。剔除重复面后重新排布 16,271 片相连纹理区域，挤出边缘色、做曝光校准，合成 2,560² 的 `shibuya-cladding.webp`。`shibuya-shells.bin` 含 643 栋建筑的 132,982 个三角面，按四个 z15 瓦片编排，局部顶点以 1/64 米量化。一栋楼的多个部分可以分属不同瓦片。商业立面和手工地标保持自己的展示优先级。缺少颜色的墙面、窗内照明、玻璃反射与楼层划分由着色器重建。
+- `yamanote.py` 从涩谷、港、目黑、世田谷四区的 2025 年 PLATEAU LoD2 建筑简化出近 1.82 公里范围内 6,684 栋远景建筑、210,318 个三角面。`shibuya-skyline.bin` 只绘制 404 米外的部分，不重复叠加近景。`shibuya-hills.bin` 由日本国土地理院高程瓦片 DEM5A 和 DEM 补点并滤波生成，20 米间距，257 × 257 个采样点。站前广场和轨道基准锁平，坡度与外围边界经过平滑处理。
+- `shibuya_canopy.py` 对涩谷附近的全国最新写真（シームレス）进行投影、局部色调校正、植被覆盖率提取和聚类。`shibuya-basin.webp` 为 1,280² 地表色彩参考，`harajuku.bin` 记录 7,000 组远景树冠中心、估计半径与高度。近景树木独立绘制。未将原始瓦片打包。出典：[国土地理院ウェブサイト](https://maps.gsi.go.jp/development/ichiran.html)，国土地理院の標高タイルと全国最新写真（シームレス）を加工して作成，[PDL 1.0](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)。
 - `crossing.py` 提取涩谷站前路口及相接路段的 LoD3 车道、人行道边界，合并、裁剪并生成路缘。`crossing.bin` 存放其平面轮廓。路面材质、斑马线、广告、玻璃、邻近细部和交通信号均为本项目重建。
 - `src/workers/shibuya.ts` 只在匹配的真实瓦片启用剖面，按占地替换重叠的 OSM 建筑。109 展示模型拥有优先权。`scramble.ts` 对齐真实路口。模拟路网不会混入这一组建筑或道路。数据由 Worker 导入，无需向玩家提供额外的下载服务。
 
@@ -17,6 +20,10 @@ python scripts/geodata/shibuya.py ../plateau-cache
 python scripts/geodata/crossing.py ../plateau-cache
 python -m pip install Pillow
 python scripts/geodata/frontage.py ../plateau-textured
+python -m pip install scipy==1.17.0 fast-simplification==0.2.0 Pillow==13.0.0
+python scripts/geodata/shibuya_skin.py ../plateau-cache
+python scripts/geodata/yamanote.py ../plateau-cache
+python scripts/geodata/shibuya_canopy.py ../plateau-cache
 ```
 
 公开数据不保证永久地址稳定。已提交的二进制数据可独立用于构建。`scripts/notices.mjs` 把来源和许可证写入静态站点与单文件版。

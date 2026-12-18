@@ -1,5 +1,6 @@
 import { CoastFrame } from './fv64'
 import { CircuitFrame } from './harbour'
+import station from '../data/city/shibuya-hills.bin?url&inline'
 import island from '../data/city/yerba.bin?url&inline'
 import hills from '../data/nob-hill.bin?url&inline'
 import { mercatorOf, tileCorner, WORLD_SIZE, type LocalFrame } from '../core/geo'
@@ -8,8 +9,9 @@ import { vergeIndex,type Relief,type WildId } from './terrainDecode'
 import { EXCURSIONS,ROAD_TRIPS } from '../core/cities'
 
 export const GRADE_N=330
-type Survey={lat:number;lon:number;spacing:number;n:number;url?:string;id?:WildId}
+type Survey={lat:number;lon:number;spacing:number;n:number;url?:string;id?:WildId;valley?:boolean}
 const sites:Survey[]=[
+  {lat:35.6595,lon:139.7004,url:station,spacing:20,n:256,valley:true},
   {lat:37.7913,lon:-122.4014,url:hills,spacing:20,n:GRADE_N},
   ...[...ROAD_TRIPS,...EXCURSIONS.filter(city=>city.id==='fuji')].map(city=>({lat:city.lat,lon:city.lon,spacing:city.id==='monument'?16:city.id==='furka'?12:8,n:512,id:city.id as WildId})),
 ]
@@ -54,6 +56,7 @@ function chart(url:string,width:number,height:number){
 }
 
 function grid(region:typeof districts[number]) {
+  if(region.valley)return region.heights??=chart(region.url!,region.n+1,region.n+1)
   if(!region.heights){
     // Disjoint surveys on the same 20 m grid. Reconstruct only once.
     // Zero is bay level. The western origin remains exactly on a vertex.
@@ -76,6 +79,7 @@ export class Grade {
   readonly step:number
   readonly n:number
   readonly relief?:Relief
+  readonly valley:boolean
   readonly apron:number
   readonly precision:number
   readonly lowX:number
@@ -98,24 +102,29 @@ export class Grade {
     return new Grade(site,0,0,1,lap,coast)
   }
   private constructor(region:typeof districts[number],x:number,z:number,unit:number,readonly lap?:CircuitFrame,readonly coast?:CoastFrame) {
+    this.valley=!!region.valley
     this.heights=grid(region)
     this.n=region.n
     this.step=region.spacing*unit
     this.relief=region.relief
     this.apron=radius(region)/region.spacing-this.n*.5
     this.precision=region.relief?.inset?.pages?4:region.relief?.inset?8:1
-    if(region.url){x+=900*unit;z-=900*unit}
+    if(region.url&&!region.valley){x+=900*unit;z-=900*unit}
     this.lowX=x-this.step*this.n*.5
     this.lowZ=z-this.step*this.n*.5
     this.highX=x+this.step*this.n*.5
     this.highZ=z+this.step*this.n*.5
   }
-  static at(frame:LocalFrame) {
+  /** Opt into the Tokyo station chart only for a real district drive.
+   * Leave the synthetic test grid and distant Tokyo Bay events on their
+   * own vertical references, even when frame centres are nearby. */
+  static at(frame:LocalFrame,valley=false) {
     for(const site of districts) {
-      if(!site.url&&!site.relief)continue
+      if((site.valley&&!valley)||(!site.url&&!site.relief))continue
       const {x,z}=frame.toLocal(site.lon,site.lat)
       const scale=frame.tileSize(0)/(WORLD_SIZE*site.unit)
-      if(Math.max(Math.abs(x+(site.url?900*scale:0)),Math.abs(z-(site.url?900*scale:0)))<radius(site)*scale+3600)
+      const offset=site.url&&!site.valley?900*scale:0
+      if(Math.max(Math.abs(x+offset),Math.abs(z-offset))<radius(site)*scale+3600)
         return new Grade(site,x,z,scale)
     }
   }
@@ -129,13 +138,13 @@ export class Grade {
       if(x>=-r&&x<=span+r&&z>=-r&&z<=span+r)return site.id
     }
   }
-  static tile(id:TileId,span:number) {
+  static tile(id:TileId,span:number,valley=false) {
     const corner=tileCorner(id)
     const conversion=span*2**id.z/WORLD_SIZE
     for(const site of districts){
-      if(!site.url&&!site.relief)continue
+      if((site.valley&&!valley)||(!site.url&&!site.relief))continue
       const x=(site.x-corner.x)*conversion,z=(site.z-corner.z)*conversion
-      const unit=conversion/site.unit,r=radius(site)*unit,d=site.url?900*unit:0
+      const unit=conversion/site.unit,r=radius(site)*unit,d=site.url&&!site.valley?900*unit:0
       if(x+d< -r||x+d>span+r||z-d< -r||z-d>span+r)continue
       return new Grade(site,x,z,unit)
     }

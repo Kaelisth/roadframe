@@ -33,16 +33,16 @@ def read(cache, path):
     return dest.read_bytes()
 
 
-def leaves(node):
+def leaves(node, radius=RADIUS):
     if not node.get('children') and 'content' in node:
         content = node['content']
         w, s, e, n, *_ = content['boundingVolume']['region']
         dx = max(0, math.degrees(w) - LON, LON - math.degrees(e)) * 90000
         dz = max(0, math.degrees(s) - LAT, LAT - math.degrees(n)) * 110000
-        if math.hypot(dx, dz) < RADIUS + 20:
+        if math.hypot(dx, dz) < radius + 20:
             yield content['uri']
     for child in node.get('children', ()):
-        yield from leaves(child)
+        yield from leaves(child, radius)
 
 
 def primitives(b):

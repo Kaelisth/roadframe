@@ -21,7 +21,8 @@ export function letterPrint(canvas:HTMLCanvasElement,state:HudState,caption:bool
     'Overture · © OpenStreetMap contributors · Microsoft ML Buildings · ODbL',
     'Contains modified Copernicus Sentinel data 2025',
   ]:['© OpenStreetMap contributors · ODbL','OpenMapTiles · OpenFreeMap']
-  if (state.city.id==='tokyo' && state.source!=='Mock Fallback') credits.push('MLIT PLATEAU · CC BY 4.0')
+  if ((state.city.id==='tokyo'||state.city.id==='rainbow'||state.city.id==='shibaura') && state.mode!=='mock')
+    credits.push('MLIT PLATEAU · CC BY 4.0','国土地理院 · 標高タイル・全国最新写真加工')
   if (state.city.id==='fuji'||state.city.id==='gate') credits.push('Mapzen · USGS')
   if (state.city.id==='new-york'||state.city.id==='brooklyn') credits.push('NYC Open Data · NYC OTI · NYC Parks')
   if (state.city.id==='brooklyn') credits.push('USGS 3DEP · USDA NAIP')

@@ -54,6 +54,19 @@ export function drape(batch:Mesh,grade:Grade) {
     }
     for(let i=2;i<tri.length;i++)result.push(tri[0],tri[i-1],tri[i])
   }
+  // A level plaza can cross dozens of grid lines. Only subdivide it if
+  // one of the supporting lattice points has a nonzero elevation. Testing
+  // just the three vertices would miss crests inside a long road segment.
+  function flat(a:number,b:number,c:number) {
+    const x=Math.floor(Math.min(ux[a],ux[b],ux[c])),z=Math.floor(Math.min(uz[a],uz[b],uz[c]))
+    const r=Math.ceil(Math.max(ux[a],ux[b],ux[c])),s=Math.ceil(Math.max(uz[a],uz[b],uz[c]))
+    if(x<0||r>grade.n||z<0||s>grade.n)return false
+    for(let j=z;j<=s;j++){
+      const row=j*(grade.n+1)
+      for(let i=x;i<=r;i++)if(grade.heights[row+i]!==0)return false
+    }
+    return true
+  }
   for(let j=0;j<indices.length;j+=3){
     const a=indices[j],b=indices[j+1],c=indices[j+2]
     // Metal beams have their own longitudinal tessellation. Splitting
@@ -65,6 +78,16 @@ export function drape(batch:Mesh,grade:Grade) {
     if(grade.precision>1)scale=grade.inSwitchbacks(
       Math.min(ux[a],ux[b],ux[c]),Math.min(uz[a],uz[b],uz[c]),
       Math.max(ux[a],ux[b],ux[c]),Math.max(uz[a],uz[b],uz[c]))?(kind===2?2:grade.precision):1
+    if(scale===1){
+      const i=Math.floor(ux[a]),j=Math.floor(uz[a]),k=Math.floor(ux[a]+uz[a])
+      if((i===Math.floor(ux[b])&&i===Math.floor(ux[c])&&
+          j===Math.floor(uz[b])&&j===Math.floor(uz[c])&&
+          k===Math.floor(ux[b]+uz[b])&&k===Math.floor(ux[c]+uz[c]))||
+          (grade.valley&&flat(a,b,c))){
+        result.push(a,b,c)
+        continue
+      }
+    }
     piece([a,b,c],0)
   }
   indices.length=result.length

@@ -236,8 +236,11 @@ export class TileStream {
     const zone=reliefAt(this.frame)
     const grid=zone && this.mode==='mock'
     const active=this.planOnly || grid?undefined:zone
-    this.grade=this.atlantic?Grade.atlantic(this.frame):this.circuit==='monaco'?Grade.circuit(this.frame):grid?undefined:Grade.at(this.frame)
-    if(this.materials)this.materials.rural.value=!!this.grade?.relief||this.atlantic
+    this.grade=this.atlantic?Grade.atlantic(this.frame):this.circuit==='monaco'?Grade.circuit(this.frame):grid?undefined:Grade.at(this.frame,this.district==='tokyo'&&this.mode!=='mock')
+    if(this.materials){
+      this.materials.rural.value=!!this.grade?.relief||this.atlantic
+      this.materials.valley.value=!!this.grade?.valley
+    }
     if(active && this.preparing===active.id)return
     this.survey?.abort()
     this.survey=undefined
@@ -267,6 +270,7 @@ export class TileStream {
       this.furniture = new StreetFurniture(this.sightline)
       this.materials = new TileMaterials(maxAnisotropy, light, this.sightline)
       this.materials.rural.value=!!this.grade?.relief||this.atlantic
+      this.materials.valley.value=!!this.grade?.valley
       this.materials?.setRoadFrame(frame)
     }
     if(launch)this.setRegion(launch.countryCode,launch.id,launch.circuit)
@@ -338,7 +342,7 @@ export class TileStream {
   private requestMock(cell: Cell, priority: number, archive:boolean): void {
     const controller = new AbortController()
     cell.mock = controller
-    const job = { id: cell.id, planOnly: this.planOnly, size: this.frame.tileGroundSize(cell.id),
+    const job = { id: cell.id, planOnly:this.planOnly, valley:this.grade?.valley, size: this.frame.tileGroundSize(cell.id),
       flatGrid:this.mode==='mock' && !!reliefAt(this.frame), source: 'mock' as const }
     const fallback=()=>this.pool.run(job,controller.signal,priority)
     const load=async()=>{
@@ -393,7 +397,7 @@ export class TileStream {
       this.planOnly?undefined:this.buildingAtlas.get(cell.id),
     ]).then(([bytes,buildings]) => {
       if(controller.signal.aborted)throw controller.signal.reason
-      const job = { id: cell.id, planOnly: this.planOnly, size: this.frame.tileGroundSize(cell.id), source: 'live' as const, sourceId, bytes, buildings }
+      const job = { id: cell.id, planOnly:this.planOnly, valley:this.grade?.valley, size: this.frame.tileGroundSize(cell.id), source: 'live' as const, sourceId, bytes, buildings }
       // Once bytes are available, decode the actual home square before
       // building additional placeholder blocks. Keep speculative work last.
       return this.pool.run(job, controller.signal, priority - .25)
@@ -415,7 +419,7 @@ export class TileStream {
     if (this.disposed) return
     // Replacing an entire mountain chart by a demo city also changes the
     // vertical reference. Never mix the old hills and flat demo geometry.
-    const swap=(mode==='mock')!==(this.mode==='mock') && (this.event||this.district==='atlantic'||reliefAt(this.frame))
+    const swap=(mode==='mock')!==(this.mode==='mock') && (this.event||this.district==='atlantic'||this.district==='tokyo'||reliefAt(this.frame))
     this.mode = mode
     if(swap)this.reset()
     else this.cancelRequests()
@@ -471,6 +475,7 @@ export class TileStream {
     root.name = `tile-${tileKey(cell.id)}`
     if (this.materials && this.furniture) this.attachScenery(cell, data, root, this.materials, this.furniture)
     cell.root = root
+    if(data.envelopes)this.materials?.envelope(true)
     this.position(cell)
     this.scene.add(root)
     for (const notify of this.listeners) notify({ type: 'load', tile: cell.id, source: data.source, lines: data.centerlines })
@@ -500,7 +505,7 @@ export class TileStream {
       const trees=data.source==='mock' ? data.furniture.trees : offChart(data.furniture.trees,this.frame,cell.id)
       const lamps=data.source==='mock' ? data.furniture.lamps : offChart(data.furniture.lamps,this.frame,cell.id,true)
       if(trees!==data.furniture.trees || lamps!==data.furniture.lamps)data.furniture={...data.furniture,trees,lamps}
-      furniture.attach(root,data.furniture,this.quality,this.grade && Grade.tile(cell.id,this.frame.tileGroundSize(cell.id)))
+      furniture.attach(root,data.furniture,this.quality,this.grade && Grade.tile(cell.id,this.frame.tileGroundSize(cell.id),this.grade.valley))
     }
     if (!this.buildingsVisible) this.showBuildingObjects(root, false)
     for (const object of root.children) {
@@ -527,6 +532,7 @@ export class TileStream {
     this.view.invalidate()
     this.light?.invalidate()
     this.crossings.invalidate()
+    if(cell.data?.envelopes)this.materials?.envelope(false)
     cell.root.removeFromParent()
     for (const child of cell.root.children) {
       if (child instanceof THREE.InstancedMesh) child.dispose()

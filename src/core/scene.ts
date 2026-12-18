@@ -260,6 +260,7 @@ export class DrivingScene {
   setQuality(quality: Quality) {
     if (quality === this.quality) return
     this.quality = quality
+    this.plaza.land.enable(this.plaza.valley.value && quality==='high')
     this.budget.reset()
     this.cinematic.setActive(quality === 'high' && this.cinematicEnabled)
     this.rain.setQuality(quality)
@@ -375,6 +376,9 @@ export class DrivingScene {
   setGrade(grade?:Grade) {
     if(this.rig.grade===grade)return
     this.rig.grade=grade
+    this.plaza.valley.value=!!grade?.valley
+    if(grade?.valley)this.plaza.survey.set((grade.lowX+grade.highX)*.5,(grade.lowZ+grade.highZ)*.5,1/(grade.highX-grade.lowX))
+    this.plaza.land.enable(this.plaza.valley.value && this.quality==='high')
     if(grade?.relief && this.land?.survey===grade.relief){
       this.land!.rebase(grade)
       this.refreshScenery()
@@ -534,7 +538,10 @@ export class DrivingScene {
     }
     this.camera.updateMatrixWorld()
     const coat=this.coach
-    if(coat && this.quality==='high' && (this.lens?this.lens.showCar:this.cameraMode==='chase')) {
+    // A wheel-height cube probe is not visible from a distant aerial
+    // camera. Keep it on tight telephoto shots and in the chase rig.
+    const nearPaint=this.camera.position.distanceToSquared(p)*Math.tan(this.camera.fov*Math.PI/360)**2<37**2
+    if(coat && nearPaint && this.quality==='high' && (this.lens?this.lens.showCar:this.cameraMode==='chase')) {
       stream.setStreetReflection(null)
       stream.setWaterReflection(null)
       coat.probe.update(this.renderer,this.scene,coat.body,p,revision,this.hdr,paused?0:this.driveDt,
@@ -582,6 +589,7 @@ export class DrivingScene {
     for (const pass of this.composer.passes) pass.dispose()
     this.composer.dispose()
     this.ground.geometry.dispose()
+    this.plaza.land.dispose()
     this.ground.material.dispose()
     this.land?.dispose()
     this.scene.clear()

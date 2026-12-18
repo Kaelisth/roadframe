@@ -1,3 +1,4 @@
+import { stationHaze } from './aerial'
 import { Matrix4, type MeshLambertMaterial, type Texture, type Vector3 } from 'three'
 
 /** Water and quays use the existing vertex-colour batch. Their elevation tag
@@ -11,21 +12,26 @@ export class WaterFinish {
 
   get optics(){return {projector:this.projection,enabled:this.elevation,skyline:this.target,phase:this.phase}}
 
-  constructor(surface:MeshLambertMaterial,chart:{value:Vector3},night:{value:number},style={value:0}) {
+  constructor(surface:MeshLambertMaterial,chart:{value:Vector3},night:{value:number},style={value:0},valley={value:false}) {
     surface.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,{
-        uRiverCity:style,uWaterTime:this.phase,uCurrentChart:chart,uWaterNight:night,
+        uStationGrade:valley,uRiverCity:style,uWaterTime:this.phase,uCurrentChart:chart,uWaterNight:night,
         uRiver:this.target,uRiverMatrix:this.projection,uRiverPlane:this.elevation,
       })
       shader.vertexShader=shader.vertexShader
         .replace('#include <common>',`#include <common>
+          uniform bool uStationGrade;
           varying vec3 shore;
           varying float waterType;`)
         .replace('#include <begin_vertex>',`#include <begin_vertex>
           shore=(modelMatrix*vec4(position,1.)).xyz;
-          waterType=normal.y<.4 ? -1. : (position.y<-.6 || abs(position.y-.04)<.001 ? 1. : 0.);`)
+          waterType=normal.y<.4 ? -1. : (position.y<-.6 || abs(position.y-.04)<.001 ? 1. : 0.);
+          #ifdef USE_COLOR
+            if(uStationGrade)waterType=step(color.r*1.11,color.b);
+          #endif`)
       shader.fragmentShader=shader.fragmentShader
         .replace('#include <common>',`#include <common>
+          uniform bool uStationGrade;
           varying vec3 shore;
           varying float waterType;
           uniform float uWaterTime, uWaterNight, uRiverPlane,uRiverCity;
@@ -92,6 +98,9 @@ export class WaterFinish {
           #include <opaque_fragment>`)
         .replace('#include <fog_fragment>',`
           #ifdef USE_FOG
+            if(uStationGrade) {
+              ${stationHaze('length(shore.xz-cameraPosition.xz)')}
+            }else{
             float factor=waterType<-.5 ? .048 : waterType>.5 && shore.y<-.6 ? .109 : .36;
             float haze=factor*pow(fogDensity*vFogDepth,2.);
             if(uRiverCity==3.||uRiverCity==4.){
@@ -99,6 +108,7 @@ export class WaterFinish {
               haze=max(0.,vFogDepth)*(.168*fogDensity+.63*weather);
             }
             gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-exp(-haze));
+            }
           #endif`)
     }
   }

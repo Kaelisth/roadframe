@@ -2,7 +2,9 @@ import {
   BackSide, Color, Mesh, MeshLambertMaterial, ShaderMaterial, SphereGeometry, Vector2, Vector3, Vector4,
 } from 'three'
 import galaxy from '../data/sky/milky-way.webp'
+import valleyLand from '../data/city/shibuya-basin.webp'
 import albedo from '../data/sky/maria.webp'
+import { stationHaze } from './aerial'
 import { finish } from './finish'
 import { stellarField,toHorizon } from './observatory'
 import { SkyTransport } from './march'
@@ -213,9 +215,15 @@ export class CitySky {
 
 /** Paved plazas and side streets between the metric road strips. */
 export function groundFinish(light: GroundLight) {
+  const valley={value:false},land=finish(valleyLand,'Yamanote · aerial colour',2)
+  const survey=new Vector3()
   const material = new MeshLambertMaterial()
   const offset = new Vector2(), basin = new Vector4(), regional=new Vector3()
   material.onBeforeCompile = shader => {
+    shader.uniforms.uStationGrade=valley
+    shader.uniforms.uForest=land.map
+    shader.uniforms.uForestReady=land.ready
+    shader.uniforms.uForestArea={value:survey}
     shader.uniforms.uFloorOffset = {value:offset}
     shader.uniforms.uBasin = {value:basin}
     shader.uniforms.uBaseMap={value:regional}
@@ -226,6 +234,9 @@ export function groundFinish(light: GroundLight) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vPaving;
+        uniform bool uStationGrade,uForestReady;
+        uniform sampler2D uForest;
+        uniform vec3 uForestArea;
         uniform vec2 uFloorOffset;
         uniform vec4 uBasin;
         uniform vec3 uBaseMap;
@@ -250,8 +261,22 @@ export function groundFinish(light: GroundLight) {
         float detail = 1.-smoothstep(.13,.94,max(aa.x,aa.y));
         float paver = (.89+.19*hash21(floor(tile)))*mix(.6,1.,grout.x*grout.y);
         float variation = valueNoise(vPaving*.19)*.21 + .79;
-        diffuseColor.rgb *= mix(1.,paver,detail) * variation;`)
+        diffuseColor.rgb *= mix(1.,paver,detail) * variation;
+        if(uForestReady) {
+          vec2 world=vPaving-uFloorOffset;
+          vec2 q=(world-uForestArea.xy)*uForestArea.z;
+          float farField=smoothstep(201.,487.,length(world-cameraPosition.xz));
+          float opacity=farField*(1.-smoothstep(.43,.499,max(abs(q.x),abs(q.y))));
+          vec3 patchColor=texture2D(uForest,q*vec2(1.,-1.)+.5).rgb;
+          diffuseColor.rgb*=mix(vec3(1.),clamp(1.95*patchColor*patchColor+.037,.081,1.24),opacity);
+        }`)
+    shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
+      if(uStationGrade){
+        ${stationHaze('length(vPaving-uFloorOffset-cameraPosition.xz)')}
+      }else{
+        #include <fog_fragment>
+      }`)
     light.apply(shader,'1.')
   }
-  return {material, offset, basin,regional}
+  return {material, offset, basin,regional,valley,land,survey}
 }

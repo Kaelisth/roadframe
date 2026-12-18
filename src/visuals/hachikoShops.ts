@@ -288,7 +288,7 @@ export function hachikoShops() {
   const f=walls.books,[x,z]=f.at(f.len*.5,3.89)
   const bird=crane(root,x,26,z,f.yaw)
   return {
-    root,field,
+    root,field,shopfronts:true,
     update(dt:number,night:number,rain:boolean,high:boolean,x:number,z:number) {
       const distance=x*x+z*z
       interior.visible=high && distance<162**2

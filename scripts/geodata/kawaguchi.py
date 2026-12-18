@@ -25,12 +25,12 @@ def offset(chart):
     return np.array([(chart.x-LAKE.x)*LAKE.cos,(LAKE.y-chart.y)*LAKE.cos])
 
 
-def elevations(cache,name,chart,pitch,n,z):
+def elevations(cache,name,chart,pitch,n,z,scale=LAKE.cos):
     path=cache/(name+'.npy')
     if path.is_file():return np.load(path)
     kind='dem5a' if z==15 else 'dem'
     world=256*2**z
-    d=(np.arange(n)-(n-1)*.5)*pitch/LAKE.cos
+    d=(np.arange(n)-(n-1)*.5)*pitch/scale
     px=((chart.x+d)/METRES+.5)*world-.5
     py=(.5-(chart.y-d)/METRES)*world-.5
     x0,x1=int(px.min()//256),int((px.max()+1)//256)+1
