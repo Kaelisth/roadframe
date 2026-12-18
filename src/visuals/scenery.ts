@@ -17,6 +17,9 @@ export class Scenery {
   private riviera?:typeof import('./harbour/town')
   private meeting=false
   private harbourLoad?:number
+  private tokyo?:import('./daiba/bay').TokyoBay
+  private tokyoKit?:typeof import('./daiba/bay')
+  private tokyoPending=false
   private bay?:import('./baySpan').BaySpan
   private bayRecipe?:typeof import('./baySpan')
   private bayPending=false
@@ -34,6 +37,7 @@ export class Scenery {
   }
   rebase() {
     this.port?.rebase(this.frame)
+    this.tokyo?.rebase(this.frame)
     this.bay?.rebase(this.frame)
     this.skyline?.rebase()
     this.quarter.rebase()
@@ -54,19 +58,20 @@ export class Scenery {
     this.current.root.scale.set(anchor.scale,1,anchor.scale)
     this.current.rebase(this.frame)
   }
-  get inlet(){return this.bay?.basin?.loaded??this.port?.basin?.loaded??false}
-  get baseMap(){return this.inlet?(this.bay??this.port)!.root:this.quarter.baseMap}
+  get inlet(){return this.bay?.basin?.loaded??this.port?.basin?.loaded??this.tokyo?.basin?.loaded??false}
+  get baseMap(){return this.inlet?(this.bay??this.port??this.tokyo)!.root:this.quarter.baseMap}
   get baseMapRadius(){return this.inlet?12000:this.quarter.baseMapRadius}
   get auxiliary(){return this.quarter.auxiliary}
-  get arrivalReady(){return !this.stream.circuit || !!this.port?.ready || (this.harbourLoad!==undefined&&performance.now()-this.harbourLoad>3650)}
-  get revision(){return this.quarter.revision+(this.port?.revision??0)*1000000}
+  get arrivalReady(){return !this.stream.circuit || !!this.port?.ready || !!this.tokyo?.ready || (this.harbourLoad!==undefined&&performance.now()-this.harbourLoad>3650)}
+  get revision(){return this.quarter.revision+(this.port?.revision??this.tokyo?.revision??0)*1000000}
   get field(){return this.quarter.field}
   castShadows(field:import('./travellingShade').TravellingShade){this.quarter.castShadows(field)}
-  prepareView(camera:Camera,shade?:import('./soilShade').SoilShade) {this.port?.prepareView(camera);this.skyline?.prepareView(camera);this.quarter.prepareView(camera,shade)}
+  prepareView(camera:Camera,shade?:import('./soilShade').SoilShade) {this.tokyo?.prepareView(camera);this.port?.prepareView(camera);this.skyline?.prepareView(camera);this.quarter.prepareView(camera,shade)}
   update(x:number,z:number,allow:boolean,preset:LightingPreset,weather:WeatherKind,city:string,revision:number,dt:number,high=true,lights=-1) {
     if (this.disposed) return 0
     this.quarter.update(x,z,allow,dt,atmospheres[preset].nightFactor,weather==='rain',high)
-    this.skyline?.update(allow?city:'',x,z,preset,weather)
+    const express=!!this.stream.circuit&&this.stream.circuit!=='monaco'
+    this.skyline?.update(allow&&!express?city:'',x,z,preset,weather)
     let clarity=0
     if(allow&&city==='san-francisco'){
       if(!this.bayRecipe&&!this.bayPending){
@@ -84,7 +89,21 @@ export class Scenery {
     }
     if(this.stream.circuit)this.harbourLoad??=performance.now()
     else this.harbourLoad=undefined
-    if(allow&&this.stream.circuit){
+    if(allow&&express){
+      if(!this.tokyoKit&&!this.tokyoPending){
+        this.tokyoPending=true
+        void import('./daiba/bay').then(mod=>this.tokyoKit=mod,()=>{})
+      }
+      if(this.tokyoKit){
+        this.tokyo??=new this.tokyoKit.TokyoBay(this.scene,this.frame,this.stream.water)
+        this.tokyo.update(x,z,preset,weather,dt,high,lights)
+        clarity=1
+      }
+    }else if(this.tokyo){
+      this.tokyo.dispose()
+      this.tokyo=undefined
+    }
+    if(allow&&this.stream.circuit==='monaco'){
       if(!this.riviera&&!this.meeting){
         this.meeting=true
         void import('./harbour/town').then(mod=>this.riviera=mod,()=>{})
@@ -98,7 +117,7 @@ export class Scenery {
       this.port.dispose()
       this.port=undefined
     }
-    const point=allow ? this.anchors.find(a=>
+    const point=allow&&!express ? this.anchors.find(a=>
       (a.x-x)**2+(a.z-z)**2<(a.site.radius+(this.current?.site===a.site?100:0))**2
     ) : undefined
     if (this.current?.site!==point?.site) {
@@ -115,7 +134,7 @@ export class Scenery {
     this.current.riverside(this.scene,this.stream,this.frame,revision)
     const range=Math.hypot(x-point.x,z-point.z)
     this.current.update(preset,weather,dt,high,range)
-    return point.site.clarity*Math.min(1,Math.max(0,(point.site.radius-range)/370))
+    return Math.max(clarity,point.site.clarity*Math.min(1,Math.max(0,(point.site.radius-range)/370)))
   }
   dispose() {
     this.disposed=true
@@ -123,6 +142,8 @@ export class Scenery {
     this.port=undefined
     this.bay?.dispose()
     this.bay=undefined
+    this.tokyo?.dispose()
+    this.tokyo=undefined
     this.quarter.dispose()
     this.current?.dispose()
     this.current=undefined

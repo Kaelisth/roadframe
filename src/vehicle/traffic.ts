@@ -32,6 +32,7 @@ interface Driver {
   speed: number
   paint: Color
   route?: Route
+  express?: {pitch:number;model:number}
   x: number
   y: number
   z: number
@@ -337,6 +338,27 @@ export class Traffic {
     }
   }
 
+  /** Reuse the ordinary twenty high-detail cars. Their IDs, body styles
+   * and paint remain tied to the timed slots, not the distance ordering. */
+  express(flow:import('../game/expressTraffic').ExpressTraffic,x:number,z:number,eye?:PointOfView){
+    this.playerX=x;this.playerZ=z;this.eye=eye
+    const o=flow.origin
+    for(let i=0;i<this.drivers.length;i++){
+      const d=this.drivers[i],slot=flow.nearby[i]
+      if(!slot){d.presence=0;continue}
+      d.presence=1;d.covered=false
+      d.x=o.x+slot.x*o.scale
+      d.z=o.z+slot.z*o.scale
+      d.y=slot.y+.012
+      d.yaw=slot.yaw;d.steer=slot.steer;d.spin=slot.spin;d.braking=slot.braking
+      const model=fleetModel[slot.id%COUNT]
+      d.paint.set(model===3?cabPaint('tokyo'):model===4?'#dee7ee':palette[(slot.id*29+2)%palette.length])
+      d.express??={pitch:0,model:0}
+      d.express.pitch=slot.pitch
+      d.express.model=model
+    }
+  }
+
   /** Simulation and the atlas always see all drivers. Compact the three GPU
    * batches independently for the road mirror and the actual driving lens. */
   grade?:Grade
@@ -351,7 +373,7 @@ export class Traffic {
     let row = 0
     for (const [i, driver] of this.drivers.entries()) {
       if (!driver.presence || driver.covered) continue
-      const level=driver.y+(this.grade?.elevation(driver.x,driver.z)??0)+elevated(driver.route?.hit.crossing,driver.x,driver.z)
+      const level=driver.express?driver.y:driver.y+(this.grade?.elevation(driver.x,driver.z)??0)+elevated(driver.route?.hit.crossing,driver.x,driver.z)
       if (camera) {
         this.bound.center.set(driver.x,level+.8,driver.z)
         if (!this.view.intersectsSphere(this.bound)) continue
@@ -367,8 +389,9 @@ export class Traffic {
         if ((dx-t*ex)**2+(dz-t*ez)**2 < 2.75**2) continue
       }
       this.pose.position.set(driver.x, level, driver.z)
-      setIncline(this.pose.rotation,this.grade,driver.x,driver.z,driver.yaw,driver.route?.hit.crossing)
-      const model=fleetModel[i]
+      if(driver.express)this.pose.rotation.set(driver.express.pitch,driver.yaw,0,'YXZ')
+      else setIncline(this.pose.rotation,this.grade,driver.x,driver.z,driver.yaw,driver.route?.hit.crossing)
+      const model=driver.express?.model??fleetModel[i]
       this.motion.setXYZ(row,model,driver.spin,driver.steer)
       this.pose.scale.set(scale,scale,scale*(model===2?.904:model===1 || model===4?1.043:1))
       this.pose.updateMatrix()
@@ -390,7 +413,7 @@ export class Traffic {
     for(const [i,car] of this.drivers.entries()){
       if(car.presence<=0||car.covered)continue
       const alpha=car.presence**2*(3-2*car.presence)
-      field.vehicle(car.x,car.z,-car.yaw,alpha,fleetModel[i])
+      field.vehicle(car.x,car.z,-car.yaw,alpha,car.express?.model??fleetModel[i])
     }
   }
 
@@ -409,6 +432,7 @@ export class Traffic {
   reset() {
     for (const driver of this.drivers) {
       driver.route=undefined
+      driver.express=undefined
       driver.retry=driver.presence=0
       driver.covered=false
       driver.maskRevision=-1

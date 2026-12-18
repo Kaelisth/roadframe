@@ -114,7 +114,9 @@ export function pageMesh(mesh:Mesh,size=72,radius=Infinity,mirrorRadius=radius,c
  * girder. Upload a changed set once, from Scene.onBeforeRender, before
  * Three binds the instance attributes. The sun still sees nearby beams
  * outside the viewing pyramid. No per-instance scene nodes or draw calls. */
-export function pageFittings(mesh:InstancedMesh){
+export function pageFittings(mesh:InstancedMesh){return fittings(mesh,false)}
+export function longFittings(mesh:InstancedMesh){return fittings(mesh,true)}
+function fittings(mesh:InstancedMesh,span:boolean){
   const matrices=mesh.instanceMatrix
   const channels=[matrices,mesh.instanceColor!,mesh.geometry.getAttribute('lampAndStone') as BufferAttribute]
   const temp=new Vector3(),box=new Box3(),plane=new Matrix4(),frustum=new Frustum()
@@ -128,8 +130,13 @@ export function pageFittings(mesh:InstancedMesh){
     const x=length(a),y=length(a+4),z=length(a+8)
     const area=Math.max(x*y,y*z,x*z)
     const glow=channels[2].getX(i)
-    const limit=area>2.4?641:area>.58||glow>1.9?367:area>.069||glow>0?237:98
-    const key=(Math.floor(temp.x/29)*4096+Math.floor(temp.z/29))*1000+limit
+    const extent=Math.max(x,y,z)
+    const limit=span?
+      area>65||glow>9||temp.z< -7000?11000:area>9.83||extent>26?4480:
+      area>1.38||extent>12||glow>1.75?1860:area>.168||extent>3.5?817:421
+      :area>2.4?641:area>.58||glow>1.9?367:area>.069||glow>0?237:98
+    const cell=span?55:29
+    const key=(Math.floor(temp.x/cell)*4096+Math.floor(temp.z/cell))*12000+limit
     let g=groups.get(key)
     if(!g)groups.set(key,g={members:[],box:new Box3(),limit})
     g.members.push(i)
@@ -157,9 +164,10 @@ export function pageFittings(mesh:InstancedMesh){
   mesh.frustumCulled=false
   return (camera:Camera,high:boolean)=>{
     const driving=camera.layers.isEnabled(0)
-    const distance=driving?high?1:.72:.41
+    const distance=driving?high?1:span?.712:.72:span?.249:.41
     plane.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld)
     frustum.setFromProjectionMatrix(plane)
+    if(span)frustum.planes[4].constant=1e7
     plane.copy(mesh.matrixWorld).invert()
     temp.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(plane)
     let changed=false,all=0

@@ -77,7 +77,7 @@ export function lapReadout(session:Session) {
   }
   const num=Math.min(l.count,times.length+1)
   const s=session.guide.cursor-(num-1)*l.length
-  const sector=s>=sectors[2]?3:s>=sectors[1]?2:1
+  const sector=s>=(l.sectors?.[1]??sectors[2])?3:s>=(l.sectors?.[0]??sectors[1])?2:1
   return {num,count:l.count,sector,times,best:times.length?Math.min(...times):undefined,
     seconds:session.result?times.at(-1)??session.elapsed:session.elapsed-elapsed}
 }

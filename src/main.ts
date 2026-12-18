@@ -460,10 +460,11 @@ function start(boot: Startup) {
     const current=constraint.road
     runs.update(document.hidden ? 0 : movingDt,current ? {
       x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
-      vx:car.vx,vz:car.vz,handbrake:car.handbrake,
+      vx:car.vx,vz:car.vz,handbrake:car.handbrake,axis:current.crossing,
       model,driveSide:city.driveSide,deck:current.crossing?.bay?car.position.y:car.roadHeight,absolute:!!current.crossing?.bay,steering:car.steering,braking:car.braking,
       speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
     } : undefined)
+    if(runs.passing?.ended==='done'&&runs.passing.grade!=='Finish')passport.mark(city.id,'trip','archive')
     const round=runs.drift.round
     if (round?.ended==='done' && round.grade!=='Finish')passport.mark(city.id,'trip',round.source)
     if (runs.active?.result && !runs.active.touring) passport.mark(city.id,'trip',runs.active.source)
@@ -473,8 +474,9 @@ function start(boot: Startup) {
     const closed=!!stream.circuit||!!runs.guiding?.pack
     stream.advanceStreetLife(movingDt, weather === 'rain',closed)
     traffic.grade=stream.grade
-    if(closed&&!racingStreet)traffic.reset()
+    if(closed!==racingStreet)traffic.reset()
     racingStreet=closed
+    if(closed&&runs.express)traffic.express(runs.express,car.position.x,car.position.z,view?.camera.position)
     if(!closed)traffic.advance(movingDt, car.position.x, car.position.z, constraint.road?.line.layer, view?.camera.position)
     const square=stream.crossings.square
     if(view && square && quality==='high' && googleState.status!=='ready' &&

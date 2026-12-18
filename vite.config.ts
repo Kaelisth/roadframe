@@ -31,6 +31,7 @@ export default defineConfig(({ command }) => ({
         if (id.endsWith('/src/visuals/landscape.ts')) return 'landscape'
         if (id.endsWith('/src/vehicle/garage.ts')) return 'garage'
         if (id.includes('/src/ui/')) return 'instruments'
+        if (/\/src\/game\/(expressTraffic|bayCircuits)\.ts$/.test(id)) return 'bay-events'
         if (id.includes('/src/game/')) return 'expedition'
         if (id.includes('/src/vehicle/')) return 'vehicles'
       },

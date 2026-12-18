@@ -3,6 +3,9 @@ import { MAX_MERCATOR_LAT, SPAWN } from './geo'
 /** The sign of the lateral offset from a road's direction of travel. */
 export type DriveSide = 1 | -1
 
+export type CircuitId='monaco'|'rainbow'|'shibaura'
+export type BayCircuit=Exclude<CircuitId,'monaco'>
+
 export interface Destination {
   readonly id: string
   readonly city: string
@@ -17,7 +20,7 @@ export interface Destination {
   readonly stop?:string
   readonly laneOffset?:number
   /** A closed road event is distinct from the public city below it. */
-  readonly circuit?:'monaco'
+  readonly circuit?:CircuitId
 }
 
 export const DESTINATIONS: readonly Destination[] = [
@@ -68,7 +71,15 @@ export const CIRCUITS:readonly Destination[]=[
 ]
 export const DEPARTURES=[...DESTINATIONS,...EXCURSIONS,...ROAD_TRIPS,...CIRCUITS]
 
+export const BAY_CIRCUITS:readonly Destination[]=[
+  {...EXCURSIONS[4],stop:'rainbow',circuit:'rainbow',district:'Rainbow Express',
+    lat:35.63500424,lon:139.76796642,heading:-1.22648},
+  {...EXCURSIONS[4],stop:'shibaura',circuit:'shibaura',district:'Shibaura Spiral',
+    lat:35.63651864,lon:139.75755829,heading:-2.48734},
+]
+
 export const STREET_STARTS:readonly Destination[]=[
+  ...BAY_CIRCUITS,
   {...CIRCUITS[0],stop:'monte-carlo',district:'Monte Carlo',circuit:undefined,lat:43.739476,lon:7.427199,heading:.66},
   {...ROAD_TRIPS[0],stop:'rocky-creek',district:'Rocky Creek Bridge',lat:36.38063097,lon:-121.90121765,heading:3.659},
   {...ROAD_TRIPS[3],stop:'belvedere',district:'Glacier terrace',lat:46.57718055,lon:8.3878588,heading:2.409,laneOffset:0},

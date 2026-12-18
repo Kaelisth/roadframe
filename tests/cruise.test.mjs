@@ -13,6 +13,7 @@ const {Grade,installRelief}=await load('map/grade')
 const {decodeRelief}=await load('map/terrainDecode')
 const {unpackDistrict}=await load('map/archive')
 const {RoadIndex}=await load('map/roadIndex')
+const {bayLap}=await load('game/bayCircuits')
 const {circuitTile}=await load('workers/circuit')
 const {qualifying,stint,lapReadout}=await load('game/laps')
 const {buildLive}=await load('workers/decode')
@@ -49,7 +50,7 @@ function course(code,model,t){
   const site=departureByName(code),id=site.id
   const frame=new LocalFrame(site.lon,site.lat)
   if(id==='fuji'||id==='furka'||id==='bixby'||id==='iroha'||id==='monument')installRelief(decodeRelief(id,read('relief/'+id)))
-  let terrain=site.circuit?Grade.circuit(frame):Grade.at(frame)
+  let terrain=site.circuit==='monaco'?Grade.circuit(frame):Grade.at(frame)
   const tiles=unpackDistrict(read('atlas/'+id))
   let emit,key=''
   const active=new Map()
@@ -68,7 +69,7 @@ function course(code,model,t){
       const data=tiles.get((sourceId.y<<14)+sourceId.x)
       if(!site.circuit)assert.ok(data)
       const job={source:'archive',id:tile,sourceId,size:frame.tileGroundSize(tile),planOnly:true}
-      const {centerlines}=site.circuit?circuitTile(job):buildLive({...job,bytes:data.slice().buffer})
+      const {centerlines}=site.circuit?circuitTile({...job,circuit:site.circuit}):buildLive({...job,bytes:data.slice().buffer})
       emit({type:'load',tile,source:'archive',lines:centerlines})
       active.set(x+'/'+y,tile)
     }
@@ -88,7 +89,7 @@ function course(code,model,t){
   const origin=state(),stage=stageAt(frame,origin)
   const roads=index.query(origin.x,origin.z,id==='monument'||stage?.continuation==='bay'?5300:1800)
   extendStage(stage,frame,index,roads)
-  const trip=site.circuit?qualifying(roads):plan({roads,origin,places:[],stage}).board.sprint
+  const trip=site.circuit&&site.circuit!=='monaco'?bayLap(site.circuit,frame,index,origin):site.circuit?qualifying(roads):plan({roads,origin,places:[],stage}).board.sprint
   const route=trip.legs[0].route
   assert.ok(route.controls)
   const runs=new CityRuns(frame,index,{circuit:site.circuit,activeTiles(){return []}})
@@ -347,3 +348,39 @@ for(const [model,laps] of [['gt',1],['r4',3],['s72',1]])test('harbour circuit ·
   assert.equal(lapsheet.times.length,laps)
   assert.equal(s.splits.length,16*laps)
 })
+
+for(const [code,model,distance,gates] of [['rainbow','f6',18199,31],['shibaura','apex',7755,20]]){
+  test(`Tokyo Bay · ${code} runs an entire double crossing on the active deck`,async t=>{
+    const {car,advance,constraint,state,route,runs,trip}=course(code,model,t)
+    const offer=await runs.offers()
+    assert.equal(offer?.sprint?.length,trip.length)
+    assert.ok(Math.abs(route.length-distance)<3)
+    assert.equal(route.lap.gates,gates)
+    assert.ok(runs.start(trip,true))
+    const session=runs.active
+    let offset=0,height=0,shifts=0,rise=0,courseHeight=0
+    for(let i=0;i<24500&&!session.stopped;i++){
+      const input=runs.cruiseInput(.05,false)
+      assert.ok(input,`Assist lost at ${session.guide.cursor}`)
+      car.setAnalog(input)
+      const last=car.position.y
+      if(advance(.05))shifts++
+      const driver=state()
+      runs.update(.05,driver)
+      const match=locate(route,driver,session.guide.cursor)
+      offset=Math.max(offset,match.offset)
+      height=Math.max(height,car.position.y)
+      rise=Math.max(rise,Math.abs(car.position.y-last))
+      const hit=constraint.road
+      assert.ok(hit?.line.id.startsWith(code+'/'))
+      courseHeight=Math.max(courseHeight,Math.abs(driver.deck))
+      assert.ok(!driver.recovering&&!driver.sliding,`${session.guide.cursor} ${JSON.stringify(driver)}`)
+    }
+    t.diagnostic(JSON.stringify({offset,height,shifts,rise,courseHeight,seconds:session.elapsed,s:session.guide.cursor}))
+    assert.equal(session.result?.grade,'Finish')
+    assert.equal(session.splits.length,gates)
+    assert.ok(height>(code==='rainbow'?57:48)&&rise<.125&&offset<1.4)
+    if(code==='rainbow')assert.ok(shifts>=3)
+    assert.ok(Math.abs(car.speed)<.18)
+  })
+}

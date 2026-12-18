@@ -14,7 +14,8 @@ import type { WaterFinish } from './water'
 export function bayTerrain(bytes:ArrayBuffer){
   const header=new Uint32Array(bytes,0,5)
   const [magic,n,faces,w,sea]=header
-  const riviera=magic===0x314f434d
+  const harbour=magic===0x314f5954
+  const riviera=magic===0x314f434d||harbour
   const ox=riviera?0:3072,oz=riviera?0:-2048
   if((!riviera&&magic!==0x31594142)||n+w>65535||bytes.byteLength!==20+8*w+(riviera?13:9)*n+6*(faces+sea))
     throw Error('Unexpected coastal mesh')
@@ -33,13 +34,13 @@ export function bayTerrain(bytes:ArrayBuffer){
   const p=new Float32Array(3*(w+n)),sample=new Uint8Array(p.length),index=new Uint16Array(3*(sea+faces))
   for(let i=0;i<w;i++){
     p[3*i]=ox+water[2*i]*.25
-    p[3*i+1]=.126
+    p[3*i+1]=harbour?-4.37:.126
     p[3*i+2]=oz+water[2*i+1]*.25
   }
   for(let i=0;i<n;i++){
     const j=3*(i+w)
     p[j]=riviera?cliffs[2*i]*.125:ox+rock[3*i]
-    p[j+1]=rock[riviera?i:3*i+2]/16
+    p[j+1]=rock[riviera?i:3*i+2]/(harbour?8:16)
     p[j+2]=riviera?cliffs[2*i+1]*.125:oz+rock[3*i+1]
     sample[j]=Math.max(1,land[i*3])
     sample[j+1]=land[i*3+1]
@@ -83,7 +84,11 @@ const fragmentShader=/*glsl*/`
     uniform sampler2D coastField;
     uniform bool coastReady;
     vec4 surfaceMask(vec2 p){
-      vec2 uv=vec2(p.x+336.,464.-p.y)/1344.;
+      #ifdef TOKYO_BAY
+        vec2 uv=vec2(p.x+2352.,1902.-p.y)/6144.;
+      #else
+        vec2 uv=vec2(p.x+336.,464.-p.y)/1344.;
+      #endif
       float inside=min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y));
       return coastReady?vec4(texture2D(coastField,clamp(uv,.002,.998)).rgb,
         smoothstep(.003,.042,inside)):vec4(.0);
@@ -111,7 +116,11 @@ const fragmentShader=/*glsl*/`
     float grazing=pow(1.-clamp(dot(normalize(viewRay),n),0.,1.),4.);
     vec3 base=mix(mix(vec3(.018,.114,.142),vec3(.071,.066,.081),dusk),vec3(.005,.016,.038),dark);
     #ifdef RIVIERA
+      #ifdef TOKYO_BAY
+        base=mix(base,vec3(.011,.104,.134)+vec3(.031,.091,.087)*swell,.76*(1.-dark)*(1.-dusk));
+      #else
       base=mix(base,mix(vec3(.004,.105,.175),vec3(.013,.249,.229),.54+.33*swell),.78*(1.-dark)*(1.-dusk));
+      #endif
     #endif
     vec3 sky=mix(mix(vec3(.316,.517,.802),vec3(.593,.298,.18),dusk),vec3(.047,.071,.139),dark);
     vec3 reflection=mix(sky,mist,.44*grazing);
@@ -181,6 +190,10 @@ const fragmentShader=/*glsl*/`
         float rockFace=smoothstep(.12,.72,face)*(1.-max(garden,walk));
         float rough=1.+grit*.16+.055*grain;
         vec3 land=mix(tar,cliff,rockFace)*occlusion*rough;
+        #ifdef TOKYO_BAY
+          land=mix(land,vec3(.147,.148,.146)*(.84+.33*grit),face);
+          land*=.888+.06*grit;
+        #endif
         color=mix(color,land,field.a*.986);
         roof=max(roof,lanes*.6*field.a);
       #endif
@@ -205,6 +218,14 @@ const fragmentShader=/*glsl*/`
       fade*=exp(-d*(.000085+storm*storm*.00018));
       fade=mix(fade,1.,.81*exp(-d*(.006+storm*.01)));
     #endif
+    #ifdef TOKYO_BAY
+      if(chart.y>68.&&d>7200.){
+        float summit=smoothstep(2014.,2700.,chart.y+167.*ripple(chart.xz*.003));
+        vec3 ridge=mix(vec3(.091,.164,.22),vec3(.961,.957,.942),summit);
+        color=ridge*mix(vec3(1.),vec3(.452,.257,.291),dusk)*(1.-.895*dark);
+        fade=(.229+.173*summit)*(1.-smoothstep(.0,.7,storm));
+      }
+    #endif
     gl_FragColor=vec4(mix(mist,color,fade),1.);
   }`
 
@@ -215,25 +236,25 @@ export class BayBasin {
   get loaded(){return this.mesh?.visible===true}
   private field?:ReturnType<typeof finish>
   private riviera:boolean
-  constructor(root:Group,water:WaterFinish,coast?:{mesh:BufferGeometry;field:string}){
+  constructor(root:Group,water:WaterFinish,coast?:{mesh:BufferGeometry;field:string;tokyo?:boolean}){
     const riviera=this.riviera=!!coast
     const install=(g:BufferGeometry)=>{
       const mat=new ShaderMaterial({
-        defines:riviera?{RIVIERA:1}:{},
+        defines:coast?.tokyo?{RIVIERA:1,TOKYO_BAY:1}:riviera?{RIVIERA:1}:{},
         vertexShader,fragmentShader,side:DoubleSide,
         uniforms:{...water.optics,coastField:this.field?.map??{value:null},
           coastReady:this.field?.ready??{value:false},mist:{value:new Color()},sun:{value:new Vector3()},
           storm:{value:0},dark:{value:0},dusk:{value:0}},
       })
       this.mesh=new Mesh(g,mat)
-      this.mesh.name=riviera?'Port Hercule and the Maritime Alps':'Bay waters and coastal ranges'
+      this.mesh.name=coast?.tokyo?'Tokyo Bay · Kantō Plain':riviera?'Port Hercule and the Maritime Alps':'Bay waters and coastal ranges'
       this.mesh.frustumCulled=false
       this.mesh.visible=false
       if(riviera)pageMesh(this.mesh,122,Infinity,Infinity,true)
       root.add(this.mesh)
     }
     if(coast){
-      this.field=finish(coast.field,'Port Hercule · material survey',2)
+      this.field=finish(coast.field,coast.tokyo?'Tokyo Bay · material survey':'Port Hercule · material survey',2)
       this.field.enable(true)
       install(coast.mesh)
     }else{

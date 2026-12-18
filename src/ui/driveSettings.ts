@@ -1,4 +1,4 @@
-import { customDestination, departureByName,STREET_STARTS, CIRCUITS, ROAD_TRIPS, EXCURSIONS, DESTINATIONS, type Destination } from '../core/cities'
+import { customDestination, departureByName,STREET_STARTS, CIRCUITS, BAY_CIRCUITS, ROAD_TRIPS, EXCURSIONS, DESTINATIONS, type Destination } from '../core/cities'
 import type { CameraMode } from '../core/scene'
 import type { WeatherKind } from '../visuals/atmosphere'
 import type { RadioState } from '../audio/localRadio'
@@ -66,13 +66,13 @@ export function driveSettingsMarkup() {
       <div class="rf-destination-controls"><select name="destination" id="rf-destination">
         ${DESTINATIONS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
         <optgroup label="Closed circuits">
-          ${CIRCUITS.map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
+          ${[...CIRCUITS,...BAY_CIRCUITS].map(city => `<option value="${city.stop??city.id}">${city.city} · ${city.district}</option>`).join('')}
         </optgroup>
         <optgroup label="Scenic drives">
           ${[...EXCURSIONS,...ROAD_TRIPS].map(city => `<option value="${city.id}">${city.city} · ${city.district}</option>`).join('')}
         </optgroup>
         <optgroup label="Street scenes">
-          ${STREET_STARTS.map(place => `<option value="${place.stop}">${place.city} · ${place.district}</option>`).join('')}
+          ${STREET_STARTS.filter(place=>!place.circuit).map(place => `<option value="${place.stop}">${place.city} · ${place.district}</option>`).join('')}
         </optgroup>
         <option value="custom">Custom coordinates</option>
       </select><button type="submit" class="rf-go" data-action="teleport" aria-label="Go to destination">Go ${icon('forward',14)}</button></div>

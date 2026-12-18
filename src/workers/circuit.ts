@@ -1,3 +1,4 @@
+import { expressTile } from './expressTile'
 import { LocalFrame } from '../core/geo'
 import { circuit,marina,streetAt,tunnelEntry,tunnelExit,type Section } from '../map/harbour'
 import type { TileData,TileJob } from '../map/types'
@@ -8,6 +9,7 @@ const reference=new LocalFrame(marina.lon,marina.lat)
  * full-width quad intact, with the same hem on the next strip. The road
  * index still receives exact tile-clipped centreline segments. */
 export function circuitTile(job:TileJob):TileData {
+  if(job.circuit&&job.circuit!=='monaco')return expressTile(job,job.circuit)
   const tile:TileData={id:job.id,source:'archive',centerlines:[],meshes:{}}
   const {x,z,scale}=reference.tileTransform(job.id)
   const span=job.size*scale

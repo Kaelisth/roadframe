@@ -201,7 +201,7 @@ export class TileStream {
   // context. Three r180 keeps its default opaque depth material private.
   private readonly depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
   private district='custom'
-  private event?:'monaco'
+  private event?:import('../core/cities').CircuitId
   get circuit(){return this.mode==='mock'?undefined:this.event}
   private readonly archive=new DistrictArchive()
   readonly buildingAtlas=new BuildingAtlas()
@@ -233,7 +233,7 @@ export class TileStream {
     const zone=reliefAt(this.frame)
     const grid=zone && this.mode==='mock'
     const active=this.planOnly || grid?undefined:zone
-    this.grade=this.circuit?Grade.circuit(this.frame):grid?undefined:Grade.at(this.frame)
+    this.grade=this.circuit==='monaco'?Grade.circuit(this.frame):grid?undefined:Grade.at(this.frame)
     if(this.materials)this.materials.rural.value=!!this.grade?.relief
     if(active && this.preparing===active.id)return
     this.survey?.abort()
@@ -256,7 +256,7 @@ export class TileStream {
   }
   constructor(private scene: THREE.Scene, private frame: LocalFrame, maxAnisotropy = 1,
     private light?: GroundLight, private readonly planOnly = false,
-    launch?:{id:string;countryCode:string;mode:SourceMode;circuit?:'monaco'}) {
+    launch?:{id:string;countryCode:string;mode:SourceMode;circuit?:import('../core/cities').CircuitId}) {
     this.crossings=new Crossings(frame)
     if(launch){this.mode=launch.mode;this.event=launch.circuit}
     this.setElevation()
@@ -562,12 +562,12 @@ export class TileStream {
     }
   }
 
-  setRegion(country:string,city?:string,circuit?:'monaco') {
+  setRegion(country:string,city?:string,circuit?:import('../core/cities').CircuitId) {
     this.event=circuit
     this.district=city??'custom'
     if (this.district==='custom' && this.mode==='atlas') this.mode='auto'
     this.furniture?.setRegion(country)
-    this.materials?.setRegion(country,city)
+    this.materials?.setRegion(country,city,!!circuit&&circuit!=='monaco')
   }
 
   setWaterReflection(map: THREE.Texture | null, projection?: THREE.Matrix4) {

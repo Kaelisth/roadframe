@@ -13,6 +13,10 @@ export type ManhattanDeck='lower'|'east'|'west'
 export interface Crossing {
   offset:number; east:number; south:number; deck?:ManhattanDeck
   bay?:BayWay; transverse?:number; bias?:number
+  /** Tokyo Bay. offset/east/south project onto the *unclipped* chord.
+   * phase and count prevent a join at a figure-eight or hairpin. */
+  viaduct?:{phase:number;count:number;level:number;rise:number
+    shelter:number;change:number;low:number;approach:number;bend?:number}
 }
 
 /** Convert both axes together. Transverse coordinates determine the
@@ -20,7 +24,7 @@ export interface Crossing {
 export function moveAxis(axis:Crossing,x:number,z:number,scale=1):Crossing {
   const east=axis.east/scale,south=axis.south/scale
   return {...axis,east,south,offset:axis.offset-x*east-z*south,
-    ...(axis.bay&&{transverse:axis.transverse!+x*south-z*east})}
+    ...(axis.transverse!==undefined&&{transverse:axis.transverse+x*south-z*east})}
 }
 const site=sights.find(s=>s.id==='brooklyn')!
 const center=mercatorOf(site.lon,site.lat),cos=Math.cos(site.yaw),sin=Math.sin(site.yaw)
@@ -76,12 +80,19 @@ export function elevated(axis:Crossing|undefined,x:number,z:number){
   if(!axis)return 0
   if(axis.bay)return bayHeight(axis,x,z,false)
   const u=axis.offset+axis.east*x+axis.south*z
+  if(axis.viaduct)return axis.viaduct.level+axis.viaduct.rise*u
   return axis.deck?manhattanRiseAt(u,axis.deck):riseAt(u)
 }
 
 /** OSM's local layer numbers can coincide even when two independent
  * bridge decks still have several metres of vertical clearance. */
 export function separated(a:Crossing|undefined,b:Crossing|undefined,x:number,z:number){
+  if(a?.viaduct||b?.viaduct){
+    const v=a?.viaduct,w=b?.viaduct
+    if(!v||!w||v.count!==w.count)return true
+    const d=Math.abs(v.phase-w.phase)
+    return Math.min(d,v.count-d)>1
+  }
   if(!a&&!b||a&&b&&a.deck===b.deck&&a.bay===b.bay)return false
   return Math.abs(elevated(a,x,z)-elevated(b,x,z))>.28
 }

@@ -83,6 +83,12 @@ const zh: Record<string, string> = {
   Lens:'镜头',Distance:'距离',Aim:'仰角',Pan:'平移',Roll:'倾斜',Exposure:'曝光',Blur:'虚化','Lens controls':'镜头控制',
   Garage:'车库','Grand tourer':'长途轿跑','Open roadster':'双座敞篷','Track special':'赛道版','Vintage fastback':'复古溜背轿跑',
   'Round score':'本轮得分',Banked:'已入账','Best chain':'最佳连段','Best drift':'刷新连段纪录','Chain lost':'连段中断',
+  'Your line':'行车轨迹','Plotting a route…':'正在规划路线…',
+  Overtake:'穿流','Clean pass':'安全超车','Clean passes':'超车数','Best streak':'最长连超',
+  'Switch bonus':'换侧奖励',Interruptions:'中断次数',
+  'Traffic is unavailable on this road.':'当前路段的车流还没就绪，请稍后再试。',
+  'Pass cleanly for 90 seconds. Alternate sides for a bonus. Contact, reversing or a reset breaks your streak.':
+    '90 秒内尽量安全超车。交替从左右两侧超车有额外加分，擦碰、倒车或回正会中断连超。',
   'Free route':'自由路线','Longest slide':'最长漂移',Chains:'连段次数',
   'Steer and tap the handbrake. Link slides within 1.8 s. A wall breaks the chain.':'转弯时轻点手刹。1.8 秒内继续漂移可叠加连段。碰到路边会中断连段。',
   'Personal best':'个人最佳','Gold pace':'金牌配速',Ghost:'影子车',Retry:'重新挑战',Split:'分段差距',
@@ -195,6 +201,14 @@ Object.assign(zh,{
   'Lap line':'计时线','Harbour starting grid':'港湾发车区','Pole position':'杆位视角',
   'Start on Albert Ier. Complete each lap in order through the harbour and hotel tunnel.':'从阿尔贝一世大道发车，依次通过酒店隧道和港口，冲过计时线完成一圈。',
   'Start at the grid':'从发车区起步','Circuit day':'赛道日','Flying lap':'飞驰圈',
+  'Rainbow Express':'彩虹大桥高速环线','Shibaura Spiral':'芝浦螺旋环线',
+  'Daiba Route':'台场线','Rainbow Bridge':'彩虹大桥','Bayshore Route':'湾岸线',
+  'Harumi Route':'晴海线','Toyosu':'丰洲','Ariake Junction':'有明枢纽','Shibaura':'芝浦',
+  'Sea gate':'海上门架','Odaiba':'台场','Shiodome':'汐留','Shiba Park':'芝公园',
+  'Upper crossing':'上层桥面','Main cable':'主缆','East anchorage':'东锚碇',
+  'Spiral climb':'螺旋上坡','Spiral descent':'螺旋下坡','Yurikamome':'百合海鸥线',
+  'Run both directions above the bay via Shiodome, Shiba Park and Toyosu.':'从高架眺望东京湾，沿汐留、芝公园和丰洲往返彩虹大桥。',
+  'Climb the spiral, run beside the railway and return from Odaiba.':'沿螺旋匝道爬升，与百合海鸥线并行，抵达台场后折返。',
   Monaco:'摩纳哥','Harbour circuit':'港湾环道','Monte Carlo':'蒙特卡洛','Closed circuits':'封闭赛道','Open streets only':'开放街道可用',
 })
 for (const { city, district } of [...DEPARTURES,...STREET_STARTS]) zh[`${city} · ${district}`] = `${zh[city]} · ${zh[district]}`

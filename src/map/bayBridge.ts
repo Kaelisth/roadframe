@@ -157,6 +157,11 @@ export const skyExposure={shelter:0,tunnel:0,compact:0}
  * in the same place as the actual structure. Climb away later than the
  * rear camera, which is behind the driver and has a longer field of view. */
 export function exposure(axis:Crossing|undefined,car:Point) {
+  if(axis?.viaduct){
+    const v=axis.viaduct
+    const t=Math.max(0,Math.min(1,axis.offset+car.x*axis.east+car.z*axis.south))
+    return {shelter:v.shelter+v.change*t,tunnel:0,compact:v.low+v.approach*t}
+  }
   if(!axis?.bay)return skyExposure
   const u=axis.offset+car.x*axis.east+car.z*axis.south
   const tunnel=smooth(Math.min(u-2909,3089-u)/15)

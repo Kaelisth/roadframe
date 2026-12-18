@@ -261,3 +261,22 @@ node --test tests/harbour.test.mjs tests/cruise.test.mjs
 - © IGN France，2026-12-17 获取，按 [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) 再使用。将 BD TOPO 建筑、BD ORTHO 影像、LiDAR HD 高程产品 MNT 和 MNS 转至统一米制坐标。0.5 m 指请求栅格的采样间距。部分区域经过插补、简化或缺测，地表和屋顶不能当作现场点云测量。隧道拟合内部标高。用法、单位和许可详见 [atlas](../../src/data/atlas/README.md)。
 - `harbour_blocks.py` 排除重复轮廓和赛道净空，用 OSM 墙线和 IGN 楼层、栅格特征合成体量。`marina.py` 按水域、码头和影像亮区推算停泊姿态。`jardins.py` 合并 OSM 单棵树和林冠簇。`riviera.py` 制作植被、遮挡和路网三通道材质控制图。赛道广告、看台、观众、建筑装饰、船型和临时设施为游戏演绎。
 - `tests/browser/harbour.py` 在生产包上运行，用 `--cup --laps 5` 检查五圈比赛，`--phone --weather rain` 检查窄屏和隧道遮雨，`--lifecycle` 检查装配中断并切回，`--blocked` 检查 Worker 不可用时的回退。模拟时钟推进所有物理步，渲染选定的检查点。该测试不测帧率。
+
+## 东京湾双层赛道
+
+`src/data/atlas/daiba` 是独立的离线包，在线游玩也使用本地打包的环线。玩家无需自行下载 GIS 文件。以下命令只用于重新构建，需在仓库根目录、装有 curl 的环境中执行。给缓存预留约 2 GB。
+
+```sh
+python -m pip install DracoPy numpy 'shapely>=2.1' pyproj scipy osmium Pillow rasterio mapbox-earcut pydelatin pypng
+mkdir -p ../tokyo-bay
+python scripts/geodata/daiba.py ../tokyo-bay --trace
+for layer in daiba shiodome daiba_water daiba_ground; do
+  python "scripts/geodata/$layer.py" ../tokyo-bay || exit 1
+done
+node --test tests/daiba.test.mjs tests/expressTraffic.test.mjs
+```
+
+- © OpenStreetMap contributors，ODbL 1.0，[BBBike 东京提取](https://download.bbbike.org/osm/bbbike/Tokyo/)，2026-12-12。`Tokyo.osm.pbf` 的 SHA-256 为 `d42d5bfd2bd957789ed8aee883842f8b8078ec368e302e157c8a8df78c390044`。按 OSM way ID 串接道路、海鸥线和岸线。镜像会更新，若切换快照请换空缓存，核对节点、首尾闭环、桥面净空、站台和港池。
+- 日本国土交通省 [Project PLATEAU](https://www.mlit.go.jp/plateau/open-data/) 2025 年港区、品川区、中央区、江东区三维城市模型，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。`tokyo_bay.py` 保存数据集 URI，`--trace` 从桥梁和交通表面提取高度样本。`daiba.py` 中的纵剖面控制点经过人工筛选，弯角、回转匝道、横断面、坡度、桥下余量和主跨抛物线都是游戏拟合值。
+- [日本国土地理院](https://maps.gsi.go.jp/development/ichiran.html) 的標高タイル与全国最新写真（シームレス），按 [PDL 1.0](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html) 使用。以 139.763° E、35.636° N 为公共米制原点，水面为 −4.37 m。`shiodome.py` 提取近景三角网格和远处屋面轮廓，过滤赛道侵入并采样色调。`daiba_water.py` 生成 DEM 远山、港池、驳岸与地表属性。`daiba_ground.py` 推断近景树冠、辅路和车位。没有在游戏中分发原始航片。
+- 码头装卸区沿 OSM 的两个集装箱码头方向布置，泊位、箱位、船型和班次均属场景设计。`tests/daiba.test.mjs` 直接对发布水域三角形及桥墩执行船体边界检测。`tests/browser/tokyoBay.py` 可在生产包上运行 `--course rainbow --cup --quality high --time night --weather rain --lifecycle` 或 `--course shibaura --phone --passes`。固定步长模拟手柄输入，采样真实渲染帧，结果不代表设备实时帧率。

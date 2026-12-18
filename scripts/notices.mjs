@@ -9,6 +9,16 @@ export async function notices() {
     '© Ministry of Land, Infrastructure, Transport and Tourism, Japan · Project PLATEAU\n' +
     'https://www.mlit.go.jp/plateau/open-data/ · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/\n' +
     'Converted from LoD2 buildings, aggregate floor colours and LoD3 transport geometry, simplified, clipped, reprojected and styled.',
+    'Tokyo Bay · © OpenStreetMap contributors · ODbL 1.0 · https://www.openstreetmap.org/copyright\n' +
+    'Tokyo extract from BBBike, Dec 2026 · https://download.bbbike.org/osm/bbbike/Tokyo/\n' +
+    '© Ministry of Land, Infrastructure, Transport and Tourism, Japan · Project PLATEAU\n' +
+    '3D City Model, 2025 · Minato, Shinagawa, Chuo and Koto · https://www.mlit.go.jp/plateau/open-data/\n' +
+    'CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/ · Geometry clipped, quantised and stylised by Roadframe.\n' +
+    '東京湾　出典：国土地理院ウェブサイト https://maps.gsi.go.jp/development/ichiran.html\n' +
+    '国土地理院の標高タイルと全国最新写真（シームレス）を加工して作成\n' +
+    'https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html · PDL 1.0\n' +
+    'Modified alignments, fictional traffic and fixtures. Derived GIS data and rebuild scripts at\n' +
+    'https://github.com/Kaelisth/roadframe/tree/main/src/data/atlas/daiba and /scripts/geodata.',
     'Port Hercule · © OpenStreetMap contributors · ODbL 1.0 · https://www.openstreetmap.org/copyright\n' +
     'Extract from Geofabrik · https://download.geofabrik.de/europe/monaco.html · Dec 2026.\n' +
     '© IGN France · BD TOPO®, BD ORTHO® and LiDAR HD terrain and surface grids accessed 17 December 2026.\n' +

@@ -46,6 +46,36 @@ class PlannerJob {
 
 export class CityRuns {
   readonly drift=new Drifting()
+  express?:import('./expressTraffic').ExpressTraffic
+  private dispatch?:Promise<void>
+  private bayTraffic(){
+    const track=this.circuit
+    if(!track||track==='monaco'||this.express?.name===track)return
+    if(this.dispatch)return this.dispatch
+    this.dispatch=import('./expressTraffic').then(({ExpressTraffic})=>{
+      const now=this.circuit
+      if(now&&now!=='monaco'&&this.driver)this.express=new ExpressTraffic(now,this.frame)
+    }).catch(()=>{}).finally(()=>{this.dispatch=undefined})
+    return this.dispatch
+  }
+  get passing(){return this.express?.round}
+  startPassing(){
+    const driver=this.driver,traffic=this.express
+    if(!driver||driver.recovering||driver.source!=='archive'||!traffic||traffic.name!==this.circuit)return false
+    const hit=this.index.resolve(driver.key,driver.x,driver.z)
+    const p=traffic.arc(hit?.crossing,driver)
+    if(!hit||!p)return false
+    const lane=traffic.active.road.at(p.s)
+    const o=traffic.origin
+    const start={...driver,key:hit.key,x:lane.x*o.scale+o.x,z:lane.z*o.scale+o.z,
+      heading:Math.atan2(lane.tx,-lane.tz),vx:0,vz:0,speed:0,steering:0,braking:false,
+      handbrake:false,sliding:false,deck:lane.y,axis:hit.crossing}
+    if(this.restore&&!this.restore(start))return false
+    this.cancel()
+    this.driver=start
+    traffic.start(p.s)
+    return true
+  }
   get circuit(){return this.stream.circuit}
   get position(){return this.driver}
   get readyToPlan(){
@@ -119,6 +149,12 @@ export class CityRuns {
     const driver=this.driver
     if (!driver || driver.recovering) return
     if(this.stream.circuit){
+      if(this.stream.circuit!=='monaco'){
+        const track=this.stream.circuit,revision=this.revision
+        const [{bayLap}]=await Promise.all([import('./bayCircuits'),this.bayTraffic()])
+        if(revision!==this.revision||track!==this.stream.circuit)return
+        return {sprint:bayLap(track,this.frame,this.index,driver),sights:[]}
+      }
       const sprint=qualifying(this.index.query(driver.x,driver.z,1800))
       return {sprint,sights:[]}
     }
@@ -197,6 +233,7 @@ export class CityRuns {
         start.x=p.x+off*Math.cos(start.heading)
         start.z=p.z+off*Math.sin(start.heading)
         start.key=p.key
+        start.layer=p.layer
         if(!this.restore(start)){
           start.x=p.x
           start.z=p.z
@@ -246,7 +283,11 @@ export class CityRuns {
   update(dt:number,driver?:Driver) {
     this.driver=driver
     const session=this.active
-    if(!session)this.drift.update(dt,driver)
+    if(this.circuit&&this.circuit!=='monaco'){
+      if(!this.express||this.express.name!==this.circuit)void this.bayTraffic()
+      else this.express.update(dt,driver,driver?.axis,!!session||!!this.drift.round)
+    }else if(this.express)this.express=undefined
+    if(!session&&!this.passing)this.drift.update(dt,driver)
     if (!session || session.stopped || !driver || dt<=0) return
     const race=this.race
     if(race) {
@@ -304,6 +345,7 @@ export class CityRuns {
     this.retries=0
   }
   cancel() {
+    if(this.express)this.express.round=undefined
     this.drift.reset()
     this.abort()
     this.active=undefined
@@ -313,5 +355,5 @@ export class CityRuns {
     this.startLine=undefined
     this.recorder=undefined
   }
-  reset() { this.cancel();this.driver=undefined }
+  reset() { this.cancel();this.driver=undefined;this.express=undefined }
 }

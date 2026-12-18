@@ -458,10 +458,15 @@ export class DrivingScene {
     this.dome.pixelScale(this.canvas.height)
     this.dome.mesh.position.copy(this.camera.position)
     const p = this.undercarriage
-    const waterDepth=stream.basinFrame(this.plaza.basin)||(this.inlet&&this.cover.tunnel<.1?-.126:0)
+    const waterDepth=stream.basinFrame(this.plaza.basin)||(this.inlet&&this.cover.tunnel<.1?(stream.circuit&&stream.circuit!=='monaco'?4.37:-.126):0)
     if(this.land?.survey.volcano)this.land.setLake(stream.lakeMaterial)
     const floor=this.ground
-    floor.geometry.userData.restrict?.(this.camera.position.x-floor.position.x,this.camera.position.z-floor.position.z,this.plaza.regional.z>3e7)
+    // Both sides of the Tokyo Bay shoreline are surveyed. The generic
+    // paving apron at -65 mm would cover its -125 mm quay and even
+    // fill the water directly below the car. Keep the fallback until
+    // the entire basin has been attached, and restore it on departure.
+    floor.visible=!this.land&&!(this.inlet&&stream.circuit&&stream.circuit!=='monaco')
+    if(floor.visible)floor.geometry.userData.restrict?.(this.camera.position.x-floor.position.x,this.camera.position.z-floor.position.z,this.plaza.regional.z>3e7)
     const visibility=this.weather==='fog'?0:this.weather==='rain'?.65:1
     this.fog.density=this.baseDensity*(1-visibility*(this.land?.46:.22*this.panorama))
     stream.sightline.update(this.camera, p.x, this.deck, p.z,!!this.lens)

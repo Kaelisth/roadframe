@@ -103,7 +103,7 @@ export interface TileData {
 }
 export interface TileJob {
   /** Isolate the closed event from public through traffic and live map revisions. */
-  circuit?:'monaco'
+  circuit?:import('../core/cities').CircuitId
   requestId: number
   planOnly?: boolean
   /** Authoring only. Export the original lane positions for survey registration. */

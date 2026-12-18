@@ -96,7 +96,9 @@ export class Structure {
   /** Only numeric data crosses the worker boundary. Re-create the
    * operations and materials in the receiving WebGL context. */
   components(){
-    const copy=({matrix,color,finish}:Component)=>({matrix,color,finish})
+    const copy=({matrix,color,finish}:Component)=>({
+      matrix:Float32Array.from(matrix),color:Float32Array.from(color),finish:Float32Array.from(finish),
+    })
     return {prism:copy(this.prism),pipe:copy(this.pipe)}
   }
   static components(parts:ReturnType<Structure['components']>){
@@ -137,6 +139,21 @@ export class Structure {
     set.matrix.push(ux*width,0,uz*width,0, dx,dy,dz,0, vx*depth,vy*depth,vz*depth,0,
       this.ox+a[0]+dx*.5,a[1]+dy*.5,this.oz+a[2]+dz*.5,1)
     set.add(color,glow,0)
+  }
+  /** Fit a model made in its own orthogonal plan to a survey point.
+   * Transform tangents as directions, only the last column as a point. */
+  site(x:number,z:number,yaw:number,emit:()=>void){
+    const start=[this.prism.matrix.length,this.pipe.matrix.length]
+    const c=Math.cos(yaw),s=Math.sin(yaw)
+    emit()
+    for(const [index,part] of [this.prism,this.pipe].entries()){
+      const mat=part.matrix
+      for(let i=start[index];i<mat.length;i+=4){
+        const a=mat[i],b=mat[i+2],w=mat[i+3]
+        mat[i]=c*a+s*b+w*x
+        mat[i+2]=c*b-s*a+w*z
+      }
+    }
   }
   /** Grade a completed span before uploading either instance buffer. Split
    * long horizontal deck runs into short chords. Every angled cable keeps

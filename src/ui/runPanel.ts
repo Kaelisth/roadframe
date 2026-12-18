@@ -3,6 +3,8 @@ import type { Division } from '../game/cup'
 import { allowance } from '../game/regularity'
 import { bindProfile,climbLabel,profileMarkup } from './profile'
 import { roadReading } from '../game/roadbook'
+import { passDiagram } from './passDiagram'
+import { passTime,passBands } from '../game/passBands'
 import { heatSeconds, levels } from '../game/drift'
 import type { Activity, Board, Trip } from '../game/itinerary'
 import { arrival, gates } from '../game/itinerary'
@@ -17,9 +19,9 @@ import { icon } from './icons'
 import './runPanel.css'
 import { cupDetails,groupName } from './cupPanel'
 
-type Mode=Activity|'cup'|'drift'|'rally'
-const names={sprint:'Time trial',cup:'Cup',rally:'Rally',delivery:'Delivery',explore:'Explore',drift:'Drift'}
-const symbols={sprint:'flag',cup:'cup',rally:'watch',delivery:'package',explore:'compass',drift:'steer'} as const
+type Mode=Activity|'cup'|'drift'|'rally'|'passes'
+const names={sprint:'Time trial',cup:'Cup',rally:'Rally',delivery:'Delivery',explore:'Explore',drift:'Drift',passes:'Overtake'}
+const symbols={sprint:'flag',cup:'cup',rally:'watch',delivery:'package',explore:'compass',drift:'steer',passes:'road'} as const
 const actionIcon={left:'turnLeft',right:'turnRight',straight:'straight',return:'uturn',arrive:'flag',stop:'brake'} as const
 const instruction={left:'Turn left',right:'Turn right',straight:'Continue',return:'Turn around',arrive:'Checkpoint',stop:'Stop here'}
 const racers={best:'Personal best',gold:'Gold pace',off:'Off'}
@@ -116,6 +118,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
   const section=bindProfile(root,signal,paintCourse,t)
   function paintCourse() {
     if (!modal.open || !chart.clientWidth) return
+    if(stage==='passes'){passDiagram(chart,runs.passing);return}
     if(stage==='drift'){
       const start=runs.position
       if(!start)return
@@ -179,6 +182,37 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     list.append(el)
   }
 
+  function renderPassing(){
+    const heat=runs.passing,express=runs.express
+    list.replaceChildren()
+    selected=undefined
+    go.disabled=!express||!runs.position||!!runs.position.recovering
+    retry.hidden=!heat||heat.ended==='changed'
+    other.disabled=false
+    chart.hidden=total.hidden=info.hidden=!runs.position
+    content(other.querySelector('span')!,t(heat&&!heat.ended?'End drive':'Free drive'))
+    content(go.querySelector('span')!,t(heat?heat.ended?'More drives':'Resume':'Start drive'))
+    content(hint,t(!express?loading?'Plotting a route…':'Traffic is unavailable on this road.':
+      heat?.ended==='changed'?'The street network changed. Choose a fresh route.':
+      heat?.ended?heat.improved?'New personal best':'Drive complete':
+      'Pass cleanly for 90 seconds. Alternate sides for a bonus. Contact, reversing or a reset breaks your streak.'))
+    if(heat){
+      row('✦',t('Round score'),String(heat.bank))
+      row('⇧',t('Clean passes'),String(heat.passes))
+      row('×',t('Best streak'),String(heat.bestChain))
+      row('−',t('Interruptions'),String(heat.contacts))
+    }else{
+      row('⇧',t('Clean pass'),'100–200 '+t('pts'))
+      row('⇄',t('Switch bonus'),'+35 '+t('pts'))
+      row('◆',t('Gold'),String(passBands.Gold))
+      row('◇',t('Silver')+' / '+t('Bronze'),passBands.Silver+' / '+passBands.Bronze)
+    }
+    if(express?.record)row('★',t('Personal best'),String(express.record))
+    total.textContent=t('Overtake')+'  ·  '+clockFace(passTime-(heat?.elapsed??0)).slice(0,4)
+    info.textContent=heat?.elapsed?t('Your line')+'   ·   '+t(heat.grade??'Clean passes')+'   /   '+heat.passes:
+      t('Switch bonus')+'   +35 '+t('pts')
+    paintCourse()
+  }
   function renderDrift() {
     const drift=runs.drift, heat=drift.round
     const done=heat?.ended==='done'
@@ -219,12 +253,15 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     retry.hidden=!runs.retriable
     if (live) stage=live.trip.cup?'cup':live.trip.regularity?'rally':live.trip.mode
     if (runs.drift.round)stage='drift'
-    const lock=!!live || !!runs.drift.round
+    if(runs.passing)stage='passes'
+    const passing=!!runs.circuit&&runs.circuit!=='monaco'
+    if(!passing&&stage==='passes')stage='sprint'
+    const lock=!!live || !!runs.drift.round || !!runs.passing
     const circuit=!!runs.circuit
     modal.classList.toggle('rf-circuit-day',circuit)
     content(select('#rf-runs-title'),t(circuit?'Circuit day':'City drives'))
     if(circuit&&(stage==='delivery'||stage==='explore'))stage='sprint'
-    lengthRow.hidden=!circuit||lock||stage==='drift'
+    lengthRow.hidden=!circuit||lock||stage==='drift'||stage==='passes'
     if(!lengthRow.hidden){
       content(lengthRow.querySelector('span')!,t('Lap distance'))
       lengthKeys.forEach((el,i)=>{
@@ -234,10 +271,11 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     }
     modal.classList.toggle('rf-run-result',lock)
     for (const tab of tabs) {
-      tab.hidden=circuit&&(tab.dataset.trip==='delivery'||tab.dataset.trip==='explore')
+      tab.hidden=tab.dataset.trip==='passes'?!passing:circuit&&(tab.dataset.trip==='delivery'||tab.dataset.trip==='explore')
       tab.disabled=lock && tab.dataset.trip!==stage
       tab.setAttribute('aria-pressed',String(tab.dataset.trip===stage))
     }
+    if (stage==='passes'){section.reset();renderPassing();return}
     if (stage==='drift'){section.reset();renderDrift();return}
     list.replaceChildren()
     rows=board && stage==='explore' ? [...(board.pin?[board.pin]:[]),...board.sights] : []
@@ -383,11 +421,17 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     if(selected&&!runs.active && runs.start(selected,true))modal.close()
   },{signal})
   retry.addEventListener('click',()=>{
-    if(stage==='drift'?runs.startDrift():runs.retry()){modal.close();return}
+    if(stage==='passes'?runs.startPassing():stage==='drift'?runs.startDrift():runs.retry()){modal.close();return}
     retry.hidden=true
     content(hint,t('The start is outside the current street network.'))
   },{signal})
   go.addEventListener('click',()=>{
+    if (stage==='passes'){
+      if(runs.passing?.ended){runs.cancel();stage='sprint';void load();return}
+      if(runs.passing||runs.startPassing())modal.close()
+      else content(hint,t('Traffic is unavailable on this road.'))
+      return
+    }
     if (stage==='drift'){
       if(runs.drift.round?.ended){runs.cancel();stage='sprint';void load();return}
       if(runs.drift.round || runs.startDrift())modal.close()
@@ -399,9 +443,26 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
   },{signal})
   button('close-drives').addEventListener('click',()=>modal.close(),{signal})
   modal.addEventListener('click',e=>{ if (e.target===modal) modal.close() },{signal})
-  function iconFor(name:keyof typeof actionIcon|'drift'|undefined,done=false) {
-    const next=done?'check':name==='drift'?'steer':name?actionIcon[name]:'flag'
+  function iconFor(name:keyof typeof actionIcon|'drift'|'passes'|undefined,done=false) {
+    const next=done?'check':name==='passes'?'road':name==='drift'?'steer':name?actionIcon[name]:'flag'
     if (next!==glyph) {turn.innerHTML=icon(next,18);glyph=next}
+  }
+  function showPassing(){
+    const h=runs.passing!
+    key.hidden=true
+    subtitle.hidden=timer.hidden=false
+    bar.hidden=!!h.ended
+    const lost=h.flash>0&&h.last<0
+    const done=h.ended==='done'
+    subtitle.dataset.delta=lost?'late':h.flash>0?'early':''
+    const change=lost?t('Chain lost'):h.flash>0?'+'+h.last+'  ·  '+t('Overtake'):t('Overtake')
+    content(title,t(h.ended==='changed'?'Route expired':done?h.improved?'New personal best':'Drive complete':
+      !h.elapsed?'Accelerate to start':change)+(h.elapsed&&!h.ended&&h.chain?'   ×'+h.chain:''))
+    content(subtitle,done?t(h.grade??'Finish')+'  ·  '+t('Clean passes')+' '+h.passes:
+      h.bank+' '+t('pts')+'  ·  '+t('Clean passes')+' '+h.passes)
+    content(timer,h.ended?String(h.bank):clockFace(passTime-h.elapsed).slice(0,4))
+    bar.style.transform=`scaleX(${(1-h.elapsed/passTime).toFixed(3)})`
+    iconFor('passes',!!h.ended)
   }
   function showDrift(){
     const d=runs.drift,r=d.round
@@ -499,7 +560,7 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
     toggle(paused:boolean) {
       if (modal.open) { modal.close();return }
       show(paused)
-      if (runs.active || runs.drift.round) { loading=false;render();return }
+      if (runs.active || runs.drift.round || runs.passing) { loading=false;render();return }
       offset=0
       if (pin()) stage='explore'
       void load()
@@ -518,12 +579,13 @@ export function bindRuns(root:HTMLElement,runs:CityRuns,paint:AtlasPaint,signal:
         content(countdown,race.countdown?String(race.countdown):t('Go!'))
       }
       const sliding=!s && !!(runs.drift.round || runs.drift.lit)
-      open.classList.toggle('is-guiding',!!s || sliding)
+      open.classList.toggle('is-guiding',!!s || sliding || !!runs.passing)
       open.classList.toggle('is-cruising',!!s?.touring)
       key.hidden=!!s; timer.hidden=!s;bar.hidden=!s||s.stopped
       subtitle.hidden=!s&&!street
       if (!s||s.stopped)subtitle.dataset.delta=''
-      if(sliding)showDrift()
+      if(runs.passing)showPassing()
+      else if(sliding)showDrift()
       else if (!s) {
         content(title,t(runs.circuit?'Circuit day':'City drives'));content(subtitle,street);iconFor(undefined)
       } else if(s.result && race){

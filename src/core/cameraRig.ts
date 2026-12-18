@@ -10,6 +10,8 @@ export type CameraMode = 'chase' | 'cockpit' | 'tiltshift'
 const viewpoints:Record<string,{fov:number;eye:number;side:number;lead:number;rise:number;back:number}>={
   paris:{fov:64,eye:1.61,side:0,lead:0,rise:1.65,back:6.93},
   'bay-bridge':{fov:51,eye:2.43,side:2.26,lead:.5,rise:.64,back:8.06},
+  rainbow:{fov:49,eye:1.816,side:-1.839,lead:.92,rise:.34,back:7.385},
+  shibaura:{fov:55,eye:2.351,side:1.548,lead:.794,rise:.174,back:7.355},
   monaco:{fov:54,eye:1.739,side:-2.21,lead:1.52,rise:-.514,back:6.674},
   skyway:{fov:48,eye:2.26,side:-2.21,lead:.58,rise:.53,back:8.66},
   eastbound:{fov:56,eye:1.64,side:1.53,lead:1.04,rise:.09,back:7.86},
@@ -159,7 +161,7 @@ export class CameraRig {
         if(compact){
           this.eye.y=Math.min(this.eye.y,car.y+4.15+(1-compact)*8)
         }
-        if(compact&&this.crossing){
+        if(compact&&this.crossing?.bay&&this.crossing.transverse!==undefined){
           // The Bay Bridge has its own surveyed transverse chart.
           const axis=this.crossing,e=axis.east,n=axis.south
           const across=(car.x-this.eye.x)*n+(this.eye.z-car.z)*e
@@ -198,7 +200,9 @@ export class CameraRig {
         if(compact){
           // A miniature from directly overhead would show only the upper
           // carriageway or the hill. Drop behind the car before the portal.
-          const dx=-s*14.63,dz=c*14.63
+          const bend=Math.min(1,Math.abs(this.crossing?.viaduct?.bend??0)*19)
+          const back=14.63-6.75*bend*bend*(3-2*bend)
+          const dx=-s*back,dz=c*back
           this.eye.x+=(dx-x)*compact
           this.eye.z+=(dz-z)*compact
           this.eye.y-=(y-4.17)*compact
@@ -206,6 +210,21 @@ export class CameraRig {
         targetFov = 29+6*compact
         break
       }
+    }
+    // The SF and Tokyo crossings have unrelated local coordinate
+    // systems. The latter encodes progress in fractions of a chord.
+    const ribbon=this.crossing
+    if(ribbon?.viaduct&&ribbon.transverse!==undefined&&(this.mode==='chase'||this.mode==='tiltshift'&&compact>.94)){
+      const {east:e,south:n,transverse:v}=ribbon
+      const k=1/Math.hypot(e,n)
+      const across=(v+this.eye.z*e-this.eye.x*n)*k
+      const u=((this.eye.x-car.x)*e+(this.eye.z-car.z)*n)*k
+      const centre=Math.max(-5,Math.min(5,(ribbon.viaduct.bend??0)*u*u*.5))
+      const half=Math.max(1.44,roadWidth*.5-.64),error=across-centre
+      const blend=this.mode==='chase'?Math.max(0,1-this.inspecting*(1-compact)):Math.min(1,(compact-.94)/.06)
+      const excess=(error-Math.max(-half,Math.min(half,error)))*k*blend
+      this.eye.x+=n*excess
+      this.eye.z-=e*excess
     }
     const lap=this.grade?.lap
     if(lap&&this.mode!=='cockpit'&&(this.mode==='chase'||compact>.972))lap.confine(this.eye)
