@@ -20,7 +20,7 @@ import { RainField } from '../visuals/weather'
 import { CinematicPost, protectHighlights } from '../visuals/cinematicPass'
 import { fitRoadAA } from '../visuals/roadAA'
 import { pixelRatio, ResolutionBudget, type Quality } from '../visuals/quality'
-import { PhotoLens, photoRatio } from './photo'
+import { PhotoLens, photoRatio, skyInPrint } from './photo'
 import { OrbitInput } from './orbit'
 import { hillside } from './hillside'
 import { elevated, type Crossing } from '../map/eastRiver'
@@ -512,10 +512,14 @@ export class DrivingScene {
     this.renderer.info.reset()
     this.groundLight.moving.render(this.renderer)
     this.dome.pixelScale(this.canvas.height)
-    this.dome.prepare(this.renderer,this.camera.position,print)
     this.dome.mesh.position.copy(this.camera.position)
     const p = this.undercarriage
     const waterDepth=stream.basinFrame(this.plaza.basin)||(this.inlet&&this.cover.tunnel<.1?(stream.atlantic?.022:stream.circuit&&stream.circuit!=='monaco'?4.37:-.126):0)
+    // Downward drone photographs can reuse the preview sky. Its shadow
+    // transport still runs. Keep print-quality skies in planar reflections.
+    const sky=print && (!this.lens?.flight || waterDepth || wet&&this.camera.position.y-this.deck<22 ||
+      skyInPrint(this.camera))
+    this.dome.prepare(this.renderer,this.camera.position,!!sky)
     if(this.land?.survey.volcano)this.land.setLake(stream.lakeMaterial)
     const floor=this.ground
     // Both sides of the Tokyo Bay shoreline are surveyed. The generic

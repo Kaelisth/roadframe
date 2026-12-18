@@ -10,7 +10,9 @@ import { Scene, Vector3 } from 'three'
 import type { PhotoLens } from './core/photo'
 import { Startup, useMapMode } from './core/startup'
 import { AtlasPaint } from './ui/atlasPaint'
-import { LocalFrame } from './core/geo'
+import { LocalFrame, SPAWN } from './core/geo'
+import { Flight } from './core/drone'
+import { Airspace } from './map/airspace'
 import type { Destination } from './core/cities'
 import { departure } from './core/departure'
 import { DrivingScene, type CameraMode } from './core/scene'
@@ -165,6 +167,12 @@ function start(boot: Startup) {
     drawHud()
   }
 
+  let lastSurvey=-1
+  function airspace(anchor:Vector3) {
+    lastSurvey=index.revision
+    return new Airspace(anchor,frame,stream.activeTiles(),stream.grade)
+  }
+
   const hud = createHud(document.querySelector<HTMLElement>('#ui')!, {
     passport,
     renderer:view?.renderer,output:view?.output,
@@ -199,6 +207,13 @@ function start(boot: Startup) {
       debug.show(false)
       guidance?.dispose()
       return photo
+    },
+    launchDrone(){
+      const anchor=hike?.active?hike.point:car.position
+      const area=airspace(anchor)
+      const origin=city.id==='tokyo'&&stream.grade?.valley?frame.toLocal(SPAWN.lon,SPAWN.lat):undefined
+      return new Flight(area,hike?.active?hike.active.aim:car.heading,
+        origin?{x:origin.x-anchor.x,z:origin.z-anchor.z}:undefined)
     },
     showPhotoCar() {
       if(!photo) return
@@ -519,6 +534,11 @@ function start(boot: Startup) {
     updateStream()
     if (!photo&&!walking) debug.update(car.position.x, car.position.z,stream.grade)
     view?.setGrade(stream.grade)
+    const pilot=photo?.flight
+    if(pilot && !document.hidden && !pilot.paused){
+      if(lastSurvey!==index.revision)pilot.survey(airspace(hike?.active?hike.point:car.position))
+      pilot.step(dt)
+    }
     if(walking&&hike&&scenery?.coast&&stream.grade?.coast){
       const pose=stream.grade.coast.pose
       if(!paused&&!document.hidden)hike.update(dt,scenery.coast.seconds,gamepad)

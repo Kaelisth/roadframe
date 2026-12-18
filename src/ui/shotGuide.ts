@@ -48,7 +48,7 @@ export function bindGuide(dialog:HTMLDialogElement,actions:StudioActions,signal:
   let enabled=false
   function inspect() {
     const s=state(),lens=getLens()
-    if(!s || !lens || s.mode==='mock')return
+    if(!s || !lens || lens.flight || s.mode==='mock')return
     const pose=actions.photoPose()
     if(!pose.source || pose.source==='mock') return
     const result=finder.inspect(s.city.id,pose.lon,pose.lat,pose.altitude,s.preset,s.weather,pose.aspect,lens)

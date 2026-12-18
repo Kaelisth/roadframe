@@ -1,6 +1,7 @@
 import type { Album,ShotInfo } from '../game/album'
 import type { Passport } from '../game/passport'
 import type { Source } from '../map/types'
+import { bindFlight,flightPanel } from './flight'
 import { bindGuide,shotGuide } from './shotGuide'
 import { lensLimits,skyLimits, type LensKey, type PhotoLens } from '../core/photo'
 import type { HudState } from './hud'
@@ -14,6 +15,7 @@ export interface StudioActions {
   photoPose():{altitude:number;lat:number;lon:number;aspect:number;source?:Source}
   photoReady():void
   beginPhoto():PhotoLens|undefined
+  launchDrone():import('../core/drone').Flight
   showPhotoCar():void
   endPhoto():void
   exposeFrame():HTMLCanvasElement|undefined
@@ -49,6 +51,7 @@ export const studioMarkup=`<dialog class="rf-studio" aria-label="Photo mode">
     </nav>
   </header>
   ${shotGuide}
+  ${flightPanel}
   <small role="status" data-film-hint>Drag to orbit. Pinch or scroll to zoom. Tap to hide tools.</small>
   <div class="rf-film-foot">
     <div class="rf-film-row">
@@ -101,7 +104,10 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   let tap:Point|undefined
   const proof=(active:boolean)=>{
     dialog.classList.toggle('rf-proof',active)
-    if(active)area.focus({preventScroll:true})
+    if(active){
+      area.focus({preventScroll:true})
+      if(flight.touched)flight.stop()
+    }
   }
   let lens:PhotoLens|undefined
   let saved:Pick<PhotoLens,Exclude<LensKey,keyof typeof skyLimits>|'yaw'|'elevation'>
@@ -112,6 +118,22 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   let lastLight=''
   let captured:{info:ShotInfo;png:Blob}|undefined
   const guide=bindGuide(dialog,actions,signal,t,state,()=>lens,()=>{status.textContent=''})
+  const flight=bindFlight(dialog,actions,signal,()=>lens,t,()=>{
+    labels()
+    status.textContent=t(lens?.flight?'WASD move · Q/E altitude · Drag to aim':hint)
+    status.classList.remove('rf-framing-tip')
+    void status.offsetWidth
+    status.classList.add('rf-framing-tip')
+    area.focus({preventScroll:true})
+    choose('fov')
+  })
+  const altLabels={distance:'Height',rise:'Pitch',shift:'Bearing'} as const
+  function dialName(key:LensKey){
+    return lens?.flight && key in altLabels ? altLabels[key as keyof typeof altLabels] : dials[key]
+  }
+  function labels(){
+    for(const el of dialList)el.textContent=t(dialName(el.dataset.dial as LensKey))
+  }
   const keep=button('keep')
   const label=keep.querySelector('span')!,receipt=get('[data-kept]')
 
@@ -161,8 +183,11 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     keep.disabled=false
     label.textContent=t('Keep')
     shutter.disabled=false
+    dialog.removeAttribute('aria-busy')
+    get('.rf-air').inert=get('.rf-hovercraft').inert=false
   }
   function finish() {
+    flight.stop()
     pointers.clear()
     tap=undefined
     proof(false)
@@ -177,7 +202,7 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   function redraw() {
     if (!lens) return
     if(dialog.open && preview.hidden)guide.update()
-    const v=lens[current]
+    const v=lens.value(current)
     slider.value=String(v)
     output.value=current==='distance'?v.toFixed(1)+' m':current==='ev'?(v>0?'+':'')+v.toFixed(1)+' EV':
       current==='hours'?(v>0?'+':'')+v.toFixed(1)+' h':
@@ -193,16 +218,16 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     get('[data-panel=sky]').hidden=!sky
     get('[data-dial=fov]').parentElement!.hidden=sky
     for(const item of dialList) item.setAttribute('aria-pressed',String(item.dataset.dial===key))
-    const [min,max,step]=lensLimits[key]
+    const [min,max,step]=lens?.limits(key)??lensLimits[key]
     slider.min=String(min)
     slider.max=String(max)
     slider.step=String(step)
-    slider.setAttribute('aria-label',t(dials[key]))
+    slider.setAttribute('aria-label',t(dialName(key)))
     redraw()
   }
   function adjust(by:number) {
     if(!lens) return
-    lens.set(current,lens[current]+by*lensLimits[current][2])
+    lens.set(current,lens.value(current)+by*lens.limits(current)[2])
     redraw()
   }
   function lighting() {
@@ -216,9 +241,21 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     if(!details) return
     const ticket=++generation
     shutter.disabled=true
+    get('.rf-air').inert=true
+    get('.rf-hovercraft').inert=true
+    flight.stop()
+    if(lens.flight)lens.flight.paused=true
     status.classList.remove('rf-framing-tip')
     status.textContent=t('Developing photo…')
+    dialog.setAttribute('aria-busy','true')
     try {
+      // Let the progress indication reach the compositor before the
+      // synchronous WebGL draw and transfer to a detached 2D canvas.
+      await new Promise<void>(done=>{
+        const timer=window.setTimeout(()=>{cancelAnimationFrame(frame);done()},96)
+        const frame=requestAnimationFrame(()=>{clearTimeout(timer);window.setTimeout(done,0)})
+      })
+      if(ticket!==generation || !dialog.open || signal.aborted)return
       const shot=guide.snapshot()
       const print=actions.exposeFrame()
       if (!print) throw new Error('Capture unavailable')
@@ -243,10 +280,16 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     } catch {
       if(ticket===generation) status.textContent=t('Photo unavailable. Try again.')
     } finally {
-      if(ticket===generation) shutter.disabled=false
+      if(ticket===generation) {
+        shutter.disabled=false
+        dialog.removeAttribute('aria-busy')
+        get('.rf-air').inert=get('.rf-hovercraft').inert=false
+        if(lens?.flight)lens.flight.paused=!preview.hidden
+      }
     }
   }
   function back() {
+    if(lens?.flight)lens.flight.paused=false
     clearPrint()
     shutter.focus({preventScroll:true})
   }
@@ -281,7 +324,11 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   click('shutter',()=>void shoot())
   click('reset',()=>{
     if(!lens) return
-    Object.assign(lens,saved)
+    if(lens.flight){
+      flight.stop()
+      lens.fov=lens.flight.reset(0)
+      lens.roll=lens.aperture=lens.ev=0
+    } else Object.assign(lens,saved)
     lens.resetSky()
     lens.showCar=true
     actions.showPhotoCar()
@@ -301,8 +348,9 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     if(tap&&span(tap,pos)>6)tap=undefined
     if (pointers.size===2) {
       const other=Array.from(pointers.values()).find(p=>p!==last)!
-      lens.set('distance',lens.distance*span(last,other)/Math.max(1,span(pos,other)))
-      choose('distance')
+      const zoom=lens.flight?'fov':'distance'
+      lens.set(zoom,lens.value(zoom)*span(last,other)/Math.max(1,span(pos,other)))
+      choose(zoom)
     } else {
       const factor=274/Math.max(468,Math.min(1260,area.clientWidth))
       lens.orbit((last.x-pos.x)*factor,(pos.y-last.y)*factor*.68)
@@ -320,8 +368,9 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   area.addEventListener('wheel',e=>{
     if(!lens) return
     e.preventDefault()
-    lens.set('distance',lens.distance*Math.exp(Math.min(1,Math.max(-1,e.deltaY*.00125))))
-    choose('distance')
+    const zoom=lens.flight?'fov':'distance'
+    lens.set(zoom,lens.value(zoom)*Math.exp(Math.min(1,Math.max(-1,e.deltaY*.00125))))
+    choose(zoom)
   },{signal,passive:false})
   dialog.addEventListener('cancel',e=>{
     if (!preview.hidden) {e.preventDefault();back()}
@@ -330,7 +379,8 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
   dialog.addEventListener('keydown',e=>{
     if (!lens || e.ctrlKey || e.altKey || e.metaKey) return
     if(e.code==='KeyK') {e.preventDefault();dialog.close();return}
-    if(!preview.hidden) return
+    if(!preview.hidden || shutter.disabled) return
+    if(flight.key(e)){e.preventDefault();return}
     if(e.code==='KeyH'){e.preventDefault();if(!e.repeat)proof(!dialog.classList.contains('rf-proof'));return}
     if(e.code==='KeyT') {e.preventDefault();lighting();return}
     if(e.code==='Enter' && !(e.target instanceof HTMLButtonElement)) {e.preventDefault();void shoot();return}
@@ -340,7 +390,12 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
     guide.update()
   },{signal})
   function update() {
-    if(lens && preview.hidden)guide.update()
+    if(lens && preview.hidden){
+      if(lens.flight){
+        flight.update()
+        if(current in altLabels)redraw()
+      }else guide.update()
+    }
     const preset=state()?.preset
     if(preset && preset!==lastLight) {
       button('light').innerHTML=icon(preset,19)
@@ -362,6 +417,8 @@ export function bindStudio(root:HTMLElement,actions:StudioActions,signal:AbortSi
         rise:lens.rise,shift:lens.shift,ev:0,roll:0,aperture:0}
       const details=state()
       get('[data-dial=aperture]').hidden=!details?.cinematic || details.quality==='fast'
+      flight.mode()
+      labels()
       status.textContent=guide.begin()?'':t(hint)
       status.classList.add('rf-framing-tip')
       update()

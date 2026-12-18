@@ -1,3 +1,4 @@
+import { flightLimits,type Axis,type Flight } from './drone'
 import { Vector3, type PerspectiveCamera } from 'three'
 
 const rad=Math.PI/180
@@ -46,6 +47,26 @@ export class PhotoLens {
   focus=7.7
   readonly projectionFov:number
   private readonly onFoot?:Vector3
+  flight?:Flight
+  private previous?:{fov:number;roll:number;aperture:number}
+
+  fly(pilot?:Flight){
+    this.flight?.stop()
+    if(this.previous)Object.assign(this,this.previous)
+    this.previous=undefined
+    this.flight=pilot
+    if(!pilot)return
+    this.previous={fov:this.fov,roll:this.roll,aperture:this.aperture}
+    this.fov=pilot.reset(0)
+    this.roll=this.aperture=0
+  }
+
+  value(k:LensKey){
+    return this.flight && k in flightLimits ? this.flight.dial(k as Axis) : this[k]
+  }
+  limits(k:LensKey){
+    return this.flight && k in flightLimits ? flightLimits[k as Axis] : lensLimits[k]
+  }
 
   constructor(camera:PerspectiveCamera,car:Vector3,heading:number,onFoot=false) {
     this.projectionFov=camera.fov
@@ -79,6 +100,7 @@ export class PhotoLens {
     this.rise=Math.asin(f.y)/rad+this.elevation
   }
   set(k:LensKey,v:number) {
+    if(this.flight && k in flightLimits)return this.flight.set(k as Axis,v)
     const [min,max]=lensLimits[k]
     if(!Number.isFinite(v))return
     const value=clamp(v,min,max)
@@ -113,6 +135,12 @@ export class PhotoLens {
     // In that case pitch up just far enough for the complete disc to
     // rise above the mist. For a steep top-down view lower the boom too.
     const minPitch=Math.asin(Math.min(.96,Math.sin(4.5*rad)*Math.hypot(x,y,1)/Math.hypot(y,1)))-Math.atan(y)
+    if(this.flight){
+      const tilt=Math.max(minPitch,this.flight.inclination)
+      this.flight.set('rise',tilt/rad)
+      this.placeDisc(this.flight.angle,tilt,x,y)
+      return
+    }
     if(this.rise*rad-pitch()<minPitch){
       let boom=Math.min(79,lensLimits.rise[1]-minPitch/rad)
       if(this.showCar){
@@ -126,16 +154,20 @@ export class PhotoLens {
       this.set('rise',(minPitch+pitch())/rad)
     }
     const tilt=clamp(this.rise*rad-pitch(),-1.55,1.55)
+    this.placeDisc((this.yaw+this.shift)*rad,tilt,x,y)
+  }
+  private placeDisc(angle:number,tilt:number,x:number,y:number){
     const flat=Math.cos(tilt)-y*Math.sin(tilt)
     const up=Math.sin(tilt)+y*Math.cos(tilt)
-    this.set('azimuth',((this.yaw+this.shift+Math.atan2(x,flat)/rad)%360+360)%360)
+    this.set('azimuth',(((angle+Math.atan2(x,flat))/rad)%360+360)%360)
     this.set('altitude',Math.atan2(up,Math.hypot(x,flat))/rad)
   }
   orbit(horizontal:number,vertical:number) {
+    if(this.flight)return this.flight.turn(horizontal,vertical)
     this.yaw=wrap(this.yaw+horizontal)
     this.elevation=clamp(this.elevation+vertical,-3,79)
   }
-  compose(camera:PerspectiveCamera,car:Vector3) {
+  private groundCamera(camera:PerspectiveCamera,car:Vector3) {
     const t=this.yaw*rad
     const p=this.elevation*rad
     const xz=this.distance*Math.cos(p)
@@ -150,6 +182,10 @@ export class PhotoLens {
     this.at.y+=.8
     this.focus=Math.max(.75,this.at.sub(camera.position).dot(d))
     camera.lookAt(this.at.copy(camera.position).add(d))
+  }
+  compose(camera:PerspectiveCamera,car:Vector3) {
+    if(this.flight)this.focus=this.flight.compose(camera,car)
+    else this.groundCamera(camera,car)
     if(this.roll) camera.rotateZ(this.roll*rad)
     if (camera.fov!==this.fov) {
       camera.fov=this.fov
@@ -157,6 +193,14 @@ export class PhotoLens {
     }
     camera.updateMatrixWorld()
   }
+}
+
+/** Highest Y among the four corner rays before normalization. Account
+ * for banked framing and very wide crops; no probe readback is needed. */
+export function skyInPrint(camera:PerspectiveCamera){
+  const m=camera.matrixWorld.elements
+  const half=Math.tan(camera.fov*rad*.5)/camera.zoom
+  return -m[9]+half*(Math.abs(m[5])+camera.aspect*Math.abs(m[1]))>-.035
 }
 
 /** Supersample the actual drawing buffer only for the shutter frame.

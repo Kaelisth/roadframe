@@ -183,3 +183,15 @@
   .rf-film-bar [data-lens=sky] span {display:none}
   .rf-film-bar button {width:34px}
 }
+
+.rf-studio[aria-busy=true] {cursor:progress}
+.rf-studio[aria-busy=true] > :not([data-film-hint]) {pointer-events:none;visibility:hidden}
+.rf-studio[aria-busy=true] [data-film-hint] {
+  position:absolute;inset:auto auto calc(var(--rf-below) + 13%) 50%;transform:translateX(-50%);
+  border-radius:32px;padding:11px 18px;background:#0c1626e8;border:1px solid #edf4ff44;white-space:nowrap;
+  display:flex;gap:10px;align-items:center;font-size:13px
+}
+.rf-studio[aria-busy=true] [data-film-hint]:before {
+  content:"";width:15px;height:15px;border-radius:50%;border:2px solid #e5f3ff40;
+  border-top-color:#ff985e;animation:rf-turn 1s linear infinite
+}

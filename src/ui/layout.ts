@@ -125,6 +125,7 @@ function help() {
       <div><dt>Toggle telemetry</dt><dd><kbd>H</kbd></dd></div>
       <div><dt>Cycle lighting</dt><dd><kbd>T</kbd></dd></div>
       <div class="rf-studio-key"><dt>Photo mode</dt><dd><kbd>K</kbd></dd></div>
+      <div class="rf-studio-key"><dt>Drone in photo mode</dt><dd><kbd>N</kbd></dd></div>
       <div class="rf-studio-key"><dt>3D workshop</dt><dd><kbd>I</kbd></dd></div>
       <div class="rf-trail-key" hidden><dt>Eldhusøya walk</dt><dd><kbd>F</kbd></dd></div>
       <div><dt>Hide / show HUD</dt><dd><kbd>P</kbd></dd></div>

@@ -271,3 +271,36 @@ test('aerial inspection keeps glass, street props and the aperture at coherent r
   c.fov=18;c.updateProjectionMatrix();v.update(c,.0035)
   assert.ok(v.fixture(0,1,19,94,false))
 })
+
+test('all three Shibuya departure orbits keep the line to the crossing clear of measured roofs',async()=>{
+  const {Airspace}=await load('map/airspace')
+  const {Flight}=await load('core/drone')
+  const {buildLive}=await load('workers/decode')
+  const tiles=Array.from(surveys,([key,p])=>buildLive({
+    ...surveyJob(key,p),buildings:undefined,planOnly:true,
+  }))
+  const anchor={x:3.35,y:.35,z:-1}
+  const grid=new Airspace(anchor,frame,tiles)
+  const pilot=new Flight(grid,0,{x:-anchor.x,z:-anchor.z})
+  for(let i=0;i<3;i++){
+    pilot.reset(i)
+    pilot.circle()
+    let blocked=0,furthest=0
+    const start=pilot.point.clone()
+    for(let j=0;j<430;j++){
+      pilot.step(.1)
+      const p=pilot.point
+      furthest=Math.max(furthest,p.distanceTo(start))
+      assert.ok(p.y>grid.floor(p.x,p.z)+5.998)
+      for(let line=8;line<=40;line++){
+        const t=line/40
+        if(grid.floor(p.x*t,p.z*t)>t*p.y){
+          blocked++
+          break
+        }
+      }
+    }
+    assert.ok(furthest>110)
+    assert.equal(blocked,0,`station orbit ${i}`)
+  }
+})
