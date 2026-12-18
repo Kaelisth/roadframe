@@ -49,9 +49,9 @@ export class AvenueTrees {
   private z=Infinity
   private high=true
   private distant:boolean
-  constructor(private parent:Group,id:TreeChart|Inventory) {
-    this.distant=typeof id!=='string'&&!!id.distant
-    this.trees=inventory(id)
+  constructor(private parent:Group,id:TreeChart|Inventory|ReturnType<typeof inventory>) {
+    this.distant=typeof id!=='string'&&!Array.isArray(id)&&!!id.distant
+    this.trees=Array.isArray(id)?id:inventory(id)
     this.material.name='Plane, lime and cherry · measured canopy'
     this.material.onBeforeCompile=shader=>{
       trainCrown(shader,this.wind,this.bark)

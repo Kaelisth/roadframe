@@ -50,7 +50,7 @@ function course(code,model,t){
   const site=departureByName(code),id=site.id
   const frame=new LocalFrame(site.lon,site.lat)
   if(id==='fuji'||id==='furka'||id==='bixby'||id==='iroha'||id==='monument')installRelief(decodeRelief(id,read('relief/'+id)))
-  let terrain=site.circuit==='monaco'?Grade.circuit(frame):Grade.at(frame)
+  let terrain=site.circuit==='monaco'?Grade.circuit(frame):Grade.at(frame,id==='tokyo')
   const tiles=unpackDistrict(read('atlas/'+id))
   let emit,key=''
   const active=new Map()
@@ -68,7 +68,7 @@ function course(code,model,t){
       const tile={x,y,z:15},sourceId={x:x>>1,y:y>>1,z:14}
       const data=tiles.get((sourceId.y<<14)+sourceId.x)
       if(!site.circuit)assert.ok(data)
-      const job={source:'archive',id:tile,sourceId,size:frame.tileGroundSize(tile),planOnly:true}
+      const job={source:'archive',id:tile,sourceId,size:frame.tileGroundSize(tile),planOnly:true,valley:id==='tokyo'}
       const {centerlines}=site.circuit?circuitTile({...job,circuit:site.circuit}):buildLive({...job,bytes:data.slice().buffer})
       emit({type:'load',tile,source:'archive',lines:centerlines})
       active.set(x+'/'+y,tile)
@@ -77,14 +77,14 @@ function course(code,model,t){
   }
   stepWindow(0,0)
   const constraint=new RoadConstraint(index,CAR_HALF_WIDTH)
-  constraint.reset(site.laneOffset,id)
+  constraint.reset(site.laneOffset,id==='tokyo'?code:id)
   const car=carFixture(t)
   car.configure(model,site.driveSide)
   car.reset(site.heading)
   for(let i=0;i<21;i++)car.update(.05,constraint,terrain)
   const state=()=>({x:car.position.x,z:car.position.z,heading:car.heading,layer:constraint.road?.line.layer,
     speed:car.speed,sliding:constraint.sliding,source:'archive',key:constraint.road?.key,model,steering:car.steering,
-    deck:constraint.road?.crossing?.bay?car.position.y:car.deck,absolute:!!constraint.road?.crossing?.bay,
+    deck:constraint.road?.crossing?.bay?car.position.y:car.roadHeight,absolute:!!constraint.road?.crossing?.bay,
     recovering:constraint.recovering,driveSide:site.driveSide})
   const origin=state(),stage=stageAt(frame,origin)
   const roads=index.query(origin.x,origin.z,id==='monument'||stage?.continuation==='bay'?5300:1800)
@@ -102,7 +102,7 @@ function course(code,model,t){
       p.x+=d.x;p.z+=d.z
       runs.shift(d.x,d.z)
       constraint.shift(d.x,d.z)
-      terrain=Grade.at(frame)
+      terrain=Grade.at(frame,id==='tokyo')
     }
     stepWindow(p.x,p.z)
     return d
@@ -111,6 +111,7 @@ function course(code,model,t){
 }
 
 for(const [code,model,length,gates] of [
+  ['shuto','gt',1251,9],['meiji','gt',1433,10],
   ['monument','s72',4831,7],['iroha','apex',4433,29],['bixby','spyder',1528,4],['rocky-creek','gt',1610,5],
   ['tenjo','r4',4624,12],['brooklyn','gt',706,4],['manhattan-bridge','r4',1343,6],['gate','apex',1190,4],['fuji','spyder',962,4],
 ]) test(`${code} · drive the real road graph on analog inputs, cross every control and brake to rest`,t=>{
@@ -128,7 +129,7 @@ for(const [code,model,length,gates] of [
     const input=runs.cruiseInput(dt,false)
     assert.ok(input,`cruise dropped at ${session.guide.cursor}`)
     car.setAnalog(input)
-    if(code==='tenjo')advance(dt)
+    if(code==='tenjo'||code==='shuto'||code==='meiji')advance(dt)
     else car.update(dt,constraint,terrain)
     const driver=state()
     runs.update(dt,driver)
@@ -136,7 +137,8 @@ for(const [code,model,length,gates] of [
     const along=locate(route,driver,session.guide.cursor)
     worst=Math.max(worst,along.offset)
     assert.ok(!driver.sliding && !driver.recovering,`${session.guide.cursor} ${JSON.stringify(driver)}`)
-    assert.ok(Math.abs(driver.deck)<1)
+    if(code==='shuto')assert.equal(constraint.road.crossing?.shuto,'main',String(session.guide.cursor))
+    else assert.ok(Math.abs(car.deck)<1)
     assert.equal(session,runs.active)
   }
   assert.ok(worst<(code==='iroha'?1:2.4),worst+' m')

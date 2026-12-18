@@ -51,7 +51,7 @@ test('each of fourteen compressed OSM districts supplies local tiles and a driva
   assert.equal(new Set(DEPARTURES.map(d=>d.id)).size,15)
   for(const city of OSM_DISTRICTS) {
     assert.ok(hasDistrict(city.id))
-    assert.equal(district(city.id).size,city.id==='monument'||city.id==='furka'?25:ROAD_TRIPS.includes(city)||city.id==='fuji'||city.id==='brooklyn'?9:city.id==='san-francisco'?24:city.id==='gate'?6:4)
+    assert.equal(district(city.id).size,city.id==='monument'||city.id==='furka'?25:ROAD_TRIPS.includes(city)||city.id==='fuji'||city.id==='brooklyn'||city.id==='tokyo'?9:city.id==='san-francisco'?24:city.id==='gate'?6:4)
     assert.ok(preferArchive(city.id,'atlas'))
     assert.ok(!preferArchive(city.id,'mock'))
     const {roads}=streets(city)

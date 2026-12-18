@@ -58,6 +58,12 @@ function connected(a: RoadHit, b: RoadHit, x: number, z: number, halfCar: number
   // Include the *corners* of the intersecting corridors as well as their
   // centre. A car hugging a kerb may be farther than either half-width away.
   const rA = Math.max(0,a.width*.5-halfCar), rB = Math.max(0,b.width*.5-halfCar)
+  // At shallow motorway forks the taper remains a single piece of
+  // asphalt for several car lengths. A driver can change lanes anywhere
+  // in that overlap, but cannot transfer to the oncoming carriageway.
+  if(sameLayer&&a.crossing?.shuto&&b.crossing?.shuto&&a.crossing.shuto!==b.crossing.shuto&&
+      a.directionX*b.directionX+a.directionZ*b.directionZ>.86&&
+      a.distance<=rA+stepLength&&b.distance<=rB+stepLength)return true
   const reach = (sameLayer ? Math.hypot(rA,rB)+JOIN_EPSILON : Math.min(rA,rB)+.05) + stepLength
   function endpoint(px: number, pz: number, node: boolean, vertex: boolean, other: RoadHit) {
     if (!near(px, pz, x, z, reach)) return false
@@ -197,6 +203,14 @@ export class RoadConstraint {
     // location. Do not carry this offset into the first live street selection.
     const origin = !this.requested && this.departure ? this.departure : m
     let hit = this.index.nearest(origin.x, origin.z)
+    if(this.startDistrict==='shuto'&&!this.requested&&!this.driven&&hit?.source!=='mock'){
+      // Surface streets and the expressway occupy the same map pixels.
+      // Prefer the signed route at this authored portal only.
+      const dx=Math.sin(origin.heading),dz=-Math.cos(origin.heading)
+      const upper=this.index.query(origin.x,origin.z,6).filter(r=>r.crossing?.shuto==='main'&&
+        r.distance<=5&&r.directionX*dx+r.directionZ*dz>.8)
+      hit=upper.sort((a,b)=>a.distance-b.distance)[0]??hit
+    }
     if(hit?.crossing?.bay&&!this.requested&&!this.driven){
       // The two tunnel drives have identical projected positions. Select
       // the signed deck before applying the one-way spawn heading.
@@ -293,7 +307,8 @@ export class RoadConstraint {
         ? this.spawnHeading(nearest,this.departure.heading) : centerHeading(nearest,m.heading)
       // A signed departure bias puts us in a lane, clear of a divider
       // or a two-lane one-way bridge's dashed centre. R targets the axis.
-      const useLane=!nearest.line.oneWay||!!nearest.crossing?.deck
+      const useLane=!nearest.line.oneWay||!!nearest.crossing?.deck||!!nearest.crossing?.shuto||
+        this.startDistrict==='meiji'&&nearest.line.roadClass==='primary'&&nearest.width>=6
       const offset=!requested&&!this.driven&&nearest.source!=='mock'&&useLane ?
         Math.sign(this.bias)*Math.min(Math.abs(this.bias),Math.max(0,nearest.width*.5-this.halfCar)) : 0
       if (!this.spawned) {
@@ -336,7 +351,11 @@ export class RoadConstraint {
 
     for (let i = 1; i < reachable.length; i++) {
       const h = reachable[i], candidate = strip(h, x, z, this.halfCar)
-      const preference = rank(h) + (h.line.layer === previous.line.layer ? 0 : 0.75)
+      // The shared taper of an exit starts inside the running lane.
+      // Stay on the original branch while both corridors fully contain
+      // the car. Reaching the outside of either still selects the other.
+      const fork = h.crossing?.shuto&&previous.crossing?.shuto&&h.crossing.shuto!==previous.crossing.shuto
+      const preference = rank(h) + (h.line.layer === previous.line.layer ? 0 : 0.75)+(fork?.72:0)
       if (candidate.error < best.error - POSITION_EPSILON ||
           (Math.abs(candidate.error - best.error) <= POSITION_EPSILON && preference < score)) {
         best = candidate

@@ -11,6 +11,7 @@ import { settlement } from './chalets'
 import { lodge } from './lodge'
 import { mansard } from './mansard'
 import { spanInTile } from '../map/sights'
+import { expresswayAt,shutoHeight } from '../map/shuto'
 import { crossingIn, manhattanIn, elevated, sampleApproaches, type Crossing } from '../map/eastRiver'
 import { Basin, dropAt } from './basin'
 import { stationShell } from './transit'
@@ -67,6 +68,7 @@ interface UvFrame {
 
 class Batch {
   suspended?:Set<number>
+  ramp?:Map<number,(x:number,z:number)=>number>
   approach?:Crossing
   readonly positions: number[] = []
   readonly colors: number[] = []
@@ -100,9 +102,16 @@ class Batch {
     const index = this.positions.length / 3
     if(this.approach){
       const t=this.approach
-      const lift=(x:number,z:number)=>t.bay?bayHeight(t,x,z,true):elevated(t,x,z)
-      if(t.bay)(this.suspended??=new Set()).add(index)
-      y+=lift(p.x,p.z)
+      const lift=(x:number,z:number)=>t.bay?bayHeight(t,x,z,true):t.shuto?shutoHeight(t,x,z,true):elevated(t,x,z)
+      // At the landings the elevation is the product of a cubic blend
+      // and a piecewise planar terrain. Cut the asphalt and paint at
+      // the terrain creases before evaluating the final vertex height.
+      if(t.shuto&&t.valley&&this.finishKind<=1){
+        (this.ramp??=new Map()).set(index,lift)
+      }else{
+        if(t.bay||t.shuto)(this.suspended??=new Set()).add(index)
+        y+=lift(p.x,p.z)
+      }
       if(ny){
         nx-=ny*(lift(p.x+.5,p.z)-lift(p.x-.5,p.z))
         nz-=ny*(lift(p.x,p.z+.5)-lift(p.x,p.z-.5))
@@ -169,6 +178,8 @@ class Batch {
     mix(this.positions,3);mix(this.normals,3);mix(this.colors,3)
     if (this.uvs)mix(this.uvs,2)
     if (this.roadInfo)mix(this.roadInfo,3)
+    const ramp=this.ramp?.get(a)
+    if(ramp)this.ramp!.set(index,ramp)
     return index
   }
 
@@ -244,16 +255,22 @@ export class TileBuilder {
   private rural?:import('../map/terrainDecode').WildId
   private crossing?:ReturnType<typeof spanInTile>
   private bay?:ReturnType<typeof bayAxis>
+  private express?:ReturnType<typeof expresswayAt>
   private eastRiver?:ReturnType<typeof manhattanIn>
   private overpass?:ReturnType<typeof crossingIn>
   private readonly verandas:number[]=[]
   private waySequence = 0
+
+  isTollCanopy(outline:Point[],height:number){
+    return this.express?.gate(outline,height)??false
+  }
 
   private readonly landmarks: ReturnType<typeof landmarkFootprints>
 
   constructor(readonly span: number, id?: TileId, private readonly planOnly = false, private readonly compact = false, valley=false) {
     if(id){this.cable=inCableDistrict(id,span);this.rural=Grade.district(id,span)}
     if (id && !planOnly)this.grade=Grade.tile(id,span,valley)
+    if(id)this.express=expresswayAt(id,span,valley)
     this.landmarks = id ? landmarkFootprints(id,span) : []
     this.furniture = new FurnitureSampler(span)
     this.edges = new RoadEdges(span,this.grade)
@@ -551,6 +568,24 @@ export class TileBuilder {
       if (crossing==='fuji') options={...options,lanes:2}
       if (crossing==='brooklyn') options={...options,width:12.94,lanes:3}
     }
+    if(this.express&&options.class==='motorway'&&options.bridge){
+      const axis=this.express.match(input,options.layer??0)
+      if(axis){
+        const main=axis.shuto==='main'
+        options={...options,approach:axis,width:main?7.52:3.82,lanes:main?2:1}
+        input=sampleApproaches(input,axis)
+      }
+    }
+    if(this.express&&options.class==='motorway'&&!options.bridge&&options.oneWay&&
+       !options.lanes&&options.width===13&&/^渋谷(?:出口|入口)/u.test(options.name??'')){
+      options={...options,width:3.82,lanes:1}
+    }
+    if(this.express&&options.class==='trunk'&&options.oneWay&&!options.lanes&&options.width===14&&
+        this.express.below(input)){
+      // Route 246 runs below Route 3. Each of the parallel local and
+      // through streets was assigned the full undivided trunk width.
+      options={...options,width:7.2,lanes:2}
+    }
     if(this.bay&&options.class==='motorway'){
       const match=this.bay.match(input,options.oneWay??0,options.layer??0)
       if(match){
@@ -638,7 +673,7 @@ export class TileBuilder {
         width: options.width, lanes, cable:options.cable, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
         country:lot||town?undefined:alpine?'alpine':desert?'desert':coast?'coast':pass?'pass':this.rural?'road':undefined,
         winding: !!pass && !!options.oneWay && Math.max(Math.hypot(miters[i].x,miters[i].z), Math.hypot(miters[i+1].x,miters[i+1].z))>1.013,
-        distance: length, length: seg.len, span:crossing, curb: town && !crossing && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
+        distance: length, length: seg.len, span:crossing, curb: town && !crossing && !options.approach?.shuto && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
         sidewalk: town && !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !alpine && !crossing && !options.tunnel && !(coast&&options.bridge) && (pass || coast || !!options.bridge || options.class === 'motorway'),
       })
       batch.setFinish(options.width, lanes, options.cobbles ? -2 : options.plaza ? -1 : 0)

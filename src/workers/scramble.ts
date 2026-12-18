@@ -3,6 +3,7 @@ import shape from '../data/crossing.bin?url&inline'
 import { mercatorOf, SPAWN, tileCorner, WORLD_SIZE } from '../core/geo'
 import type { TileId } from '../map/types'
 import { signedArea, triangulate, type Point } from './clipping'
+import { carriageway,measuredApproach,stationRoad } from './meiji'
 import { Sections } from './sections'
 import { facet } from './facets'
 import type { RoadOptions, TileBuilder } from './geometry'
@@ -22,7 +23,7 @@ export class Scramble {
     const corner = tileCorner(id)
     const ratio = size / (WORLD_SIZE / 2 ** id.z)
     const x = (origin.x - corner.x) * ratio, z = (origin.z - corner.z) * ratio
-    if (x < -60 || x > size + 110 || z < -32 || z > size + 46) return
+    if (x < -310 || x > size + 110 || z < -205 || z > size + 280) return
     return new Scramble(x, z, ratio / scale, size)
   }
 
@@ -32,8 +33,43 @@ export class Scramble {
 
   road(builder: TileBuilder, points: Point[], options: RoadOptions) {
     if (options.layer || options.tunnel || options.bridge) return builder.road(points, options)
+    // OMT labels are associated only after geometry is complete. Match
+    // the two longitudinal carriageways geographically instead of by name.
+    const direction=options.class==='primary'?options.oneWay??0:0
+    const approach=options.class==='tertiary'
+    if(direction||approach){
+      // Two long clipped lines straddle the edge of the surveyed plan.
+      // Insert points at the limits, retaining their collinearity and keys.
+      const line=[points[0]]
+      for(let i=1;i<points.length;i++){
+        const a=points[i-1],b=points[i]
+        // Miyamasuzaka arrives as a 164 m line. Its midpoint is beyond
+        // the survey, but the last 58 m have real kerbs and crossings.
+        if(approach&&Math.abs(a.x-b.x)>2*Math.abs(a.z-b.z)){
+          for(const offset of a.x<b.x?[95,245]:[245,95]){
+            const x=this.x+offset*this.k
+            if((a.x-x)*(b.x-x)>=0)continue
+            const z=a.z+(b.z-a.z)*(x-a.x)/(b.x-a.x)
+            const north=(z-this.z)/this.k
+            if(north> -29&&north<12)line.push({x,z})
+          }
+        }else if(direction)for(const offset of a.z<b.z?[-272,178]:[178,-272]){
+          const z=this.z+offset*this.k
+          if((a.z-z)*(b.z-z)>=0||Math.abs(a.x-b.x)>1.18*Math.abs(a.z-b.z))continue
+          const x=a.x+(b.x-a.x)*(z-a.z)/(b.z-a.z)
+          if(measuredApproach((x-this.x)/this.k,offset))line.push({x,z})
+        }
+        line.push(b)
+      }
+      points=line
+    }
     const classify = (a: Point, b: Point) => {
       const x = ((a.x + b.x) * .5 - this.x) / this.k, z = ((a.z + b.z) * .5 - this.z) / this.k
+      if(measuredApproach(x,z)){
+        if(!direction||Math.abs(a.x-b.x)>1.18*Math.abs(a.z-b.z))return options.width
+        const north=(Math.min(a.z,b.z)-this.z)/this.k,south=(Math.max(a.z,b.z)-this.z)/this.k
+        return carriageway(north,south,(b.z-a.z)*direction>0,options.width)
+      }
       if (x < -107 || x > 54 || z < -28 || z > 32) return 0
       if (x < -32 && (z < -15 || z > 4)) return 0
       if (x > 31 && (z < -5 || z > 15)) return 0
@@ -59,6 +95,7 @@ export class Scramble {
     // Elevated railway canopy and retaining walls. Keep tree crowns and
     // tall lamp poles outside the structural envelope of the rail bridge.
     furniture.footprint([[this.at(63,-18),this.at(92,-18),this.at(99,24),this.at(65,24)]])
+    stationRoad(batch,this.at,this.span)
     const coords = new Sections(shape)
     for (const type of ['asphalt', 'walk', 'lip'] as const) {
       const height = type === 'asphalt' ? deck-.019 : type === 'walk' ? deck+.15 : deck+.164

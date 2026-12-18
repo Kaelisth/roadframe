@@ -61,7 +61,21 @@ export function paintRoad(batch: RoadBatch, s: Section, left: Interval[], right:
   }
   for (const side of [-1,1]) for (const [start,end] of side<0 ? left : right) {
     const x = (half-.29)*side
-    patch(start*s.length,end*s.length,x-.059,x+.059,(s.span==='gate'||s.span==='bay') && side<0?0xf0b447:0xc7c8bf,.006)
+    patch(start*s.length,end*s.length,x-.059,x+.059,(s.span==='gate'||s.span==='bay'||s.approach?.shuto) && side<0?0xf0b447:0xc7c8bf,.006)
+  }
+  if(s.approach?.shuto){
+    // Interrupted edge paint across actual ramp openings, the dashed
+    // line between through lanes continues. A dark rubber expansion
+    // joint and two thin bearing strips cross the carriageway.
+    const start=s.distance,end=start+s.length
+    for(let d=Math.ceil((start-9)/39)*39+9;d<end;d+=39){
+      const strip=(a:number,b:number,color:number)=>patch(Math.max(0,d-start+a),Math.min(s.length,d-start+b),
+        -half+.025,half-.025,color,.011)
+      strip(-.094,-.052,0x636969)
+      strip(-.052,.052,0x171e21)
+      strip(.052,.094,0x636969)
+    }
+    left=right=[[0,1]]
   }
   const bars = Math.max(4,Math.round((s.width-1)/.825))
   const pitch = (s.width-1)/bars

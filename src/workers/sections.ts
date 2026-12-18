@@ -18,11 +18,11 @@ export class Sections {
     return value
   }
 
-  polygons() {
+  polygons(unit=.1) {
     const polygons: Point[][][] = []
     for (let n = this.read(); n; n = this.read()) {
       const ring: Point[] = []
-      for (let i = 0; i < Math.abs(n); i++) ring.push({ x: this.read() * .1, z: this.read() * .1 })
+      for (let i = 0; i < Math.abs(n); i++) ring.push({ x: this.read() * unit, z: this.read() * unit })
       if (n > 0) polygons.push([ring])
       else polygons[polygons.length - 1].push(ring)
     }

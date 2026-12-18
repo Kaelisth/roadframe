@@ -1,4 +1,4 @@
-import type { ShibuyaShells } from './shibuyaShells'
+import { adjustCornice,type ShibuyaShells } from './shibuyaShells'
 import { PlotIndex } from './plotIndex'
 import { hasShowcase } from '../map/scrambleFronts'
 import profiles from '../data/shibuya.bin?url&inline'
@@ -49,10 +49,11 @@ export function shibuyaSurvey(id: TileId, span: number, builder: TileBuilder, sh
 export function measured(id:TileId, span:number,builder:TileBuilder,cx:number,cz:number,step:number,
   _margin:number,models:Model[],shells?:ShibuyaShells) {
   const landmarks = landmarkFootprints(id, span, 100)
-  const local = (p: Point) => ({ x: cx + p.x * step, z: cz + p.z * step })
   const sites=new PlotIndex(span)
   let count = 0
   for (const [serial,{ levels, phase }] of models.entries()) {
+    const adjust=adjustCornice(serial,phase)
+    const local = (p: Point) => ({ x: cx + p.x * step, z: cz + (adjust?.(p.x,p.z)??p.z)*step })
     // A recessed upper floor may miss the landmark rectangle even though
     // the ground floor intersects it. Suppress that whole surveyed building.
     const landmark = landmarks.length > 0 && levels[0].polygons.some(p =>
@@ -73,7 +74,11 @@ export function measured(id:TileId, span:number,builder:TileBuilder,cx:number,cz
       }
       foundation=Math.round(16*Math.max(.5*(low+high),high-1.12))/16
     }
-    const lintel = landmark || bespoke ? undefined : shells?.take(serial,cx,cz,step,phase,builder,foundation)
+    // MLIT bldg_68f76730 and bldg_45523411 span the traffic lanes.
+    // These stable parcel numbers are verified against the source
+    // first corner so a newly baked district can't lift an unrelated lot.
+    const clearance=serial===238&&phase===3513?8.29:serial===260&&phase===2418?7.82:0
+    const lintel = landmark || bespoke ? undefined : shells?.take(serial,cx,cz,step,phase,builder,foundation,clearance)
     let base = 0, resident = false
     for (const { top, polygons, slate } of levels) {
       for (const polygon of polygons) {
@@ -83,8 +88,10 @@ export function measured(id:TileId, span:number,builder:TileBuilder,cx:number,cz
         if (base === 0) sites.add(rings)
         if (landmark || !overlapsTile(outer, span, 4)) continue
         if (!base) resident = true
-        builder.building(rings, top, base, BUILDING_COLORS[phase % BUILDING_COLORS.length],
-          phase * 2.8, height,slate?.map(poly=>poly.map(r=>r.map(local))),bespoke,lintel,foundation)
+        if(clearance>0 && base===0)builder.reserved(rings,height)
+        if(clearance>0 && lintel!==undefined)continue
+        builder.building(rings, top, Math.max(clearance,base), BUILDING_COLORS[phase % BUILDING_COLORS.length],
+          phase * 2.8, height,slate?.map(poly=>poly.map(r=>r.map(local))),bespoke||clearance>0,lintel,foundation)
       }
       if(lintel!==undefined)break
       base = top

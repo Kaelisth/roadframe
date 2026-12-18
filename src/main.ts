@@ -382,6 +382,13 @@ function start(boot: Startup) {
     },
   })
 
+  function resetRoad(){
+    // Meiji starts on a named divided highway. Only the default
+    // Shibuya pin needs the offset out of the scramble crossing.
+    const pin=city.id==='tokyo'&&city.stop?city.stop:city.id
+    constraint.reset(city.laneOffset??(city.id==='fuji'?1.84:0),pin)
+  }
+
   function teleport(destination: Destination) {
     hike?.leave()
     passport.flush()
@@ -406,7 +413,7 @@ function start(boot: Startup) {
     car.reset(city.heading)
     view?.arrive(city.stop??city.id,city.lat)
     landmarks?.update(car.position.x, car.position.z)
-    constraint.reset(city.laneOffset??(city.id==='fuji'?1.84:0),city.id)
+    resetRoad()
     debug.invalidate()
     debug.update(0, 0,stream.grade)
     traffic.reset()
@@ -686,7 +693,7 @@ function start(boot: Startup) {
   car.reset(city.heading)
   traffic.setDriveSide(city.driveSide)
   traffic.setDistrict(city.id)
-  constraint.reset(city.laneOffset??(city.id==='fuji'?1.84:0),city.id)
+  resetRoad()
   view?.arrive(city.stop??city.id,city.lat)
   stream.setQuality(quality)
   view?.setQuality(quality)

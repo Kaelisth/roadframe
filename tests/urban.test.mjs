@@ -176,7 +176,8 @@ test('thirteen shop elevations retain the PLATEAU edges, floor counts and tint r
 test('crossing arcade batches fast and high details, rotates rigid folded wings and releases every render resource',async()=>{
   const restore=globalThis.document
   const gradient={addColorStop(){}}
-  const drawing=new Proxy({}, {get:()=>()=>gradient})
+  const drawing=new Proxy({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)})},
+    {get:(obj,key)=>obj[key]??(()=>gradient)})
   globalThis.document={createElement:()=>({getContext:()=>drawing})}
   try {
     const { hachikoShops }=await load('visuals/hachikoShops')
@@ -193,7 +194,11 @@ test('crossing arcade batches fast and high details, rotates rigid folded wings 
       for(const a of Object.values(o.geometry.attributes))assert.ok(a.array.every(Number.isFinite))
       if(o.isInstancedMesh)assert.ok(o.instanceMatrix.array.every(Number.isFinite))
     })
-    assert.equal(meshes.length,8)
+    // Eight arcade batches plus four tree batches, two elevated walk
+    // batches and one set of highway signs. Survey tiles load separately.
+    assert.equal(meshes.length,15)
+    assert.ok(meshes.some(m=>m.name==='Route 3 · overhead safety boards'))
+    assert.equal(meshes.filter(m=>m.material.name==='Plane, lime and cherry · measured canopy').length,4)
     assert.equal(block.root.getObjectByName('Behind the arcade windows').children.length,4)
     const interior=block.root.getObjectByName('Behind the arcade windows')
     const crane=block.root.getObjectByName('Sora · folded crane')

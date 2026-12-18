@@ -86,6 +86,8 @@ export const BAY_CIRCUITS:readonly Destination[]=[
 
 export const STREET_STARTS:readonly Destination[]=[
   ...BAY_CIRCUITS,
+  {...DESTINATIONS[0],stop:'shuto',district:'Shibuya Route 3',lat:35.65814285,lon:139.70440236,heading:-1.6449,laneOffset:1.62},
+  {...DESTINATIONS[0],stop:'meiji',district:'Meiji-dōri',lat:35.66025458,lon:139.70237338,heading:3.0819,laneOffset:-.92},
   {...ATLANTIC,stop:'vevang',district:'Vevang',...starts.vevang},
   {...ATLANTIC,stop:'karvag',district:'Kårvåg',...starts.karvag},
   {...CIRCUITS[0],stop:'monte-carlo',district:'Monte Carlo',circuit:undefined,lat:43.739476,lon:7.427199,heading:.66},

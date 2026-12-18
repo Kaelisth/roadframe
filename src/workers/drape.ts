@@ -1,6 +1,6 @@
 import type { Grade } from '../map/grade'
 
-type Mesh={suspended?:Set<number>;finish?:(i:number)=>number|undefined;positions:number[];normals:number[];indices:number[];cut:(a:number,b:number,t:number)=>number}
+type Mesh={ramp?:Map<number,(x:number,z:number)=>number>;suspended?:Set<number>;finish?:(i:number)=>number|undefined;positions:number[];normals:number[];indices:number[];cut:(a:number,b:number,t:number)=>number}
 
 /**
  * Intersect every triangle with the same three line families that form the
@@ -95,6 +95,11 @@ export function drape(batch:Mesh,grade:Grade) {
   for(let i=0;i<p.length;i+=3) {
     const x=p[i],z=p[i+2]
     if(batch.suspended?.has(i/3))continue
+    const ramp=batch.ramp?.get(i/3)
+    if(ramp){
+      p[i+1]+=ramp(x,z)
+      continue
+    }
     p[i+1]+=grade.elevation(x,z)
     if(!n[i+1])continue
     const nx=n[i]-n[i+1]*grade.rise(x,z,1,0,6)

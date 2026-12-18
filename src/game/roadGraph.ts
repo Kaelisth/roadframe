@@ -12,6 +12,7 @@ export interface RoutePoint extends Point {
   y:number
   /** Surveyed bridges store absolute level, independent of the island underneath. */
   absolute?:boolean
+  expressLane?:boolean
   width:number
   layer:number
   kind: RoadClass
@@ -161,7 +162,7 @@ function node(p:Point,s:number,h:RoadHit):RoutePoint {
   const { layer, roadClass:kind, name, nameEn }=h.line
   const axis=h.crossing
   const y=roadSurfaceY(kind,layer)+(axis?.bay?bayHeight(axis,p.x,p.z,true):elevated(axis,p.x,p.z))
-  return {x:p.x,z:p.z,s,key:h.key,layer,kind,name,nameEn,width:h.width,y,...(axis?.bay&&{absolute:true})}
+  return {x:p.x,z:p.z,s,key:h.key,layer,kind,name,nameEn,width:h.width,y,...(axis?.bay&&{absolute:true}),...(axis?.shuto==='main'&&{expressLane:true})}
 }
 
 function trace(target:Target):Route|undefined {

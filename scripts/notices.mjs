@@ -17,7 +17,7 @@ export async function notices() {
     'Derived cottage footprints and chart outlines under ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +
     'https://github.com/Kaelisth/roadframe/tree/main/src/data/norway · cottage polygons reoriented and folded with surface returns.\n' +
     'https://github.com/Kaelisth/roadframe/tree/main/scripts/geodata · processing scripts and provenance.',
-    'Shibuya building, facade colour and street sections · Derived by Roadframe from 3D City Model (Shibuya, Minato, Meguro, Setagaya, 2025)\n' +
+    'Shibuya buildings, facade colour, transport surfaces, street furniture, trees and bridges · Derived by Roadframe from 3D City Model (Shibuya, Minato, Meguro, Setagaya, 2025)\n' +
     '© Ministry of Land, Infrastructure, Transport and Tourism, Japan · Project PLATEAU\n' +
     'https://www.mlit.go.jp/plateau/open-data/ · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/\n' +
     'Converted from LoD2 buildings and facade imagery, aggregate floor colours and LoD3 transport geometry, simplified, clipped, reprojected and styled.\n' +

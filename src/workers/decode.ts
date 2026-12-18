@@ -128,6 +128,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
           const anchor = polygon[0][0]
           const noise = footprintNoise(source.x * layer.extent + anchor.x, source.y * layer.extent + anchor.y)
           const height = tagged && tagged > 0 ? tagged : base + Math.min(45, 6 + Math.sqrt(Math.abs(signedArea(rings[0]))) * (0.2 + noise * 0.9))
+          if(builder.isTollCanopy(rings[0],height))continue
           const site=midtown?.(rings[0],height,base)
           // A mast and a staircase are neither glass skyscrapers nor shops.
           // Preserve their map footprint and replace only the visible volume.

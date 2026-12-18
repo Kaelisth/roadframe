@@ -270,7 +270,7 @@ export class TestCar {
         this.body.rotation.x += this.pitchRate * h
         // A surveyed absolute bridge cancels layer bias in its profile.
         // Filtering just the bias would add a false bump at each portal.
-        if(roads?.road?.crossing?.bay)this.position.y=deck
+        if(roads?.road?.crossing?.bay||roads?.road?.crossing?.shuto)this.position.y=deck
         else this.position.y += (deck - this.position.y) * (1 - Math.exp(-18 * h))
       }
       // Wheels and shadow use the sampled surface exactly; only the body springs.

@@ -1,3 +1,7 @@
+import { AvenueTrees } from './avenueTrees'
+import { eastStreet,stationSites } from './meiji'
+import { routeSigns } from './shutoWorks'
+import { skywalk } from './skywalk'
 import { ironwork } from './ironwork'
 import { crossingWear } from './crossingWear'
 import type { LampField } from './groundLight'
@@ -283,12 +287,18 @@ export function hachikoShops() {
   exhibits(frame,detail,led,walls)
   const cafe=china.join(interior)
   const casting=ironwork(interior,detail)
-  const field:LampField={root,trees:[],shops}
+  const {lamps,trees}=stationSites(),boulevard=new AvenueTrees(root,trees)
+  const east=eastStreet(root),station=skywalk(root),gantries=routeSigns(root)
+  const field:LampField={root,trees,shops,lamps:lamps.concat(station.lamps),shade:station.shade}
   const facade=frame.join(root),window=glass.join(root,interior),fine=detail.join(interior,false,bindingDetails),art=led.build(root)
   const f=walls.books,[x,z]=f.at(f.len*.5,3.89)
   const bird=crane(root,x,26,z,f.yaw)
   return {
     root,field,shopfronts:true,
+    prepareView(camera:import('three').Camera){
+      boulevard.prepareView(camera)
+      station.prepareView(camera)
+    },
     update(dt:number,night:number,rain:boolean,high:boolean,x:number,z:number) {
       const distance=x*x+z*z
       interior.visible=high && distance<162**2
@@ -297,6 +307,10 @@ export function hachikoShops() {
         field.patina.dispose()
         field.patina=undefined
       }
+      boulevard.update(dt,high)
+      east.update(dt,night,high)
+      station.update(night,high)
+      gantries.update(night)
       casting.update(rain)
       facade.light(.214+.786*night)
       fine.light(.285+.715*night)
@@ -308,6 +322,10 @@ export function hachikoShops() {
     dispose(){
       field.patina?.dispose()
       field.patina=undefined
+      boulevard.dispose()
+      east.dispose()
+      station.dispose()
+      gantries.dispose()
       casting.dispose()
       bird.dispose()
       art.dispose()

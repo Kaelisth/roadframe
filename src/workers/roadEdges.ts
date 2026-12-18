@@ -1,3 +1,4 @@
+import { suspension } from '../map/shuto'
 import { separated } from '../map/eastRiver'
 import { reserveFrontage } from './easement'
 import { toInn } from '../map/belvedere'
@@ -46,6 +47,67 @@ function sweep(batch: RoadBatch, s: Section, side: number, lo: number, hi: numbe
     const quad = [a[i-1], a[i], b[i], b[i-1]]
     if (side < 0) quad.reverse()
     face(batch, quad, tint, span)
+  }
+}
+
+// Route 3 is a full-width box girder. The original rail profile alone
+// would leave a translucent ribbon when the player drives underneath.
+const waist:Profile[]=[[0,-.012],[.34,-.012],[.34,-.33],[.29,-.38]]
+const stripe:Profile[]=[[.29,-.38],[.29,-.48]]
+const girder:Profile[]=[[.29,-.48],[.29,-.86],[.36,-.92],[.36,-1.07],[.08,-1.07],[.08,-.82],[-.17,-.82]]
+const lip:Profile[]=[[0,.006],[.062,.192],[.113,.27],[.132,.93],[.176,1.042],[.327,1.042],[.337,.957],[.337,-.032]]
+const silver:Profile[]=[[.337,.831],[.352,.816],[.352,.754],[.337,.752]]
+const foot:Profile[]=[[-.54,-.82],[-.54,-1.19],[-.48,-1.19],[-.48,-1.32],[-.93,-1.32],[-.93,-1.19],[-.84,-1.19],[-.84,-.82]]
+
+function boxGirder(batch:RoadBatch,s:Section,span:number){
+  const axis=s.approach!
+  const low=suspension(axis.shuto!,axis.offset+axis.east*s.a.x)
+  const high=suspension(axis.shuto!,axis.offset+axis.east*s.b.x)
+  if(Math.max(low,high)<.048)return
+  const underside:Profile[]=[[-.17,-.82],[-s.width*.5,-.82]]
+  batch.setFinish(s.width,s.lanes,3)
+  for(const side of [-1,1]){
+    sweep(batch,s,side,0,1,waist,0xabafa8,span)
+    sweep(batch,s,side,0,1,stripe,0xe9e6cf,span)
+    sweep(batch,s,side,0,1,girder,0x578581,span)
+    sweep(batch,s,side,0,1,underside,0x59696e,span)
+    sweep(batch,s,side,0,1,foot,0x486c6e,span)
+  }
+}
+
+// Lamps and delineators face into oncoming headlight beams. Form them
+// in the same cross-section as the parapet so they follow the hill, fit
+// the miter and disappear with the road at a merge or tile boundary.
+function expressTrim(batch:RoadBatch,s:Section,side:number,lo:number,hi:number,span:number){
+  const axis=s.approach!
+  const u=axis.offset+axis.east*s.a.x,v=axis.offset+axis.east*s.b.x
+  const mid=(u+v)*.5
+  const outward=side<0,west=u>v
+  const start=lo*s.length+s.distance,end=hi*s.length+s.distance
+  const screen=outward&&axis.shuto==='main'&&(
+    west&&mid>113&&mid<201||!west&&mid> -168&&mid< -58||mid> -589&&mid< -489)
+  if(screen){
+    // Splash panels with upright steel stanchions and a slotted upper rail.
+    sweep(batch,s,side,lo,hi,[[.21,1.011],[.21,1.59],[.29,1.59]],0x889997,span)
+    for(const h of [1.108,1.55,1.97,2.47])
+      sweep(batch,s,side,lo,hi,[[.189,h],[.189,h+.059],[.245,h+.059]],0x596865,span)
+    for(let q=Math.ceil(start/2.91)*2.91;q<end;q+=2.91){
+      const t=(q-s.distance)/s.length,w=.056/s.length
+      const A=Math.max(lo,t-w),B=Math.min(hi,t+w)
+      sweep(batch,s,side,A,B,[[.149,1.01],[.149,2.59],[.251,2.59]],0x45575e,span)
+      for(const e of [A,B]){
+        const cap=[[.149,1.01],[.149,2.59],[.256,2.59],[.256,1.01]].map(([a,b])=>vertex(s,side,e,[a,b]))
+        face(batch,cap,0x46525a,span)
+      }
+    }
+  }
+  for(let q=Math.ceil((start-2)/8)*8+2;q<end;q+=8){
+    const t=(q-s.distance)/s.length,w=.158/s.length
+    const A=Math.max(lo,t-w),B=Math.min(hi,t+w)
+    sweep(batch,s,side,A,B,[[.084,.618],[.084,.89],[.144,.89]],0x323739,span)
+    batch.setFinish(s.width,s.lanes,4)
+    sweep(batch,s,side,A*.78+B*.22,B*.78+A*.22,[[.078,.674],[.078,.852]],outward?0xffb745:0xfff1c8,span)
+    batch.setFinish(s.width,s.lanes,3)
   }
 }
 
@@ -189,12 +251,23 @@ export class RoadEdges {
       for (const other of this.grid.get(key) ?? []) {
         // The layer separation of the map decks is centimetres. Also mask
         // lower trim under a higher deck to keep steel from poking through it.
-        if (s.owner !== other.owner && s.layer <= other.layer) candidates.add(other)
+        // One Aoyama ramp changes its numeric layer just before the
+        // merge. Use the physical profiles across this shared taper.
+        if (s.owner !== other.owner && (s.layer<=other.layer ||
+            s.approach?.shuto&&other.approach?.shuto)) candidates.add(other)
       }
     })
     const atGrade: Interval[] = []
     const covered: Interval[] = []
     for (const other of candidates) {
+      // At the narrowest point of the median the two profiles touch.
+      // Preserve the westbound barrier and trim only its duplicate.
+      if(side>0&&s.approach?.shuto==='main'&&other.approach?.shuto==='main'&&
+          s.a.x>s.b.x&&other.a.x<other.b.x) {
+        const ux=(other.b.x-other.a.x)/other.length,uz=(other.b.z-other.a.z)/other.length
+        const across=(p:Point)=>Math.abs((p.z-other.a.z)*ux-(p.x-other.a.x)*uz)
+        if(Math.min(across(s.a),across(s.b))>=(s.width+other.width)*.5)continue
+      }
       if(separated(s.approach,other.approach,(a.x+b.x)*.5,(a.z+b.z)*.5))continue
       const hit = deckOverlap(a,b,other)
       if (hit) {
@@ -297,6 +370,7 @@ export class RoadEdges {
   emit(batch: RoadBatch, furniture: FurnitureSampler) {
     for (const s of this.edges) {
       batch.approach=s.approach
+      if(s.approach?.shuto)boxGirder(batch,s,this.span)
       const left = this.runs(s,-1), right = this.runs(s,1)
       paintRoad(batch,s,left.runs,right.runs,left.atGrade.concat(right.atGrade),this.span,furniture)
       for (const side of [-1,1]) {
@@ -322,6 +396,12 @@ export class RoadEdges {
           if (s.sidewalk) this.walk(batch,s,side,lo,hi)
           if (s.rail) {
             batch.setFinish(s.width,s.lanes,3)
+            if(s.approach?.shuto){
+              sweep(batch,s,side,lo,hi,lip,0xb8bab4,this.span)
+              sweep(batch,s,side,lo,hi,silver,0xf5e1b1,this.span)
+              expressTrim(batch,s,side,lo,hi,this.span)
+              continue
+            }
             const roadside=s.country==='coast'||s.country==='pass'
             const profile=roadside?highway:beam,cap=roadside?highwayEnd:beamEnd
             const parts=s.country?Math.ceil((hi-lo)*s.length/4.8):1

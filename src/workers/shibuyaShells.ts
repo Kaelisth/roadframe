@@ -1,6 +1,15 @@
 import type { MeshData } from '../map/types'
 import type { TileBuilder } from './geometry'
 
+/** Reconcile the two north-facing cornices with the Route 3 parapet.
+ * Taper only the street side, leaving the adjoining rear lots and all
+ * elevations unchanged. The exact same survey correction is applied to
+ * plan outlines, the plain fallback and UV-mapped facade vertices. */
+export function adjustCornice(id:number,phase:number){
+  const amount=id===303&&phase===1054?2.03:id===286&&phase===3452?1.61:0
+  if(amount)return (x:number,z:number)=>z+amount*Math.min(1,Math.max(0,(281-z-.426*x)/11.6))
+}
+
 interface Record3D {
   x:Int16Array; y:Int16Array; z:Int16Array
   u:Uint16Array; v:Uint16Array; triangles:Uint16Array
@@ -49,11 +58,22 @@ export class ShibuyaShells {
     if(p!==src.length)fail()
   }
 
-  take(id:number,cx:number,cz:number,step:number,phase:number,builder:TileBuilder,datum=0){
+  take(id:number,cx:number,cz:number,step:number,phase:number,builder:TileBuilder,datum=0,floor=0){
     const r=this.records.get(id)
     if(!r)return
     this.records.delete(id)
-    this.draws.push({...r,cx,cz,step,phase,datum})
+    // The station branches in the building layer are watertight
+    // ground-to-roof solids. Their lower bound is actually a skywalk
+    // or rail viaduct (bridge layer). Retain each survey vertex and its
+    // roof height, changing only the vertical span of these two parcels.
+    let y=r.y
+    if(floor>r.cut && floor<r.height){
+      const factor=(r.height-floor)/(r.height-r.cut)
+      y=r.y.map(h=>Math.round(64*floor+(h-r.cut*64)*factor))
+    }
+    const adjust=adjustCornice(id,phase)
+    const z=adjust?r.z.map((v,i)=>Math.round(64*adjust(r.x[i]/64,v/64))):r.z
+    this.draws.push({...r,y,z,cx,cz,step,phase,datum})
     this.corners+=r.triangles.length
     if(r.height>=65){
       const top=r.y.indexOf(r.height*64)

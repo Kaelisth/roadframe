@@ -11,7 +11,8 @@ export interface LampField {
   patina?:Texture
   trees:readonly {x:number;z:number;r:number}[]
   shops?:readonly {x:number;z:number;r:number;warm:boolean;power:number}[]
-  lamps?:readonly {x:number;z:number;kelvin:number;h:number;kind:number}[]
+  lamps?:readonly {x:number;z:number;kelvin:number;h:number;kind:number;suspended?:boolean}[]
+  shade?:readonly {x:number;z:number;r:number;power:number}[]
 }
 type Source = { root?: Group; data?: TileData }
 
@@ -63,12 +64,16 @@ export class GroundLight {
       if(Math.abs(d.x-cx)>span||Math.abs(d.z-cz)>span)continue
       this.spot(origin.x+d.x*unit,origin.z+d.z*unit,d.r*unit,d.warm?0:1,d.power)
     }
+    for(const patch of field.shade??[]){
+      if(Math.abs(patch.x-cx)>span||Math.abs(patch.z-cz)>span)continue
+      this.spot(origin.x+patch.x*unit,origin.z+patch.z*unit,patch.r*unit,2,patch.power)
+    }
     for (const l of field.lamps??[]) {
       if(Math.abs(l.x-cx)>span||Math.abs(l.z-cz)>span)continue
       const x=origin.x+l.x*unit,z=origin.z+l.z*unit
       this.spot(x,z,2.3+.97*l.h,3,l.kind===4?245:191)
       if (l.kelvin>3000) this.spot(x,z,l.h,1,61)
-      this.spot(x,z,.97,2,234)
+      if(!l.suspended)this.spot(x,z,.97,2,234)
     }
   }
 

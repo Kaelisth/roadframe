@@ -8,6 +8,8 @@ export type CameraMode = 'chase' | 'cockpit' | 'tiltshift'
 /** Compose each scenic departure for its actual bearing and elevation. At
  * walking speed the same camera eases back into the normal driving rig. */
 const viewpoints:Record<string,{fov:number;eye:number;side:number;lead:number;rise:number;back:number}>={
+  shuto:{fov:54,eye:1.843,side:-1.44,lead:1.24,rise:.42,back:7.98},
+  meiji:{fov:57,eye:1.874,side:1.632,lead:1.5,rise:.87,back:7.63},
   paris:{fov:64,eye:1.61,side:0,lead:0,rise:1.65,back:6.93},
   'bay-bridge':{fov:51,eye:2.43,side:2.26,lead:.5,rise:.64,back:8.06},
   rainbow:{fov:49,eye:1.816,side:-1.839,lead:.92,rise:.34,back:7.385},

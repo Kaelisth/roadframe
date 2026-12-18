@@ -3,6 +3,7 @@ import {
   PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Scene, UnsignedByteType, Vector2, Vector3,
   WebGLRenderer, WebGLRenderTarget,
 } from 'three'
+import { ownRenderer } from './rendererOwner'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { StreetBloom } from '../visuals/bloom'
@@ -82,10 +83,13 @@ export class DrivingScene {
   )
   private readonly rig = new CameraRig(this.camera)
   private readonly orbit: OrbitInput
+  private readonly releasePrivate:()=>void
   private readonly resizeObserver: ResizeObserver
 
   constructor(private readonly canvas: HTMLCanvasElement, context?: WebGL2RenderingContext) {
-    this.renderer = new WebGLRenderer({ canvas, context, powerPreference: 'high-performance' })
+    const owner=ownRenderer(canvas,context,()=>new WebGLRenderer({ canvas, context, powerPreference: 'high-performance' }))
+    this.renderer=owner.renderer
+    this.releasePrivate=owner.dispose
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.renderer.info.autoReset = false
     this.hdr = this.renderer.extensions.has('EXT_color_buffer_float') ||
@@ -598,6 +602,7 @@ export class DrivingScene {
     this.land?.dispose()
     this.scene.clear()
     this.renderer.dispose()
+    this.releasePrivate()
     if (releaseContext) this.renderer.forceContextLoss()
   }
 }

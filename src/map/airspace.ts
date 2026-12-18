@@ -2,6 +2,7 @@ import type { LocalFrame } from '../core/geo'
 import type { Grade } from './grade'
 import type { TileData } from './types'
 import { landmarkSites } from './landmarkFootprints'
+import { elevated } from './eastRiver'
 import { sights } from './sights'
 
 const step=2.5,half=130,n=half*2+1
@@ -22,6 +23,21 @@ export class Airspace {
       const p=tile.plan
       if(!p)continue
       const transform=frame.tileTransform(tile.id)
+      // The expressway, its overhead frames and the toll canopy are
+      // open underneath. They do not belong to the building roof raster.
+      // Preserve clear air above them even when launching on Route 246.
+      if(grade?.valley)for(const line of tile.centerlines??[]){
+        const axis=line.crossing
+        if(!axis?.shuto)continue
+        const points=line.points
+        for(let j=2;j<points.length;j+=2){
+          const u=.5*(points[j]+points[j-2]),v=.5*(points[j+1]+points[j-1])
+          const dx=points[j]-points[j-2],dz=points[j+1]-points[j-1]
+          const h=Math.ceil(elevated(axis,u,v)+(axis.shuto==='main'?11:8))
+          this.protect(transform.x+u*transform.scale-anchor.x,transform.z+v*transform.scale-anchor.z,
+            h,Math.hypot(dx,dz)*transform.scale+1.2,line.width+2,Math.atan2(-dz,dx))
+        }
+      }
       const pitch=transform.scale/(8*step)
       const x=half+(transform.x-anchor.x)/step,z=half+(transform.z-anchor.z)/step
       const size=frame.tileSize(tile.id.z)/step

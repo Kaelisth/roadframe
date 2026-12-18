@@ -4,7 +4,7 @@ import { passRoads } from '../map/scenicRoads'
 import highway from '../data/atlas/approach.json'
 import { RoadIndex, type RoadHit } from '../map/roadIndex'
 import { ROAD_TRIPS, EXCURSIONS } from '../core/cities'
-import { WORLD_SIZE,type LocalFrame } from '../core/geo'
+import { SPAWN,WORLD_SIZE,type LocalFrame } from '../core/geo'
 import { RoadGraph,type Anchor,type Point,type Route } from './roadGraph'
 import curveNames from '../data/atlas/bends.json'
 
@@ -13,7 +13,7 @@ export const bends=curveNames.map(([label,x,z],i)=>({
 }))
 export interface Checkpoint extends Point {label:string}
 export type Rally={
-  name:string; note:string; checks:Checkpoint[]; end:Point; continuation?:'us163'|'furka'|'fuji'|'bay'|'atlantic'; via?:Anchor[]
+  name:string; note:string; checks:Checkpoint[]; end:Anchor; continuation?:'us163'|'furka'|'fuji'|'bay'|'atlantic'; via?:Anchor[]
 }
 
 /** Long stages exceed the resident 3×3. Project only the missing
@@ -101,11 +101,37 @@ function bayRoute(frame:LocalFrame,driver:Point):Rally|undefined {
   }
 }
 
+/** The two starts share an archive, and even cross on screen at
+ * Shibuya Station. Chainage comes from the routed, level-aware graph. */
+function shibuyaRoute(frame:LocalFrame,driver:Point):Rally|undefined {
+  const a=frame.toLocal(SPAWN.lon,SPAWN.lat)
+  if(Math.abs(driver.x-a.x)>410||Math.abs(driver.z-a.z)>200)return
+  const k=frame.tileSize(0)/(WORLD_SIZE*Math.cos(SPAWN.lat*Math.PI/180))
+  const pt=(x:number,z:number,label='')=>({x:a.x+x*k,z:a.z+z*k,label})
+  const near=(p:Point)=>Math.hypot(p.x-driver.x,p.z-driver.z)<9
+  if(near(pt(362,151.08)))return {
+    name:'Shibuya Express',note:'Take the upper deck west over Shibuya Station and climb past Dōgenzaka.',
+    checks:[
+      pt(210,176.54,'Station viaduct'),pt(88,227.59,'Rail crossing'),pt(-38,278.88,'Sakuragaoka'),
+      pt(-172,332.26,'Westbound'),pt(-305,378.74,'Dōgenzaka'),pt(-433,411.94,'The split'),
+      pt(-521,470.19,'West curve'),pt(-609,589.81,'Nanpeidai'),
+    ],end:{...pt(-743,666.81),layer:3},
+  }
+  if(near(pt(178.485,-84)))return {
+    name:'Meiji-dōri South',note:'Follow Meiji-dōri through the station district toward Ebisu.',
+    checks:[
+      pt(189.25,0,'Miyamasuzaka'),pt(212.87,62,'East plaza'),pt(252.96,158,'Under Route 3'),
+      pt(340.51,248,'Shibuya Stream'),pt(444.12,348,'Riverside'),pt(564.08,471,'Higashi'),
+      pt(688.8,610,'South sweep'),pt(771.24,740,'Narrow bend'),pt(818.67,968,'Ebisu approach'),
+    ],end:pt(916.35,1087),
+  }
+}
+
 /** Use the same chart scale as the road archive. Return small control
  * points to the route worker, never a second, unconditional racing line. */
 export function stageAt(frame:LocalFrame,driver:Point) {
   if(!frame?.toLocal)return
-  const bay=coastRoute(frame,driver)??bayRoute(frame,driver)
+  const bay=shibuyaRoute(frame,driver)??coastRoute(frame,driver)??bayRoute(frame,driver)
   if(bay)return bay
   for(const city of [...ROAD_TRIPS,...EXCURSIONS]) {
     const a=frame.toLocal(city.lon,city.lat)

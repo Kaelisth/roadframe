@@ -9,6 +9,8 @@
 - `shibuya_skin.py` 将 `13113_bldg_lod2` 的建筑按 `gml:id` 对到已烘焙的剖面。保留三角面、坡屋面、退台和公共的首层切高。剔除重复面后重新排布 16,271 片相连纹理区域，挤出边缘色、做曝光校准，合成 2,560² 的 `shibuya-cladding.webp`。`shibuya-shells.bin` 含 643 栋建筑的 132,982 个三角面，按四个 z15 瓦片编排，局部顶点以 1/64 米量化。一栋楼的多个部分可以分属不同瓦片。商业立面和手工地标保持自己的展示优先级。缺少颜色的墙面、窗内照明、玻璃反射与楼层划分由着色器重建。
 - `yamanote.py` 从涩谷、港、目黑、世田谷四区的 2025 年 PLATEAU LoD2 建筑简化出近 1.82 公里范围内 6,684 栋远景建筑、210,318 个三角面。`shibuya-skyline.bin` 只绘制 404 米外的部分，不重复叠加近景。`shibuya-hills.bin` 由日本国土地理院高程瓦片 DEM5A 和 DEM 补点并滤波生成，20 米间距，257 × 257 个采样点。站前广场和轨道基准锁平，坡度与外围边界经过平滑处理。
 - `shibuya_canopy.py` 对涩谷附近的全国最新写真（シームレス）进行投影、局部色调校正、植被覆盖率提取和聚类。`shibuya-basin.webp` 为 1,280² 地表色彩参考，`harajuku.bin` 记录 7,000 组远景树冠中心、估计半径与高度。近景树木独立绘制。未将原始瓦片打包。出典：[国土地理院ウェブサイト](https://maps.gsi.go.jp/development/ichiran.html)，国土地理院の標高タイルと全国最新写真（シームレス）を加工して作成，[PDL 1.0](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)。
+- `meiji.py` 合并涩谷站东口的 `frn`、`tran`、`veg_SolitaryVegetationObject` 三个 LoD3 图层与 `brid_Bridge` LoD2 网格。以道路和标线的相邻高程估算局部基准面，用 2 厘米格网合并路面与 7 类铺装细节。灯具与树群保留实际坐标，分别驱动地面光照与分枝树模型。两段连廊的下方按通行净空重新建模，补齐被上盖截断的路面。`meiji.bin` 按远景桥梁、中景设备、近景栏杆的顺序排列，分级共用一个 16 位索引缓冲。复现 OSM 东侧扩展时在 `districts.mjs` 缓存目录后附加 `tokyo` 参数。
+- `shuto.mjs` 依据东京区块、OSM 线位和 PLATEAU 桥墩位置复算桥架。用地面道路实际半宽筛选柱脚，保留 34 组共 60 根立柱、38 个上部设施站位。`src/map/shuto.ts` 按测绘桥面高程进行分段三次插值，并在尚未分离的匝道共用坡面。超出调查段后按地面或原有地图层级收坡。路牌、入口收费棚、桥底灯和梁柱外形由程序建模，非实时交通设施。近站 286、303 号屋面临桥一侧分别做不超过 1.61 m 和 2.03 m 的平面校准，固定相邻一侧。线位、路网衍生文件按 ODbL 共享，测量模型来源同上。
 - `crossing.py` 提取涩谷站前路口及相接路段的 LoD3 车道、人行道边界，合并、裁剪并生成路缘。`crossing.bin` 存放其平面轮廓。路面材质、斑马线、广告、玻璃、邻近细部和交通信号均为本项目重建。
 - `src/workers/shibuya.ts` 只在匹配的真实瓦片启用剖面，按占地替换重叠的 OSM 建筑。109 展示模型拥有优先权。`scramble.ts` 对齐真实路口。模拟路网不会混入这一组建筑或道路。数据由 Worker 导入，无需向玩家提供额外的下载服务。
 
@@ -21,6 +23,9 @@ python scripts/geodata/crossing.py ../plateau-cache
 python -m pip install Pillow
 python scripts/geodata/frontage.py ../plateau-textured
 python -m pip install scipy==1.17.0 fast-simplification==0.2.0 Pillow==13.0.0
+python scripts/geodata/meiji.py ../plateau-cache
+node scripts/geodata/districts.mjs ../mvt-cache tokyo
+node scripts/geodata/shuto.mjs
 python scripts/geodata/shibuya_skin.py ../plateau-cache
 python scripts/geodata/yamanote.py ../plateau-cache
 python scripts/geodata/shibuya_canopy.py ../plateau-cache

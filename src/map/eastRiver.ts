@@ -1,4 +1,5 @@
 import { mercatorOf, tileCorner, WORLD_SIZE } from '../core/geo'
+import { shutoHeight,type ShutoWay } from './shuto'
 import { bayHeight, type BayWay } from './bayBridge'
 import survey from '../data/city/river.json'
 import { roadSurfaceY } from './roadSurface'
@@ -13,6 +14,7 @@ export type ManhattanDeck='lower'|'east'|'west'
 export interface Crossing {
   offset:number; east:number; south:number; deck?:ManhattanDeck
   bay?:BayWay; transverse?:number; bias?:number
+  shuto?:ShutoWay; valley?:boolean
   /** Tokyo Bay. offset/east/south project onto the *unclipped* chord.
    * phase and count prevent a join at a figure-eight or hairpin. */
   viaduct?:{phase:number;count:number;level:number;rise:number
@@ -79,6 +81,7 @@ export function manhattanRiseAt(u:number,deck:ManhattanDeck){
 export function elevated(axis:Crossing|undefined,x:number,z:number){
   if(!axis)return 0
   if(axis.bay)return bayHeight(axis,x,z,false)
+  if(axis.shuto)return shutoHeight(axis,x,z,false)
   const u=axis.offset+axis.east*x+axis.south*z
   if(axis.viaduct)return axis.viaduct.level+axis.viaduct.rise*u
   return axis.deck?manhattanRiseAt(u,axis.deck):riseAt(u)
@@ -93,7 +96,7 @@ export function separated(a:Crossing|undefined,b:Crossing|undefined,x:number,z:n
     const d=Math.abs(v.phase-w.phase)
     return Math.min(d,v.count-d)>1
   }
-  if(!a&&!b||a&&b&&a.deck===b.deck&&a.bay===b.bay)return false
+  if(!a&&!b||a&&b&&a.deck===b.deck&&a.bay===b.bay&&a.shuto===b.shuto)return false
   return Math.abs(elevated(a,x,z)-elevated(b,x,z))>.28
 }
 
@@ -154,7 +157,7 @@ export function sampleApproaches(points:Point[],axis:Crossing){
   for(let i=1;i<points.length;i++){
     const a=points[i-1],b=points[i]
     const u=axis.offset+axis.east*a.x+axis.south*a.z,v=axis.offset+axis.east*b.x+axis.south*b.z
-    const length=Math.abs(v-u)
+    const length=axis.shuto?Math.hypot(a.x-b.x,a.z-b.z):Math.abs(v-u)
     if(length>5){
       const count=Math.ceil(length/5)
       for(let j=1;j<count;j++){

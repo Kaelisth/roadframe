@@ -27,7 +27,7 @@ const places=[
     ...site,range:id==='san-francisco'?1820:radius+(id==='eiffel'?510:282),
     load:()=>import('./boulevards').then(m=>()=>m.boulevards(id)),
   })),
-  {...SPAWN,range:355,load:()=>import('./hachikoShops').then(m=>m.hachikoShops)},
+  {...SPAWN,range:1020,load:()=>import('./hachikoShops').then(m=>m.hachikoShops)},
   {...sights[1],range:1890,load:()=>import('./harbour').then(m=>m.harbour)},
   {...midtown,range:1170,load:()=>import('./broadway').then(m=>m.broadway)},
 ]
