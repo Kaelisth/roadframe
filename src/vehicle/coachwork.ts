@@ -4,6 +4,7 @@ import { interior } from './interior'
 import { aerokit } from './aero'
 import { forged } from './forged'
 import type { Rim } from './options'
+import {singleSeater,turbine} from './singleSeater'
 import {rally,gravelWheel} from './rally'
 import { spyder } from './spyder'
 import { heritage,periodRim } from './heritage'
@@ -318,7 +319,8 @@ function nose(paint: Panels, trim: Panels, metal: Panels, lamps: Panels) {
 export function makeBodywork(model:VehicleModel='gt',side:1|-1=1,cabin=true) {
   const paint = new Panels(), glass = new Panels(), trim = new Panels(), metal = new Panels()
   const head = new Panels(), rear = new Panels()
-  if (model==='spyder') spyder(paint,glass,trim,metal,head,rear)
+  if (model==='f6')singleSeater(paint,glass,trim,metal,head,rear,cabin)
+  else if (model==='spyder') spyder(paint,glass,trim,metal,head,rear)
   else if(model==='r4')rally(paint,glass,trim,metal,head,rear)
   else if(model==='s72') heritage(paint,glass,trim,metal,head,rear)
   else {
@@ -344,7 +346,7 @@ export function makeBodywork(model:VehicleModel='gt',side:1|-1=1,cabin=true) {
       for(const end of [-1,1])trim.grid(1,1,(u,v)=>[side*(.611+u*.326),.144+.237*v,axle+end*r],black)
     }
   }
-  if(cabin)interior(trim,metal,model,side)
+  if(cabin&&model!=='f6')interior(trim,metal,model,side)
   return { paint: paint.finish(), glass: glass.finish(), trim: trim.finish(), metal: metal.finish(),
     head: head.finish(), rear: rear.finish() }
 }
@@ -352,7 +354,10 @@ export function makeBodywork(model:VehicleModel='gt',side:1|-1=1,cabin=true) {
 export function wheelGeometry(model:VehicleModel='gt',rim:Rim='stock') {
   const wheel = new Panels()
   const point = (axial: number, r: number, a: number): Point => [axial,r*Math.cos(a),r*Math.sin(a)]
-  const profile = [[-.135,.231],[-.137,.28],[-.13,.338],[-.11,WHEEL_RADIUS],[-.056,WHEEL_RADIUS],
+  const profile = model==='f6'?[
+    [-.136,.231],[-.145,.277],[-.141,.322],[-.132,.347],[-.116,.361],[-.087,.365],
+    [.087,.365],[.116,.361],[.132,.347],[.141,.322],[.145,.277],[.136,.231],
+  ]:[[-.135,.231],[-.137,.28],[-.13,.338],[-.11,WHEEL_RADIUS],[-.056,WHEEL_RADIUS],
     [-.05,.352],[-.044,WHEEL_RADIUS],[.044,WHEEL_RADIUS],[.05,.352],[.056,WHEEL_RADIUS],
     [.11,WHEEL_RADIUS],[.13,.338],[.137,.28],[.135,.231]]
   for (let i=1;i<profile.length;i++) {
@@ -370,6 +375,7 @@ export function wheelGeometry(model:VehicleModel='gt',rim:Rim='stock') {
       forged(wheel,side,rim)
       continue
     }
+    if(model==='f6'){turbine(wheel,side);continue}
     if(model==='s72')periodRim(wheel,side)
     if(model==='r4')gravelWheel(wheel,side)
     const spokes=model==='s72'||model==='r4'?0:model==='spyder'?15:model==='apex'?5:6

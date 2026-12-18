@@ -26,8 +26,7 @@ const keyActions: Record<string, DriveAction> = {
   ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'handbrake',
 }
 
-function makeShadow() {
-  const canvas = document.createElement('canvas')
+function contact(canvas:HTMLCanvasElement,open:boolean) {
   canvas.width = 128
   canvas.height = 216
   const ctx = canvas.getContext('2d')!
@@ -37,11 +36,26 @@ function makeShadow() {
       const x = Math.abs((col/canvas.width-.5)*3.5), z = Math.abs((row/canvas.height-.5)*6.2)
       const d = Math.hypot(Math.max(0,x-.62),Math.max(0,z-1.66))
       const contact = Math.exp(-((x-.87)**2/.035+(z-1.34)**2/.105))
-      const alpha = .84*Math.exp(-((d/.52)**2)) + .62*contact
+      let alpha=.84*Math.exp(-((d/.52)**2)) + .62*contact
+      if(open){
+        const depth=(row/canvas.height-.5)*6.2
+        const strip=(width:number,offset:number,end:number,falloff:number)=>{
+          const a=Math.max(0,x-width),b=Math.max(0,Math.abs(depth-offset)-end)
+          return Math.exp(-(a*a+b*b)/(falloff*falloff))
+        }
+        alpha=Math.max(.86*strip(.742,.14,.774,.258),.61*strip(.262,0,1.865,.213),
+          .617*strip(.893,-2.05,.131,.206),.45*strip(.534,1.64,.5,.348))
+          +Math.exp(-((x-.847)**2/.036+(z-1.373)**2/.079))
+      }
       image.data[4*(row*canvas.width+col)+3] = 255*alpha
     }
   }
   ctx.putImageData(image,0,0)
+}
+
+function makeShadow() {
+  const canvas=document.createElement('canvas')
+  contact(canvas,false)
   const geometry = new PlaneGeometry(3.5,6.2).rotateX(-Math.PI/2)
   const shadow = new Mesh(geometry, new MeshBasicMaterial({
     map: new CanvasTexture(canvas), transparent: true, depthWrite: false,
@@ -59,7 +73,7 @@ export class TestCar {
   readonly gearbox=new Gearbox()
   private profile:typeof garage[VehicleModel]=garage.gt
   private readonly coupe = new Coupe()
-  private readonly body = this.coupe.body
+  readonly body = this.coupe.body
   private readonly wheels = this.coupe.wheels
   private readonly shadow = makeShadow()
   private readonly keys = new Set<string>()
@@ -101,6 +115,11 @@ export class TestCar {
   get reflections() { return this.coupe.strip }
 
   configure(model:VehicleModel,side:1|-1,trim?:Decoration) {
+    if((this.profile===garage.f6)!==(model==='f6')){
+      const texture=this.shadow.material.map!
+      contact(texture.image as HTMLCanvasElement,model==='f6')
+      texture.needsUpdate=true
+    }
     this.profile=garage[model]
     this.gearbox.configure(model)
     this.coupe.configure(model,side,trim)
@@ -108,6 +127,13 @@ export class TestCar {
   setFinish(finish: Finish) { this.coupe.setFinish(finish) }
 
   setNightFactor(value: number) { this.coupe.setNightFactor(value) }
+
+  setOnboard(inside:boolean) {
+    // Open cars retain the working suspension and wing mirrors.
+    const open=this.profile===garage.f6
+    this.coupe.seat.value=inside&&open
+    this.setExteriorVisible(!inside||open)
+  }
 
   setExteriorVisible(visible: boolean) {
     // Keep the light & target in the sprung body while the driver's eye is inside it.

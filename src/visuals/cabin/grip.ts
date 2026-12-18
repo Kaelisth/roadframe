@@ -59,8 +59,8 @@ const fingers=[.031,.011,-.01,-.029]
  * behind the rim, hidden knuckles fit inside a continuous dorsal shell. */
 export function glove(hand:1|-1,model:VehicleModel,thread:number) {
   const t=new Trim(),p=t.hide,m=t.metal
-  const leather=model==='s72'?0x60311d:model==='spyder'?0x81513b:0x242932
-  const panels=model==='s72'?0xb1713b:model==='apex'?0xc5c7c7:model==='spyder'?0x4c372d:0x343a43
+  const leather=model==='f6'?0x152131:model==='s72'?0x60311d:model==='spyder'?0x81513b:0x242932
+  const panels=model==='f6'?0xc5cdce:model==='s72'?0xb1713b:model==='apex'?0xc5c7c7:model==='spyder'?0x4c372d:0x343a43
   function pad(x:number,y:number,z:number,w:number,h:number,d:number,color:number,roll=0){
     p.add(new SphereGeometry(1,14,10).scale(w,h,d)
       .rotateZ(hand*roll).translate(x*hand,y,z),color)

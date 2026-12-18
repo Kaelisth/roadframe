@@ -3,6 +3,8 @@ import type { LightingPreset } from './atmosphere'
 import type { VehicleModel } from '../vehicle/garage'
 
 export interface DrivingSeat {
+  session?:import('../game/session').Session
+  body?:import('three').Group
   onboard?:import('./cabin/tripmaster').Onboard
   tach?:import('../vehicle/gearbox').TachReading
   dt:number;model:VehicleModel;side:1|-1

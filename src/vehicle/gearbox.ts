@@ -17,6 +17,7 @@ export function engineNote(speed: number, throttle: number, previousGear: number
 /** Rolling speed in km/h at the tachometer's red line. Every ratio is
  * referenced to the same collision and rolling radius as the exterior. */
 const transmissions={
+  f6:     {line:9200,cut:.085,ratios:[44,64,82,102,124]},
   r4:     {line:6550,cut:.117,ratios:[31,51,74,98,122]},
   gt:     {line:6500,cut:.143,ratios:[37,59,82,105,127]},
   apex:   {line:6900,cut:.096,ratios:[42,62,81,102,124]},
@@ -28,6 +29,7 @@ export interface TachReading {
   /** Zero-based forward ratio, independent of the reverse indicator. */
   gear:number
   rpm:number
+  line?:number
   manual:boolean
   light:boolean
   coupling:number
@@ -54,14 +56,15 @@ export class Gearbox {
 
   configure(model:VehicleModel) {
     this.model=model
+    this.reading.line=transmissions[model].line
     this.wasAutomatic=true
   }
   reset() {
     this.cut=0
-    this.coupledRPM=810
+    this.coupledRPM=this.model==='f6'?1740:810
     this.fraction=0
     this.wasAutomatic=true
-    Object.assign(this.reading,{gear:0,rpm:810,light:false,manual:this.manual,coupling:1})
+    Object.assign(this.reading,{gear:0,rpm:this.coupledRPM,light:false,manual:this.manual,coupling:1})
   }
   setManual(selected:boolean,speed:number) {
     this.selected=selected
@@ -94,6 +97,25 @@ export class Gearbox {
   update(speed:number,load:number,dt:number) {
     const n=this.reading
     n.manual=this.manual
+    if(this.model==='f6' && (!n.manual||speed<-.1)){
+      // Rev from the same measured wheel speed as the sequential shifter.
+      // Separate downshift thresholds keep an automatic lift from hunting.
+      const {line,cut,ratios}=transmissions.f6
+      const start=n.gear,v=Math.max(0,speed)*3.6
+      while(n.gear<4&&v>ratios[n.gear]*.953)n.gear++
+      while(n.gear>0&&v<ratios[n.gear-1]*.813)n.gear--
+      if(v<3)this.cut=0
+      else if(n.gear!==start)this.cut=cut
+      this.cut=Math.max(0,this.cut-dt)
+      const rate=Math.abs(speed)*3.6/ratios[n.gear]
+      const idle=1740+load*2090*Math.max(0,1-Math.abs(speed)/5.3)
+      const rpm=Math.min(line,Math.max(idle,rate*line))
+      this.coupledRPM+=(rpm-this.coupledRPM)*(1-Math.exp(-dt*(this.cut?24:39)))
+      n.rpm=this.coupledRPM
+      n.coupling=Math.max(0,1-this.cut/cut*1.44)
+      n.light=false;this.wasAutomatic=true
+      return
+    }
     if(!n.manual || speed<-.1){
       const note=engineNote(speed,load,n.gear)
       n.gear=note.gear
@@ -112,7 +134,7 @@ export class Gearbox {
     this.cut=Math.max(0,this.cut-dt)
     const bite=Math.max(0,1-this.cut/cut*2)
     n.coupling=bite*bite*(3-2*bite)
-    const idle=860+load*1200*Math.max(0,1-speed/5.3)
+    const idle=this.model==='f6'?1740+load*2090*Math.max(0,1-speed/5.3):860+load*1200*Math.max(0,1-speed/5.3)
     // Release the clutch on a lift, then blip to the new shaft speed.
     const actual=Math.min(line,Math.max(idle,this.fraction*line))
     this.coupledRPM+=(actual-this.coupledRPM)*(1-Math.exp(-dt*(this.cut>0?23:37)))

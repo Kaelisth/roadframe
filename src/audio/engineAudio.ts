@@ -169,11 +169,15 @@ export class EngineAudio {
     const v = Math.min(1, Math.abs(speed) / (120 / 3.6))
     const note = reading??engineNote(speed, load, this.gear)
     this.gear = note.gear
-    // Four cylinders firing twice per crank revolution, plus a quieter subharmonic.
-    g.crank.frequency.setTargetAtTime(note.rpm / 30 * voice, now, .085)
-    g.sub.frequency.setTargetAtTime(note.rpm / 60 * 1.003 * voice, now, .11)
-    g.tone.frequency.setTargetAtTime(185 + .14 * note.rpm * voice + 350 * load, now, .11)
-    g.exhaust.gain.setTargetAtTime(.088 + .055 * load + .018 * v, now, .08)
+    // The short-stroke six uses three firing pulses per revolution and
+    // a separate crank order. Shorter envelopes articulate the torque cut.
+    const six=(reading?.line??0)>8000,shaft=note.rpm/60
+    g.crank.frequency.setTargetAtTime(shaft*(six?3:2*voice),now,six?.029:.085)
+    g.sub.frequency.setTargetAtTime(shaft*1.003*(six?1:voice),now,six?.045:.11)
+    const intake=six?242+shaft*(4.72+6.4*load)+415*load:185+.14*note.rpm*voice+350*load
+    g.tone.frequency.setTargetAtTime(intake,now,six?.034:.11)
+    const level=six?.056+.049*load+.009*v:.088+.055*load+.018*v
+    g.exhaust.gain.setTargetAtTime(six?level*(.54+.46*(reading?.coupling??1)):level,now,six?.023:.08)
     g.airflow.frequency.setTargetAtTime(380 + 1230 * v, now, .22)
     const shelter=exposure?.shelter??0,tunnel=exposure?.tunnel??0
     g.echo.gain.setTargetAtTime(.108*shelter+.194*tunnel,now,.136)

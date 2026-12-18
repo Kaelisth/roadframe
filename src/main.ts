@@ -105,6 +105,8 @@ function start(boot: Startup) {
   function configureCar(){
     if(!trim.has(model))trim.set(model,selection(model))
     car.configure(model,city.driveSide,trim.get(model))
+    view?.setOpenWheel(model==='f6')
+    car.setOnboard(cameraMode==='cockpit')
   }
   const tailLeft = new Vector3(), tailRight = new Vector3()
   let preset: LightingPreset = launch.preset
@@ -169,7 +171,7 @@ function start(boot: Startup) {
     beginPhoto() {
       if (!view) return
       photo=view.beginPhoto(car.position,car.heading)
-      car.setExteriorVisible(true)
+      car.setOnboard(false)
       cockpit?.setMode('chase')
       cabin?.update(view.camera)
       view.glass(-1,city.driveSide,0)
@@ -187,7 +189,7 @@ function start(boot: Startup) {
     endPhoto() {
       photo=undefined
       car.mesh.visible=true
-      car.setExteriorVisible(cameraMode!=='cockpit')
+      car.setOnboard(cameraMode==='cockpit')
       cockpit?.setMode(cameraMode)
       debug.show(true)
       view?.endPhoto()
@@ -230,7 +232,7 @@ function start(boot: Startup) {
     onCamera(next) {
       cameraMode = next
       view?.setCameraMode(next)
-      car.setExteriorVisible(next !== 'cockpit')
+      car.setOnboard(next==='cockpit')
       cockpit?.setMode(next)
       drawHud()
     },
@@ -465,7 +467,7 @@ function start(boot: Startup) {
     const round=runs.drift.round
     if (round?.ended==='done' && round.grade!=='Finish')passport.mark(city.id,'trip',round.source)
     if (runs.active?.result && !runs.active.touring) passport.mark(city.id,'trip',runs.active.source)
-    if(view)grid?.update(runs.guiding?runs.race:undefined,car.position,view.camera.position,atmospheres[preset].nightFactor,stream.grade)
+    if(view)grid?.update(runs.guiding?runs.race:undefined,car.position,view.camera.position,atmospheres[preset].nightFactor,stream.grade,model==='f6')
     ghost?.update(runs.guiding?runs.rival:undefined,photo?undefined:runs.guiding?.rival,car.position,stream.grade)
     guidance?.update(movingDt,photo||runs.touring?undefined:runs.guiding,runs.active?.trip.mode==='delivery',stream.grade)
     const closed=!!stream.circuit||!!runs.guiding?.pack
@@ -500,13 +502,13 @@ function start(boot: Startup) {
     view?.updateSpray(movingDt,car.position,car.heading,car.speed,car.braking,wet && exposed && cameraMode==='chase',
       !wet && cameraMode!=='cockpit'?skid:undefined)
     wipe=cameraMode==='cockpit' && !photo && windscreen?Math.max(0,wipe)+movingDt:-1
-    const modeled=!!(view && cabin?.update(view.camera,cameraMode==='cockpit' && !photo && quality==='high'?{
-      model,side:city.driveSide,steering:car.steering,speed:car.speed,dt:movingDt,throttle:car.throttle,
+    const modeled=!!(view && cabin?.update(view.camera,cameraMode==='cockpit' && !photo && (quality==='high'||model==='f6')?{
+      session:runs.active,body:car.body,model,side:city.driveSide,steering:car.steering,speed:car.speed,dt:movingDt,throttle:car.throttle,
       braking:car.braking,cruise:runs.touring,preset,wipe,tach:car.gearbox.reading,
       onboard:model==='r4'?{guide:runs.guiding,grade:stream.grade,heading:car.heading,x:car.position.x,z:car.position.z}:undefined,
     }:undefined))
-    const film=view?.glass(modeled?wipe:-1,city.driveSide,car.speed)
-    cockpit?.update(movingDt, car.steering, car.speed, windscreen && !(film&&modeled), city.driveSide, car.throttle, preset, modeled, wipe,car.gearbox.reading)
+    const film=view?.glass(modeled?wipe:-1,model==='f6'?0:city.driveSide,car.speed)
+    cockpit?.update(movingDt, car.steering, car.speed, windscreen && !(film&&modeled), city.driveSide, car.throttle, preset, modeled||model==='f6', wipe,car.gearbox.reading,model==='f6')
     audio.update(car.speed, car.throttle, car.handbrake, weather === 'rain', paused || document.hidden,garage[model].voice,car.gearbox.reading,cover)
     audio.race(runs.guiding?runs.race:undefined,driven)
     if (view && (cameraMode !== 'cockpit' || photo)) stream.reflectStreet(car.reflections,car.position,index.revision)

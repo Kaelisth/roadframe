@@ -48,6 +48,20 @@ export class Panels {
     g.setAttribute('position',new Float32BufferAttribute(positions,3))
     g.setIndex(indices)
     g.computeVertexNormals()
+    // At a fan pole two adjacent samples can collapse to one point.
+    // The far mesh welds duplicate positions and may make even that
+    // unused corner visible. Never pass a zero normal to normalize().
+    const n=g.getAttribute('normal')
+    const valid=(i:number)=>n.getX(i)**2+n.getY(i)**2+n.getZ(i)**2>.25
+    for(let i=0;i<n.count;i++)if(!valid(i)){
+      let j=i
+      for(let d=1;d<n.count;d++){
+        if(i>=d&&valid(i-d)){j=i-d;break}
+        if(i+d<n.count&&valid(i+d)){j=i+d;break}
+      }
+      if(j!==i)n.setXYZ(i,n.getX(j),n.getY(j),n.getZ(j))
+      else n.setXYZ(i,0,1,0)
+    }
     this.add(g,tint)
   }
 
@@ -70,6 +84,14 @@ export class Panels {
     this.add(g.translate(mid.x,mid.y,mid.z),tint)
   }
 
+  // Optional contiguous panel regions. These are expanded to a byte
+  // per vertex only when the components are joined for drawing.
+  private marks?:[number,number][]
+  mark(id:number) {
+    this.marks??=[]
+    this.marks.push([this.positions.length/3,id])
+  }
+
   get indexCount(){ return this.indices.length }
 
   finish() {
@@ -78,6 +100,7 @@ export class Panels {
     g.setAttribute('normal',new Float32BufferAttribute(this.normals,3))
     g.setAttribute('color',new Float32BufferAttribute(this.colors,3))
     g.setIndex(this.indices)
+    if(this.marks)g.userData.marks=this.marks
     g.computeBoundingSphere()
     return g
   }

@@ -5,6 +5,7 @@ import type { Grade } from '../map/grade'
 import type { TravellingShade } from '../visuals/travellingShade'
 import { gridFinish,unpackGrid } from './gridModels'
 import { setIncline } from './attitude'
+import formulaUrl from '../data/formula.bin?url'
 import gridUrl from '../data/grid.bin?url'
 
 function plaques(){
@@ -33,11 +34,13 @@ function plaques(){
 }
 
 const sat=(n:number)=>Math.max(0,Math.min(1,n))
-function fleet(scene:Scene,bytes?:ArrayBuffer){
-  const panels=unpackGrid(bytes)
+function fleet(scene:Scene,open:boolean,bytes?:ArrayBuffer){
+  const panels=unpackGrid(bytes,open)
   const plates=plaques()
-  const grid=panels.map((geometry,id)=>{
-    const trim=gridFinish(id as Competitor,plates,!!bytes)
+  const grid=opponents.map((_,id)=>{
+    // Each draw can select a separate index range of the same BufferGeometry.
+    const geometry=panels[open?0:id]
+    const trim=gridFinish(id as Competitor,plates,!!bytes,open)
     const mesh=new Mesh(geometry,trim.material)
     mesh.name='Road Cup · '+opponents[id].name
     mesh.receiveShadow=true
@@ -53,22 +56,24 @@ function fleet(scene:Scene,bytes?:ArrayBuffer){
     scene.add(mesh)
     return {mesh,...trim}
   })
-  return {grid,plates}
+  return {grid,plates,panels}
 }
 
 /** Created on the first event only. Closing an event aborts an in-flight
  * packet and releases all three GPU meshes, also on restarts and teleports. */
 export class RaceCars {
+  private open=false
   private load?:AbortController
   private parts?:ReturnType<typeof fleet>
   constructor(private scene:Scene){}
   private async request(signal:AbortSignal){
-    const bytes=await readPacked(gridUrl,signal,3_500_000).catch(()=>undefined)
+    const bytes=await readPacked(this.open?formulaUrl:gridUrl,signal,3_500_000).catch(()=>undefined)
     if(signal.aborted)return
-    try {this.parts=fleet(this.scene,bytes)}
-    catch { this.parts=fleet(this.scene) }
+    try {this.parts=fleet(this.scene,this.open,bytes)}
+    catch { this.parts=fleet(this.scene,this.open) }
   }
-  update(race:Race|undefined,player:Vector3,eye:Vector3,night:number,grade?:Grade){
+  update(race:Race|undefined,player:Vector3,eye:Vector3,night:number,grade?:Grade,open=false){
+    if(open!==this.open){this.dispose();this.open=open}
     if(!race){if(this.load)this.dispose();return}
     if(!this.load){
       this.load=new AbortController()
@@ -101,7 +106,7 @@ export class RaceCars {
   castShadows(shade:TravellingShade){
     if(!this.parts)return
     for(const {mesh,light} of this.parts.grid)if(mesh.visible){
-      shade.vehicle(mesh.position.x,mesh.position.z,-mesh.rotation.y,light.z)
+      shade.vehicle(mesh.position.x,mesh.position.z,-mesh.rotation.y,light.z,this.open?'f6':undefined)
     }
   }
   dispose(){
@@ -110,9 +115,9 @@ export class RaceCars {
     if(!this.parts)return
     for(const {mesh} of this.parts.grid){
       mesh.removeFromParent()
-      mesh.geometry.dispose()
       mesh.material.dispose()
     }
+    for(const panel of this.parts.panels)panel.dispose()
     this.parts.plates.dispose()
     this.parts=undefined
   }

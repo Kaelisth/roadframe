@@ -55,13 +55,17 @@ vec3 rainOnGlass(vec2 uv,vec3 sceneRgb) {
   vec2 p=at*vec2(aspect,1.);
   float arm=min(.654,aspect*(aspect<1.?.786:.45));
   float phase=mod(t,2.6);
-  float last=min(bladePass(p-vec2(.142*aspect,.304),arm,phase),
+  bool visor=abs(uWindshield.y)<.5;
+  float last=visor?5.:min(bladePass(p-vec2(.142*aspect,.304),arm,phase),
                  bladePass(p-vec2(.580*aspect,.304),arm,phase));
   float velocity=uWindshield.z;
   vec2 film=p;
   film.x+=.037*velocity*film.y;
-  vec4 a=lensBead(film,21.,.354,t,last,resolution.y);
-  vec4 b=lensBead(film+vec2(.74,1.23),47.,.078,t,last,resolution.y);
+  // The exposed helmet has no wipers. Airflow moves its fine droplets
+  // up the curved shield and to either side of the driver's nose.
+  if(visor)film.y+=.53*abs(film.x-.5*aspect)*velocity;
+  vec4 a=lensBead(film,visor?29.:21.,visor?.217-1.48*velocity:.354,t,last,resolution.y);
+  vec4 b=lensBead(film+vec2(.74,1.23),47.,visor?.078-.62*velocity:.078,t,last,resolution.y);
   vec4 bead=a.w>b.w?a:b;
   if(bead.w<.005)return sceneRgb;
   vec2 n=bead.xy;

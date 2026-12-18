@@ -61,7 +61,7 @@ line=>{
         const aim=sample(u+look/ds),dx=aim[0]-x,dz=aim[1]-z
         const e=angle(Math.atan2(dx,-dz)+player.rotation.y)
         const steering=clamp(2*Math.sin(e)*(3.5+speed)*(1+.033*speed)/
-          (Math.max(1.9,Math.hypot(dx,dz))*2.15),-1,1)
+          (Math.max(1.9,Math.hypot(dx,dz))*t.yaw),-1,1)
         const linear=(Math.sqrt(.48*.48+4*.52*Math.abs(steering))-.48)/1.04
         pad.axes[0]=Math.sign(steering)*(.135+.865*linear)
         const speedTarget=limits[(i+1+2048)%2048]
@@ -146,7 +146,7 @@ def check(options):
               }
             """.replace("BLOCK",str(options.blocked).lower()))
             page.route("https://tiles.openfreemap.org/**",lambda r:r.fulfill(json={"tiles":[]}))
-            params='?city=monaco&source=atlas&time='+options.time+'&weather='+options.weather+'&lang=en&car=apex&quality='
+            params='?city=monaco&source=atlas&time='+options.time+'&weather='+options.weather+'&lang=en&car='+options.car+'&quality='
             page.goto(options.url+params+('fast' if options.phone else 'high'),wait_until='domcontentloaded')
             page.wait_for_function('runDrive.ready')
             page.wait_for_function("""()=>{
@@ -237,11 +237,55 @@ def check(options):
             advance(1)
             page.keyboard.press('m')
             page.wait_for_function("contexts.some(ctx=>ctx.state==='running')",timeout=10000)
+            page.evaluate('rate=>trial.yaw=rate',2.34 if options.car=='f6' else 2.15)
             page.evaluate('runDrive.tracking=true;trial.racing='+str(options.cup).lower())
             if options.cup:
                 advance(26)
                 snap('lights')
                 assert page.evaluate("runDrive.metres")<.04
+            if options.car=='f6' and options.cup:
+                # Both close and reduced geometry participate in the wet
+                # mirror. Half floats propagate an undefined normal through
+                # several pixels of reflection, AA and the visor filter.
+                page.keyboard.press('c')
+                page.wait_for_function("""()=>{
+                  runDrive.advance(1)
+                  const scene=cityProbe.scene
+                  const others=scene.children.filter(o=>o.name.startsWith('Road Cup ·'))
+                  return scene.getObjectByName('Driver · F6 cockpit') && others.length===3 &&
+                      others.every(o=>o.geometry===others[0].geometry)
+                }""",polling=64)
+                page.evaluate("""()=>{
+                  const r=cityProbe.renderer,draw=r.render
+                  window.hdrReport={targets:0,invalid:0,mirrors:0}
+                  window.stopRead=()=>{r.render=draw}
+                  r.render=(s,c)=>{
+                    const result=draw.call(r,s,c)
+                    const t=r.getRenderTarget()
+                    if(!cityProbe.loading&&t&&!t.texture.isCubeTexture&&t.texture.type===1016&&t.height>=108){
+                      const buf=new Uint16Array(t.width*t.height*4)
+                      r.readRenderTargetPixels(t,0,0,t.width,t.height,buf)
+                      hdrReport.targets++
+                      if(c.name==='Street reflection')hdrReport.mirrors++
+                      for(let j=0;j<buf.length;j++)if((buf[j]&0x7c00)===0x7c00)hdrReport.invalid++
+                    }
+                    return result
+                  }
+                }""")
+                # Skipped fixed-step frames update the mirror's cache
+                # clock. Let the 74 ms stationary cache expire so the
+                # first displayed frame includes both real captures.
+                page.wait_for_timeout(104)
+                snap('seat')
+                page.evaluate('stopRead()')
+                counts=page.evaluate('hdrReport')
+                print('HDR',counts,flush=True)
+                assert not counts['invalid']
+                if not options.phone and options.weather=='rain':
+                    assert counts['targets']>2 and counts['mirrors']>=1
+                # Resume the normal cycling order for tunnel coverage.
+                page.keyboard.press('c')
+                page.keyboard.press('c')
             title=''
             captures=set()
             s=0
@@ -298,6 +342,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('url',nargs='?',default='http://127.0.0.1:3000/')
     parser.add_argument('--phone',action='store_true')
+    parser.add_argument('--car',choices=('f6','apex'),default='apex')
     parser.add_argument('--cup',action='store_true')
     parser.add_argument('--laps',type=int,default=1,choices=(1,3,5))
     parser.add_argument('--quick',action='store_true')

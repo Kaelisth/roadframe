@@ -75,6 +75,7 @@ body:has(#ui.rf-fitting) .rf-view-overlay { visibility:hidden !important }
 .rf-drawers {overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;min-height:0;flex:1;touch-action:pan-y}
 .rf-drawers [data-shelf] {padding:clamp(15px,3vh,42px) 0 16px}
 .rf-works-grid {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.rf-works-series {grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
 .rf-works-grid button {
   display:flex;flex-direction:column;gap:9px;height:70px;min-width:0;
   font-size:10.5px;color:#bccee0;background:#fcfdff0a;border:1px solid #d5e8ff1a;border-radius:8px

@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshStandardMaterial, Vector4, type Texture } from 'three'
+import { frontAxle,rearAxle,frontTrack,rearTrack,frontWidth,rearWidth } from './singleSeater'
 import { numbered } from './competitionPlates'
 import { merge } from '../visuals/shapes'
 import type { Competitor } from '../game/race'
@@ -6,9 +7,12 @@ import { AXLES,WHEEL_RADIUS,makeBodywork,wheelGeometry } from './coachwork'
 
 export const gridModels=['s72','r4','apex'] as const
 
-function assemble(body:BufferGeometry[],wheel:BufferGeometry,lod?:Uint16Array[]){
-  for(const axle of AXLES)for(const side of [-1,1]){
-    body.push(wheel.clone().rotateY(side<0?Math.PI:0).translate(side*(axle<0?.839:.877),WHEEL_RADIUS,axle))
+function assemble(body:BufferGeometry[],wheel:BufferGeometry,lod?:Uint16Array[],open=false){
+  for(const axle of open?[frontAxle,rearAxle]:AXLES)for(const side of [-1,1]){
+    const front=axle<0
+    const half=open?front?frontTrack:rearTrack:front?.839:.877
+    const scale=open?front?frontWidth:rearWidth:1
+    body.push(wheel.clone().scale(scale,1,1).rotateY(side<0?Math.PI:0).translate(side*half,WHEEL_RADIUS,axle))
   }
   wheel.dispose()
   body.forEach((g,i)=>g.setAttribute('surfaceId',new BufferAttribute(
@@ -37,13 +41,17 @@ function assemble(body:BufferGeometry[],wheel:BufferGeometry,lod?:Uint16Array[])
 
 /** The failure path uses the same source panels. It has no dependency
  * on an external decoder or on the availability of gzip in the browser. */
-export function unpackGrid(raw?:ArrayBuffer){
+export function unpackGrid(raw?:ArrayBuffer,open=false){
+  if(!raw&&open){
+    const p=makeBodywork('f6',1,true)
+    return [assemble([p.paint,p.glass,p.trim,p.metal,p.head,p.rear],wheelGeometry('f6'),undefined,true)]
+  }
   if(!raw)return gridModels.map((model,id)=>{
     const body=makeBodywork(model,1,false)
     return assemble([body.paint,body.glass,numbered(body.trim,id),body.metal,body.head,body.rear],wheelGeometry(model))
   })
   const bytes=new DataView(raw)
-  if(bytes.getUint32(0)!==0x47524944||bytes.getUint8(4)!==50)throw Error('Grid version')
+  if(bytes.getUint32(0)!==0x47524944||bytes.getUint8(4)!==(open?70:50))throw Error('Grid version')
   let cursor=5
   const read=(lod:Uint16Array[])=>{
     const count=bytes.getUint16(cursor,true),indices=bytes.getUint32(cursor+2,true)
@@ -71,9 +79,9 @@ export function unpackGrid(raw?:ArrayBuffer){
     geometry.setAttribute('color',new BufferAttribute(color,3,true))
     return geometry
   }
-  const result=gridModels.map(()=>{
+  const result=Array.from({length:open?1:gridModels.length},()=>{
     const lod:Uint16Array[]=[]
-    return assemble(Array.from({length:6},()=>read(lod)),read(lod),lod)
+    return assemble(Array.from({length:6},()=>read(lod)),read(lod),lod,open)
   })
   if(cursor!==raw.byteLength)throw Error('Grid length')
   return result
@@ -82,7 +90,7 @@ export function unpackGrid(raw?:ArrayBuffer){
 /** One draw per visible rival, including both axles and the brake lights.
  * The GPU turns each animated wheel about its own axle before pitching the
  * shell. No transparent glazing or alpha blend required on the course. */
-export function gridFinish(id:Competitor,badges:Texture,baked:boolean){
+export function gridFinish(id:Competitor,badges:Texture,baked:boolean,open=false){
   const material=new MeshStandardMaterial({vertexColors:true,side:DoubleSide,metalness:.55,roughness:.23})
   const motion=new Vector4(),light=new Vector4(0,0,1,+baked)
   const paint=new Color([0xffb415,0x00c5a1,0xe91048][id])
@@ -90,6 +98,7 @@ export function gridFinish(id:Competitor,badges:Texture,baked:boolean){
   material.onBeforeCompile=shader=>{
     shader.uniforms.uMotion={value:motion}
     shader.uniforms.uLight={value:light}
+    shader.uniforms.uOpen={value:open}
     shader.uniforms.uTeam={value:paint}
     shader.uniforms.uId={value:id}
     shader.uniforms.uRoundels={value:badges}
@@ -99,6 +108,7 @@ export function gridFinish(id:Competitor,badges:Texture,baked:boolean){
         varying float vFinish;
         varying vec3 vPoint;
         uniform vec4 uMotion;
+        uniform bool uOpen;
         mat2 swivel(float a){
           float s=sin(a),c=cos(a);
           return mat2(c,s,-s,c);
@@ -110,6 +120,7 @@ export function gridFinish(id:Competitor,badges:Texture,baked:boolean){
         if(surfaceId>5.5){
           bool front=panel.z<0.;
           vec3 pivot=vec3(sign(panel.x)*(front?.839:.877),.365,front?-1.34:1.33);
+          if(uOpen)pivot=vec3(sign(panel.x)*(front?${frontTrack}:${rearTrack}),${WHEEL_RADIUS},front?${frontAxle}:${rearAxle});
           panel-=pivot;
           mat2 spin=swivel(uMotion.x);
           panel.yz=spin*panel.yz;
@@ -135,6 +146,7 @@ export function gridFinish(id:Competitor,badges:Texture,baked:boolean){
         varying float vFinish;
         varying vec3 vPoint;
         uniform vec3 uTeam;
+        uniform bool uOpen;
         uniform vec4 uLight;
         uniform float uId;
         uniform sampler2D uRoundels;
@@ -152,7 +164,25 @@ export function gridFinish(id:Competitor,badges:Texture,baked:boolean){
           r=.212;m=.55;
           float h=vPoint.y,x=abs(vPoint.x),z=vPoint.z;
           vec3 white=vec3(.92,.904,.827),ink=vec3(.006,.011,.022),lacquer=uTeam;
-          if(uId<.5){
+          if(uOpen){
+            float arc=h+.092*z-.122*x-.412;
+            if(z>1.66) {
+              float stripe=x>.51?h-.64*z+.406:h-.12*x;
+              lacquer=mix(ink,uTeam,smoothstep(-.006,.006,x>.51?stripe:stripe-.972));
+              lacquer=mix(lacquer,white,line(stripe-(x>.51?.028:.987),.01));
+            }else if(z<-.68 && x<.326) {
+              float pip=x-.061-.037*(z+1.85);
+              lacquer=mix(ink,uTeam,smoothstep(.01,.016,pip));
+              lacquer=mix(lacquer,white,line(pip-.022,.008));
+            }else if(x>.3) {
+              lacquer=mix(ink,uTeam,smoothstep(.036,.042,arc));
+              lacquer=mix(lacquer,white,line(arc-.055,.019));
+            }else if(h>.796&&z>.44){
+              float stripe=h+.58*z-1.49;
+              lacquer=mix(uTeam,ink,smoothstep(-.009,.009,stripe));
+              lacquer=mix(lacquer,white,line(stripe+.045,.011));
+            }
+          }else if(uId<.5){
             // Sol wears a pair of offset rally stripes and double sill tape.
             float decal=abs(vPoint.x+.082)-.122;
             float pin=abs(decal)-.112;
@@ -184,8 +214,14 @@ export function gridFinish(id:Competitor,badges:Texture,baked:boolean){
           bool side=x>.72 && abs(z)<.68;
           vec2 st=side?vec2(-sign(vPoint.x)*(z+.08),.612-h)*vec2(1.94,2.74):
             vec2(-vPoint.x-.325,z+1.49)*vec2(2.81,3.37);
+          if(uOpen){
+            side=(z>.574&&h>.756)||(x>.486&&z<.765);
+            st=z>1.65?vec2(vPoint.x*3.63,(1.053-h)*6.7):
+              h>.756?vec2((1.283-z)*sign(vPoint.x)*3.19,(.979-h)*3.92):
+              vec2((.042-z)*sign(vPoint.x)*3.12,(.494-h)*4.98);
+          }
           st+=.5;
-          if((side || (h>.56 && z<-.84)) && all(lessThan(abs(st-.5),vec2(.5)))){
+          if((side || (!uOpen && h>.56 && z<-.84)) && all(lessThan(abs(st-.5),vec2(.5)))){
             vec4 badge=texture2D(uRoundels,vec2(st.x,1.-(uId+st.y)/3.));
             lacquer=mix(lacquer,badge.rgb,badge.a);
           }
@@ -195,6 +231,10 @@ export function gridFinish(id:Competitor,badges:Texture,baked:boolean){
           diffuseColor.rgb=vec3(.012,.024,.037)*(.47+.6*vPoint.y);
         }else if(vFinish>5.5){
           float tyre=length(vec2(vPoint.y-.365,vPoint.z-(vPoint.z<0.?-1.34:1.33)));
+          if(uOpen){
+            tyre=length(vec2(vPoint.y-.365,vPoint.z-(vPoint.z<0.?${frontAxle}:${rearAxle})));
+            diffuseColor.rgb+=line(tyre-.333,.005)*uTeam*.93;
+          }
           m=tyre>.241?.036:.59;
           r=tyre>.241?.77:.29;
         }else if(vFinish>2.5){r=.26;m=.63;}`)

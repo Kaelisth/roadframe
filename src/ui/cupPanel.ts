@@ -31,8 +31,8 @@ export function cupDetails(list:HTMLElement,runs:CityRuns,division:Division,t:Tr
     ${grid.map(({id,finish,s},i)=>{
       const self=id==='player',pilot=self?undefined:opponents[id]
       const paint=pilot?.tint??'#ff8349'
-      const model=self?runs.position?.model??'gt':id===0?'s72':id===1?'r4':'apex'
-      const number=pilot?String(pilot.number).padStart(2,'0'):'01'
+      const model=runs.position?.model==='f6'?'f6':self?runs.position?.model??'gt':id===0?'s72':id===1?'r4':'apex'
+      const number=pilot?String(pilot.number).padStart(2,'0'):model==='f6'?'06':'01'
       const status=finish!==undefined?clock(finish):!race||race.locked?garage[model].name:
         i?'−'+Math.round(grid[0].s-s)+' m':clock(race.clock)
       return `<div class="rf-grid-row${self?' rf-local':''}" style="--team:${paint}">

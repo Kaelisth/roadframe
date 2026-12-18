@@ -119,4 +119,17 @@ try {
   const bytes=gzipSync(Buffer.concat(stream),{level:9})
   await writeFile('src/data/grid.bin',bytes)
   console.log(bytes.length,'bytes')
+
+  // A single mesh serves all three open-wheel competitors. Their front
+  // tyres are visible from both sides and the helmet remains exposed.
+  stream.length=0
+  stream.push(Buffer.from('GRIDF'))
+  const formula=makeBodywork('f6',1,true)
+  const targets=[1250,160,1410,380,62,170]
+  const budget={paint:5780,glass:503,trim:5660,metal:1440,head:96,rear:248}
+  const counts=Object.entries(budget).map(([k,n],i)=>write(formula[k],n,targets[i],.00192))
+  const tyres=write(wheelGeometry('f6'),1220,0,.013)
+  const open=gzipSync(Buffer.concat(stream),{level:9})
+  await writeFile('src/data/formula.bin',open)
+  console.log('f6',counts,tyres,[0,1].map(i=>counts.reduce((a,b)=>a+b[i],0)+tyres[i]*4),open.length,'bytes')
 }finally {await server.close()}

@@ -120,6 +120,29 @@ export class TravellingShade{
     if(!this.visible(x,z)||scale<.071)return
     const hero=typeof model==='string'
     const tx=Math.sin(heading)*scale,tz=-Math.cos(heading)*scale
+    if(model==='f6'){
+      // Leave slivers of daylight between the narrow tub, the four
+      // freestanding tyres and both wings, including on the rival cars.
+      const part=(l:number,r:number,w:number,h:number,k:number,power=this.alpha)=>{
+        const a=x+tz*k+this.dx*h*scale,b=z-tx*k+this.dz*h*scale
+        this.imprint(a+tx*l,b+tz*l,a+tx*r,b+tz*r,w*scale,
+          Math.min(w,.129)*scale,.086+h*.105,power)
+      }
+      part(-1.052,.774,.76,0,0,.61*scale)
+      part(-1.966,1.794,.245,.244,0)
+      part(-1.157,.783,.841,.186,0)
+      part(-.656,.568,.727,.492,0)
+      part(-1.326,.373,.281,.739,0)
+      part(-1.106,.136,.169,1.103,0)
+      part(-2.199,-1.771,.587,.992,0)
+      part(1.899,2.272,.968,.169,0)
+      for(const sign of [-1,1])for(const axle of [1.39,-1.371]){
+        const k=(axle>0?.834:.851)*sign
+        part(axle-.226,axle+.226,.164,0,k,.732*scale)
+        for(const h of [.183,.411,.604])part(axle-.315,axle+.315,axle>0?.151:.174,h,k)
+      }
+      return
+    }
     const van=model===4,wagon=model===1,small=model===2
     const half=hero?2.197:small?1.834:van||wagon?2.327:2.092
     const width=hero?.951:van?.976:.878

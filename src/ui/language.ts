@@ -16,7 +16,7 @@ const zh: Record<string, string> = {
   Original:'原色','Brushed silver':'拉丝银','Satin bronze':'缎光铜',Obsidian:'曜石黑',Ivory:'象牙白',
   Factory:'原厂',Solid:'纯色',Club:'双线',Spectrum:'棱彩',Contours:'等高线',
   Front:'前侧',Rear:'后侧',Above:'俯拍',Wheel:'轮毂',Side:'正侧',
-  'Gravel special':'砂石拉力车',
+  'Gravel special':'砂石拉力车','Single-seater':'单座方程式赛车',
   Transmission:'变速箱',Automatic:'自动挡','Manual · 5 speed':'手动五速','Manual · Q down / E up':'手动五速 · Q 降挡 / E 升挡',
   'Slow down before downshifting':'转速过高，请先减速','Press V for manual transmission':'按 V 切换到手动挡',
   'Auto / manual':'切换自动或手动挡','Shift down / up':'降挡 / 升挡',Downshift:'降挡',Upshift:'升挡',

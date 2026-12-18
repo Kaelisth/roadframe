@@ -182,7 +182,7 @@
 }
 
 .rf-models {
-  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:10px
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:10px
 }
 .rf-models button {
   display:grid;place-items:center;gap:3px;

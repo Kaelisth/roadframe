@@ -5,12 +5,14 @@ import { upholstery } from './trim'
 import { fascia } from './fascia'
 import { instruments } from './instruments'
 import { wiperPair } from './wiper'
+import { formula } from './formula'
 import { rearView } from './rearView'
 
 /** Driver-space geometry faces the same way as the world camera. The main
  * depth, exposure, fog-independent local lights and SMAA process it with
  * the scene. No overlaid picture of a wheel, extra canvas or cockpit pass. */
 export function binnacle(scene:Scene,model:DrivingSeat['model'],side:1|-1){
+  if(model==='f6')return formula(scene,side)
   const root=new Group(),column=new Group()
   root.name='Driver · cockpit'
   const trim=upholstery()

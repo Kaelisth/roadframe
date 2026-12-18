@@ -1,3 +1,4 @@
+import { driverEye } from '../vehicle/singleSeater'
 import { exposure } from '../map/bayBridge'
 import { elevated, type Crossing } from '../map/eastRiver'
 import { PerspectiveCamera, Vector3 } from 'three'
@@ -59,7 +60,14 @@ export class CameraRig {
     this.origin={x:0,z:0}
   }
 
-  constructor(private readonly camera: PerspectiveCamera) {}
+  private readonly normalNear:number
+  constructor(private readonly camera: PerspectiveCamera) {this.normalNear=camera.near}
+
+  private open=false
+  setOpenWheel(value:boolean){
+    if(this.open!==value&&this.mode==='cockpit')this.initialized=false
+    this.open=value
+  }
 
   get canOrbit() { return this.mode === 'chase' && this.parked }
 
@@ -167,6 +175,14 @@ export class CameraRig {
         break
       }
       case 'cockpit': {
+        if(this.open){
+          const [,lift,back]=driverEye
+          const narrow=Math.max(0,Math.min(1,(1.235-this.camera.aspect)*1.4))
+          this.eye.set(car.x-s*back,car.y+lift,car.z+c*back)
+          this.target.set(this.eye.x+20*s,this.eye.y-1.484,this.eye.z-20*c)
+          targetFov=71+3*speedRatio+narrow*12
+          break
+        }
         const seat = .36 * driveSide
         this.eye.set(car.x + c * seat, car.y + 1.11, car.z + s * seat)
         this.target.set(this.eye.x + 20 * s, this.eye.y - .40, this.eye.z - 20 * c)
@@ -215,7 +231,12 @@ export class CameraRig {
       }
     }
     const fov = reset ? targetFov : this.camera.fov + (targetFov - this.camera.fov) * (1 - Math.exp(-3.2 * dt))
-    if (Math.abs(fov - this.camera.fov) > .0001) {
+    // The side sections of the halo continue behind the driver's ears.
+    // Keep the cut beyond the horizontal field even on an ultrawide.
+    const near=this.open&&this.mode==='cockpit'
+      ?Math.min(this.normalNear,.151,.271/this.camera.aspect):this.normalNear
+    if (Math.abs(fov - this.camera.fov) > .0001 || this.camera.near!==near) {
+      this.camera.near=near
       this.camera.fov = fov
       this.camera.updateProjectionMatrix()
     }

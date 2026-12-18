@@ -91,7 +91,7 @@ export function bindWorkshop(root:HTMLElement,actions:ShopActions & DriveSetting
           b.setAttribute('aria-pressed',String(name==='spin'?!!bay?.orbit.revolving:build[name]))
         }
       }
-      const params=[v.acceleration/12,v.brakes/20,v.grip/18,v.yaw/2.48]
+      const params=[v.acceleration/13,v.brakes/20,v.grip/20,v.yaw/2.48]
       params.forEach((n,i)=>select('[data-performance="'+i+'"]').style.setProperty('--p',100*n+'%'))
       dialog.dataset.tone=build.room
       dialog.style.setProperty('--car',select('[data-option="'+build.finish+'"] i').style.getPropertyValue('--tint'))

@@ -15,20 +15,22 @@ function dialPath(from: number, to: number, r: number) {
 }
 
 /** Scale is in crankshaft RPM, shared with the engine synth even while muted. */
-export function tachometer() {
-  const ticks = Array.from({length: 71}, (_, i) => {
-    const mark = -126 + 3.6*i, major = i % 10 === 0, half = i % 5 === 0
+function tickMarks(end:number){
+  return Array.from({length:end*10+1}, (_, i) => {
+    const mark = -126 + 25.2*i/end, major = i % 10 === 0, half = i % 5 === 0
     const [x,y] = polar(mark, 78).split(' ')
-    const color = i >= 60 ? '#ff6240' : major ? '#fff' : '#c7d3df'
+    const color = i >= (end-1)*10 ? '#ff6240' : major ? '#fff' : '#c7d3df'
     return `<path d="M${polar(mark, major ? 91 : half ? 95 : 98)}L${polar(mark,103)}" stroke="${color}" stroke-width="${major ? 2.5 : half ? 1.7 : 1}"/>
       ${major ? `<text x="${x}" y="${y}" fill="${color}">${i/10}</text>` : ''}`
   }).join('')
+}
+export function tachometer() {
   return `<section class="rf-speed" aria-label="Instrument cluster">
     <svg class="rf-dial" viewBox="0 0 240 240" fill="none" aria-hidden="true">
       <path d="${dialPath(-126,126,110)}" stroke="#e2edff" stroke-opacity=".26" stroke-width="4"/>
-      <path d="${dialPath(90,126,110)}" stroke="#ff5336" stroke-width="4"/>
+      <path class="rf-redline" d="${dialPath(90,126,110)}" stroke="#ff5336" stroke-width="4"/>
       <path class="rf-tach-bar" d="${dialPath(-126,126,110)}" pathLength="7000" stroke="#ff7034" stroke-width="5" stroke-dasharray="7000" stroke-dashoffset="6190"/>
-      <g text-anchor="middle" dominant-baseline="central">${ticks}</g>
+      <g class="rf-redial" text-anchor="middle" dominant-baseline="central">${tickMarks(7)}</g>
       <g class="rf-revs"><path d="M116 6L120 31L124 6Z" fill="#ff642c"/><path d="M117 6L120 14L123 6Z" fill="#fff"/></g>
     </svg>
     <div class="rf-rpm-unit" aria-hidden="true">RPM × 1000</div>
@@ -172,7 +174,7 @@ export function bindInstruments(root: HTMLElement, index: RoadIndex, frame: Loca
   const bar = root.querySelector<SVGPathElement>('.rf-tach-bar')!
   const speedo = root.querySelector<HTMLElement>('[data-field=speed]')!
   const gear = root.querySelector<HTMLElement>('[data-field=gear]')!
-  let lastGear=0, lastRPM=0
+  let lastGear=0,lastRPM=0,dial=7
   const update = (time: number, x: number, z: number, heading: number, speed: number, throttle: number, pin?: {x:number; z:number},guide?:Guide,tach?:TachReading) => {
     radar.draw(time,x,z,heading,speed,pin,guide)
     const note = tach??engineNote(speed,throttle,lastGear)
@@ -183,7 +185,13 @@ export function bindInstruments(root: HTMLElement, index: RoadIndex, frame: Loca
     if (gear.textContent !== label) gear.textContent = label
     const digits = String(Math.round(Math.abs(speed)*3.6))
     if (digits !== speedo.textContent) speedo.textContent = digits
-    const rpm = Math.round(note.rpm)
+    const end=(tach?.line??0)>8000?10:7
+    if(dial!==end){
+      dial=end
+      root.querySelector('.rf-redial')!.innerHTML=tickMarks(dial)
+      root.querySelector('.rf-redline')!.setAttribute('d',dialPath(126-252/dial,126,110))
+    }
+    const rpm = Math.round(note.rpm*7/end)
     if (lastRPM === rpm) return
     lastRPM = rpm
     needle.style.transform = `rotate(${-126 + rpm*.036}deg)`

@@ -32,6 +32,9 @@ test('each car fits the road envelope with independent light groups, finite inde
         assert.ok(max.z<2.34 && min.z> -2.34)
         for(const name of ['position','normal','color']) assert.ok(g.attributes[name].array.every(Number.isFinite))
         assert.ok(g.index.array.every(j=>j<g.attributes.position.count))
+        const n=g.getAttribute('normal')
+        for(let k=0;k<n.count;k++)assert.ok(Math.hypot(n.getX(k),n.getY(k),n.getZ(k))>.98,
+          model+' panel '+i+' vertex '+k)
         if (i===2) continue
         const ids=g.attributes.surfaceId.array
         assert.equal(new Set(ids).size,i?4:2)

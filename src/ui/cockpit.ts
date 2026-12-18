@@ -103,6 +103,7 @@ export class CockpitOverlay {
   private lastSteer = NaN
   private rainy = false
   private modeled = false
+  private visor=false
 
   constructor(private readonly world: HTMLCanvasElement) {
     this.layer.className = 'rf-view-overlay'
@@ -151,7 +152,7 @@ export class CockpitOverlay {
       const count = Math.min(230,Math.max(75,Math.round(w*h / 3600)))
       for (let i=0; i<count; i++) this.drops.push(this.newDrop(true))
     }
-    const mounts=this.modeled?[.142,.58]:[.18,.61]
+    const mounts=this.visor?[]:this.modeled?[.142,.58]:[.18,.61]
     const prev = this.modeled?swingAt(wipe-dt):wiperAngle(this.elapsed)
     this.elapsed += dt
     const angle = this.modeled?swingAt(wipe):wiperAngle(this.elapsed)
@@ -163,6 +164,10 @@ export class CockpitOverlay {
       const drop = this.drops[i]
       drop.y += drop.velocity * dt / (1+Math.abs(speed)*.045)
       drop.x -= dt * Math.abs(speed) * .000022
+      if(this.visor){
+        drop.y-=dt*speed*speed*drop.radius*.014
+        drop.x+=dt*speed*.01*(drop.x-.5)
+      }
       const x = drop.x*w, y = drop.y*h
       let swept = false
       for (const mount of mounts) {
@@ -170,11 +175,12 @@ export class CockpitOverlay {
         const direction = Math.atan2(dy,dx), range = Math.hypot(dx,dy)
         if (direction >= floor && direction <= ceiling && range > arm*(this.modeled?.232:.27) && range < arm) swept = true
       }
-      if (swept || drop.y > .87 || drop.x < -.01) {
+      if (swept || drop.y > .87 || drop.x < -.01 || this.visor&&(drop.x>1.01||drop.y<-.11)) {
         // A freshly cleared bead returns as a tiny deposit, then grows.
         if (dt > 0) {
           const newDrop = this.newDrop(false)
           newDrop.radius *= .56
+          if(this.visor)newDrop.y=this.random()*.74
           this.drops[i] = newDrop
         }
         continue
@@ -195,9 +201,11 @@ export class CockpitOverlay {
     }
   }
 
-  update(dt: number, steering: number, speed: number, raining: boolean, driveSide: 1 | -1 = 1, throttle = 0, preset: LightingPreset = 'night', modeled=false, wipe=0, tach?:TachReading) {
+  update(dt: number, steering: number, speed: number, raining: boolean, driveSide: 1 | -1 = 1, throttle = 0, preset: LightingPreset = 'night', modeled=false, wipe=0, tach?:TachReading,visor=false) {
     if (this.mode !== 'cockpit') return
-    if(modeled!==this.modeled) {
+    if(modeled!==this.modeled || visor!==this.visor) {
+      this.visor=visor
+      this.rainy=false
       this.modeled=modeled
       this.dirty=true
       this.cabin.dispose()
@@ -224,7 +232,7 @@ export class CockpitOverlay {
     }
     const g = this.ctx
     g.clearRect(0,0,w,h)
-    windshieldFrame(g,w,h)
+    if(!visor)windshieldFrame(g,w,h)
     if (raining) {
       g.save()
       if(driveSide>0){g.translate(w,0);g.scale(-1,1)}
@@ -234,7 +242,7 @@ export class CockpitOverlay {
         // Project the mirrored bezel onto the fallback Canvas when High
         // is selected but the post-processing pass is bypassed.
         const {visible,x,y,width}=bezel(w/h,window.innerHeight<470)
-        if(visible){
+        if(visible&&!visor){
           const span=width*h*.5
           const cx=w*.5+x*h,cy=h*(.5-y*.5)
           g.rect(cx-span*.58,cy-span*.193,span*1.16,span*.399)

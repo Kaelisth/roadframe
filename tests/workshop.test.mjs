@@ -26,7 +26,7 @@ test('the body shop only persists per-model trim. Private browsing and stale dat
   assert.deepEqual(selection('gt',{getItem:fail}),original)
 })
 
-test('twenty indexed wheel combinations fit all five chassis without an extra draw or wheel rebuild on vinyl changes',()=>{
+test('all indexed wheel combinations fit every chassis without an extra draw or wheel rebuild on vinyl changes',()=>{
   const c=new Coupe(true),parts=c.body.children.filter(o=>o.isMesh),carpet=new Map()
   const wheels=c.wheels.children.find(o=>o.isInstancedMesh)
   const track=g=>{

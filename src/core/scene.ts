@@ -374,6 +374,7 @@ export class DrivingScene {
   }
 
   get keyLight(){return this.lightDirection}
+  setOpenWheel(open:boolean) {this.rig.setOpenWheel(open)}
   setCameraMode(mode: CameraMode) { this.cameraMode=mode;this.rig.setMode(mode) }
 
   follow(car: Vector3, heading: number, dt: number, snap = false, speed = 0, driveSide: 1 | -1 = 1, roadWidth = 8,crossing?:Crossing) {

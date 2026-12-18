@@ -51,3 +51,57 @@ export const vinyl=`
     }
   }
 `
+
+// Project the same artwork from either side of the centre plane. The
+// asymmetric lettering is always readable, including above the nose.
+export const works=`
+  if(uCarStyle>4.5 && uWrap<.5 && vGlass<.5){
+    float x=abs(vPanel.x),z=vPanel.z,h=vPanel.y;
+    vec3 ink=vec3(.008,.018,.039),ice=vec3(.894,.947,.952);
+    vec3 electrical=vec3(.046,.806,.711);
+    float face=-sign(vPanel.x);
+    float glyph=0.,accent=0.;
+    float sweep=h-.47+.209*z+.179*x;
+    float w=clamp(fwidth(sweep)*.67,.002,.029);
+    if (vRegion>2.5) {
+      if (vRegion<3.5) {
+        // Rear flap. Its trailing edge slopes up towards the fences.
+        float run=h-x*x*.082;
+        glyph=stencil(vec2(vPanel.x/1.005,(run-1.046)/.147),178.,875.)*float(gl_FrontFacing);
+        diffuseColor.rgb=mix(ink,electrical,1.-smoothstep(.005,.011+w,abs(run-.982)));
+      }else{
+        float rise=h-.54*z+.267;
+        diffuseColor.rgb=mix(ink,diffuseColor.rgb,smoothstep(-w,w,rise));
+        accent=1.-smoothstep(.007,.012+w,abs(rise-.025));
+        glyph=stencil(vec2((z-2.034)*face/.232,(h-1.021)/.169),0.,139.);
+      }
+    }else if(vRegion>.5&&vRegion<1.5){
+      // Rising cutline below the radiator inlets and two fine keylines.
+      float b=sweep-.242*z+.068*z*z-.064;
+      diffuseColor.rgb=mix(ink,diffuseColor.rgb,smoothstep(-w,w,b-.161));
+      float pip=abs(b-.172);
+      accent=1.-smoothstep(.009-w,.009+w,pip);
+      diffuseColor.rgb=mix(diffuseColor.rgb,ice,1.-smoothstep(.003-w,.003+w,abs(b-.207)));
+      if(h<.625&&x>.478){
+        float axis=h+.093*z;
+        glyph=stencil(vec2((z-.091)*face/.712,(axis-.481)/.117),178.,875.);
+        glyph+=stencil(vec2((z-.082)*face/.432,(axis-.402)/.048),893.,1806.);
+      }
+    }else if(vRegion>1.5){
+      float b=h+.504*z-1.37;
+      diffuseColor.rgb=mix(diffuseColor.rgb,ink,smoothstep(.147-w,.147+w,b));
+      accent=1.-smoothstep(.013-w,.013+w,abs(b-.114));
+      if(h>.767)glyph=stencil(vec2((z-1.28)*face/.373,(h-.978)/.226),0.,139.);
+    }else if(z<-.423 && x<.365 && h>.297){
+      float d=x-.044-.057*(z+1.78);
+      w=clamp(fwidth(d),.001,.011);
+      diffuseColor.rgb=mix(ink,diffuseColor.rgb,smoothstep(.023-w,.023+w,d));
+      accent=1.-smoothstep(.005-w,.005+w,abs(d-.036));
+      glyph=stencil(vec2(-vPanel.x/.182,(z+1.113)/.347),0.,139.);
+    }else if(x>.912 && z< -1.63) {
+      diffuseColor.rgb=mix(ink,diffuseColor.rgb,smoothstep(.096,.11,h-.75*(z+2.18)));
+    }
+    diffuseColor.rgb=mix(diffuseColor.rgb,electrical,accent);
+    diffuseColor.rgb=mix(diffuseColor.rgb,ice,min(1.,glyph));
+  }
+`
