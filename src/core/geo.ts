@@ -30,6 +30,14 @@ export function tileCorner({ x, y, z }: TileId) {
   return { x: x * span - HALF, z: y * span - HALF }
 }
 
+/** Independent of the active origin. Also used to compare native MVT
+ * dimensions when sibling display tiles use slightly different scales. */
+export function tileGroundSize(id: TileId) {
+  const span = WORLD_SIZE / 2 ** id.z
+  const northing = HALF - (id.y + 0.5) * span
+  return span / Math.cosh(northing / 6378137)
+}
+
 export class LocalFrame {
   private origin = mercatorOf(SPAWN.lon, SPAWN.lat)
   private scale = Math.cos(SPAWN.lat * RAD)
@@ -69,11 +77,7 @@ export class LocalFrame {
 
   tileSize(zoom: number) { return WORLD_SIZE / 2 ** zoom * this.scale }
 
-  tileGroundSize(id: TileId) {
-    const span = WORLD_SIZE / 2 ** id.z
-    const northing = HALF - (id.y + 0.5) * span
-    return span / Math.cosh(northing / 6378137)
-  }
+  tileGroundSize(id: TileId) { return tileGroundSize(id) }
 
   tilePosition(id: TileId) {
     const p = tileCorner(id)

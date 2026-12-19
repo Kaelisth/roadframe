@@ -34,6 +34,8 @@ export interface RoadOptions {
   width: number
   layer?: number
   lanes?: number
+  inferredRamp?: boolean
+  dividedWidth?: number
   oneWay?: -1 | 0 | 1
   access?: string
   id?: string
@@ -668,6 +670,7 @@ export class TileBuilder {
   }
 
   road(input: Point[], options: RoadOptions) {
+    if(options.dividedWidth&&!options.plaza)options={...options,width:options.dividedWidth}
     // OMT omits surveyed widths on these spans. In particular the default
     // 13 m motorway overlaps the opposite carriageway on the Golden Gate.
     // Correct *both* the corridor and the mesh before clipping into tiles.
@@ -724,6 +727,9 @@ export class TileBuilder {
         }
       }
     }
+    // Keep surveyed mainlines, lane counts and local ramp profiles above.
+    // A default one-way link gets one lane plus two narrow shoulders.
+    if(options.inferredRamp&&!options.lanes&&options.width===13)options={...options,lanes:1,width:4.36}
     if(this.overpass&&options.bridge&&(options.class==='trunk'||options.name==='Brooklyn Bridge')&&
         (options.layer??0)>0&&this.overpass.follows(input)){
       const approach=this.overpass.axis
@@ -804,6 +810,7 @@ export class TileBuilder {
       this.edges.add({
         approach:options.approach, a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
         width: options.width, lanes, cable:options.cable, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
+        motorway:options.class==='motorway'?options.oneWay:undefined,
         urban:urban?(rank<=1?0x687278:tint):undefined,
         head:i===0&&options.startNode!==false,tail:i===segments.length-1&&options.endNode!==false,
         country:lot||town?undefined:alpine?'alpine':desert?'desert':coast?'coast':pass?'pass':this.rural?'road':undefined,

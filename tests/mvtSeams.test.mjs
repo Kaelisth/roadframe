@@ -1,6 +1,7 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
+import Pbf from 'pbf'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 
@@ -171,5 +172,146 @@ test('paired clip adjustment rejects ambiguous exits, non-collinear lanes, diffe
     top.connect({x:2,y:2,z:15},t=>t.y===3?bottom:undefined)
     if(reason==='valid')assert.ok(a.bx>40.7&&b.ax<40.8)
     else{assert.equal(a.bx,40);assert.equal(b.ax,reason==='distance'?42:41.5)}
+  }
+})
+
+// Tiny native z14 tile. Deliberately no feature ids and no labels. Both
+// children receive exactly the same bytes, including the opposite road.
+function streets(specs) {
+  const tile=new Pbf()
+  tile.writeMessage(3,(_,layer)=>{
+    layer.writeVarintField(15,2)
+    layer.writeStringField(1,'transportation')
+    layer.writeVarintField(5,200)
+    const zig=n=>(n<<1)^(n>>31)
+    let i=0
+    for(const [props,coords] of specs){
+      const tags=[]
+      for(const [name,value] of Object.entries(props)){
+        layer.writeStringField(3,name)
+        layer.writeMessage(4,(_,val)=>typeof value==='number'?val.writeSVarintField(6,value):
+          val.writeStringField(1,value))
+        tags.push(i,i)
+        i++
+      }
+      layer.writeMessage(2,(_,f)=>{
+        f.writePackedVarint(2,tags)
+        f.writeVarintField(3,2)
+        const [[x,z],...rest]=coords
+        let u=x,v=z
+        const commands=[9,zig(x),zig(z),8*rest.length+2]
+        for(const [a,b] of rest){commands.push(zig(a-u),zig(b-v));u=a;v=b}
+        f.writePackedVarint(4,commands)
+      })
+    }
+  })
+  return tile.finish().slice().buffer
+}
+
+const sideJob=(bytes,x=0)=>({id:{x:2000+x,y:2000,z:15},sourceId:{x:1000,y:1000,z:14},source:'live',size:100,bytes})
+
+test('the ramp flag narrows unmeasured one-way links only and matches the rendered guardrails',async()=>{
+  const {buildLive}=await load('workers/decode')
+  const ramp={class:'motorway',oneway:1,ramp:1}
+  const cases=[
+    [ramp,4.36],[{...ramp,oneway:-1},4.36],
+    [{class:'motorway',subclass:'motorway_link',oneway:'yes'},4.36],
+    [{class:'motorway',highway:'motorway_link',oneway:'reverse'},4.36],
+    [{...ramp,width:'5.8 m'},5.8],[{...ramp,width:13},13],[{...ramp,lanes:2},7.25],
+    [{...ramp,lanes:2,width:8},8],[{...ramp,oneway:0},13],[{...ramp,ramp:0},13],
+  ]
+  for(const [props,width] of cases){
+    const job=sideJob(streets([[props,[[8,40],[192,40]]]]))
+    const plan=buildLive({...job,planOnly:true})
+    const tile=buildLive(job)
+    assert.equal(plan.centerlines.length,1)
+    assert.equal(plan.centerlines[0].width,width)
+    assert.equal(tile.centerlines[0].width,width)
+    const {roadInfo,positions}=tile.meshes.roads
+    let rail=0
+    for(let i=0;i<roadInfo.length;i+=3){
+      close(roadInfo[i],width,.001)
+      if(roadInfo[i+2]!==3)continue
+      if(width===4.36)assert.equal(roadInfo[i+1],1)
+      assert.ok(Math.abs(positions[i+2]-40)>=width/2-.005)
+      rail++
+    }
+    assert.ok(rail)
+  }
+})
+
+test('a divided street has two independent painted carriageways on both sides of a z15 seam',async()=>{
+  const {buildLive}=await load('workers/decode')
+  const street={class:'primary',oneway:1}
+  const pair=[[street,[[8,40],[192,40]]],[{...street,oneway:-1},[[8,49],[192,49]]]]
+  for (const order of [pair,[...pair].reverse()])for (const side of [0,1]) {
+    const job=sideJob(streets(order),side)
+    const tile=buildLive(job)
+    assert.deepEqual(tile.centerlines.map(l=>l.width),[7.25,7.25])
+    assert.deepEqual(buildLive({...job,planOnly:true}).centerlines,tile.centerlines)
+    const {roadInfo,positions}=tile.meshes.roads
+    for (const z of [40,49]){
+      let dashes=0
+      for(let i=0;i<positions.length;i+=3)if(roadInfo[i+2]===1&&Math.abs(positions[i+2]-z)<.12){
+        close(roadInfo[i],7.25)
+        assert.equal(roadInfo[i+1],2)
+        dashes++
+      }
+      assert.ok(dashes>=6,'missing internal lane guide at '+z)
+    }
+  }
+})
+
+test('width estimates leave a Y, a short turn pocket, same-flow lanes, links and overpasses intact',async()=>{
+  const {buildLive}=await load('workers/decode')
+  const street={class:'primary',oneway:1}, inbound={...street,oneway:-1}
+  const link=[[8,49],[192,49]]
+  for(const side of [[inbound,[[8,40],[192,51]]],[inbound,[[8,49],[43,49]]],
+      [street,link],[{...inbound,brunnel:'bridge',layer:1},link],[{...inbound,ramp:1},link],
+      [{...inbound,lanes:3},link],[{...inbound,width:'7.5'},link],
+      [{...inbound,class:'secondary'},link],[{...inbound,name:'East Road'},link]]){
+    const bytes=streets([[{...street,name:'West Road'},[[8,40],[192,40]]],side])
+    const result=buildLive({...sideJob(bytes),planOnly:true})
+    assert.equal(result.centerlines[0].width,13,JSON.stringify(side))
+  }
+})
+
+test('the offline atlas retains Ikejiri ramp tags and distinct opposing lanes on Meiji-dori',async t=>{
+  const entrance=await archivePair(t,'tokyo',-1537.61,1053.16,false)
+  entrance.loadPair()
+  const ramp=entrance.index.query(-1537.61,1053.16,.35).find(h=>h.line.name==='池尻入口')
+  assert.ok(ramp)
+  close(ramp.width,4.36,.003)
+  assert.equal(ramp.line.layer,3)
+  assert.equal(ramp.line.oneWay,1)
+
+  const {departureByName}=await load('core/cities')
+  const start=departureByName('meiji')
+  const geo=new LocalFrame(start.lon,start.lat).toGeo(760,1206)
+  const {x,z}=new LocalFrame().toLocal(geo.lon,geo.lat)
+  const area=await archivePair(t,'tokyo',x,z,false)
+  area.loadPair()
+  const pair=area.index.query(x,z,12).filter(h=>h.line.name==='明治通り'&&h.line.layer===0)
+  assert.equal(pair.length,2)
+  const [a,b]=pair
+  assert.ok(a.directionX*b.directionX+a.directionZ*b.directionZ<-.99)
+  for(const h of pair)close(h.width,7.25,.003)
+  assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>(a.width+b.width)/2+.7)
+})
+
+test('both native parents agree on a divided street even when their buffered traces differ in length',async()=>{
+  const {buildLive}=await load('workers/decode')
+  const street={class:'primary',oneway:1}
+  for(const side of [0,1])for(const z of [14,58]){
+    const bytes=streets([
+      [street,side?[[8,z],[224,z]]:[[-24,z],[175,z]]],
+      [street,side?[[221,z+10],[95,z+10]]:[[180,z+10],[-24,z+10]]],
+    ])
+    const job=sideJob(bytes,side)
+    if(!side){job.id.x+=2;job.sourceId.x++}
+    const {centerlines}=buildLive({...job,planOnly:true})
+    // At a corner a third native parent could be hiding the companion.
+    const width=z<40?13:7.25
+    assert.deepEqual(centerlines.map(l=>l.width),[width,width])
   }
 })

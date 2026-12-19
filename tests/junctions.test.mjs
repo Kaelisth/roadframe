@@ -939,7 +939,8 @@ test('Dover Street: either turn on South Street can pass the first parallel lane
 })
 
 test('a high speed motorway merge unwinds its correction before reaching the opposite rail',t=>{
-  // The Ikejiri entrance narrows from 13 m to 7.52 m. A driver
+  // A synthetic four-lane to two-lane reduction (the former 13 m
+  // Ikejiri estimate also triggered this case). A driver
   // already sliding before the old 24 m preview can overshoot the
   // second edge even when the opening itself fits.
   for(const reverse of [false,true])for(const sign of [-1,1])for(const speed of [60,74.4,110]){
@@ -1011,5 +1012,29 @@ test('Meiji-dori: a diagonal side street cannot pull a glancing car onto the opp
     close(back.p.z,sep)
     close(back.p.x,-21)
     assert.equal(back.wall.road.line.oneWay,-1)
+  }
+})
+
+test('a shallow motorway scrape loses only the normal impulse while steering still produces friction',t=>{
+  const way={roadClass:'motorway',oneWay:1,brunnel:'bridge',layer:3}
+  for(const side of [-1,1])for(const sign of [-1,1]){
+    const car=scenario(t,[[[[-240,0],[240,0]],4.36,way]],0,0,1.12)
+    car.set(0,side*1.06)
+    let vx=70*sign
+    for(let i=0;i<300;i++){
+      const p=car.step(vx,side*.006,0,.006)
+      assert.ok(p.sliding&&!p.braking)
+      close(p.z,1.06*side)
+      close(p.vz,0)
+      assert.ok(Math.abs(p.vx)<=Math.abs(vx)+1e-6)
+      vx=p.vx
+    }
+    assert.ok(Math.abs(vx)>69.9&&Math.abs(car.p.x)>125)
+    const push=car.step(vx,side*.006,side,.006)
+    close(push.vx,vx*Math.exp(-.17*.006))
+    const impact=car.step(vx,side*22,0,.006)
+    close(impact.vx,vx*Math.exp(-.17*.006))
+    close(impact.vz,0)
+    close(impact.z,1.06*side)
   }
 })

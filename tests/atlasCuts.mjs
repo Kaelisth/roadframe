@@ -10,7 +10,7 @@ const eps=.002
 function check(city){
   const {map,frame,base}=displayTiles(city)
   const issues=[]
-  let trials=0,worst=0,steps=0
+  let trials=0,worst=0,steps=0,nativeWidths=0
 
   function caps(event,index,side,upper){
     const pose=frame.tileTransform(event.tile),span=frame.tileGroundSize(event.tile)
@@ -98,11 +98,22 @@ function check(city){
       let attach
       const index=new RoadIndex({onCenterlines(emit){attach=emit;emit(a);emit(b);return ()=>{}}},frame)
       const before=caps(a,index,side,true),after=caps(b,index,side,false)
+      const native=(a.tile.x>>1)!==(b.tile.x>>1)||(a.tile.y>>1)!==(b.tile.y>>1)
       for(const s of before){
-        const pair=after.filter(t=>
+        const joins=after.filter(t=>
           s.line.layer===t.line.layer&&s.line.brunnel===t.line.brunnel&&
-          s.line.roadClass===t.line.roadClass&&Math.abs(s.h.width-t.h.width)<.02&&
+          s.line.roadClass===t.line.roadClass&&
           Math.hypot(s.x-t.x,s.z-t.z)<1.7&&(s.h.tx*t.h.tx+s.h.tz*t.h.tz)*s.d*t.d<-.995)
+        // Audit inferred carriageway widths BEFORE rejecting lane changes.
+        // Otherwise a disagreement between parents silently removes a test.
+        if(native&&joins.length===1&&s.line.oneWay&&joins[0].line.oneWay&&
+           s.line.layer===0&&!s.line.brunnel&&['primary','secondary'].includes(s.line.roadClass)){
+          nativeWidths++
+          const t=joins[0]
+          if(Math.abs(s.h.width-t.h.width)>.02)issues.push({city,from:s.h.key,to:t.h.key,
+            first:s.h.width,second:t.h.width,street:s.line.name})
+        }
+        const pair=joins.filter(t=>Math.abs(s.h.width-t.h.width)<.02)
         if(pair.length!==1)continue
         const t=pair[0],bias=Math.min(s.h.width*.5-1.12,t.h.width*.5-1.12)*.55
         if(bias<.4)continue
@@ -114,7 +125,7 @@ function check(city){
       index.dispose()
     }
   }
-  console.log(JSON.stringify({city,tiles:map.size,trials,steps,worst,errors:issues.length,examples:issues.slice(0,3)}))
+  console.log(JSON.stringify({city,tiles:map.size,nativeWidths,trials,steps,worst,errors:issues.length,examples:issues.slice(0,3)}))
   return issues
 }
 try{

@@ -105,3 +105,40 @@ test('trimmed steel end plates triangulate the concave beam without backfaces ac
   assert.equal(triangles,4)
   assert.ok(Math.abs(area - .01915) < 1e-5, String(area))
 })
+
+test('the through motorway keeps its lane dashes over a merge and opens the rail only there',()=>{
+  function paint(flow,layer=0,reverse=false) {
+    const builder=new TileBuilder(100)
+    const main={class:'motorway',width:7.52,lanes:2,oneWay:1,id:'main'}
+    builder.road([point(-20,50),point(120,50)],main)
+    if(flow){
+      const ramp=[point(-20,61),point(120,49.8)]
+      builder.road(reverse?ramp.reverse():ramp,{...main,id:'entry',layer,width:4.36,lanes:1,oneWay:flow})
+    }
+    const {positions,roadInfo,indices}=builder.finish(id,'live').meshes.roads
+    const dashes=[],shoulder=[],beam=[]
+    // A single triangle of the uncut shoulder can span the whole tile.
+    for(let k=0;k<indices.length;k+=3){
+      const i=indices[k]*3
+      if(Math.abs(roadInfo[i]-main.width)>.001)continue
+      const xs=[positions[i],positions[indices[k+1]*3],positions[indices[k+2]*3]]
+      if(Math.max(...xs)<48||Math.min(...xs)>74)continue
+      const z=positions[i+2]
+      if(roadInfo[i+2]===1){
+        if(Math.abs(z-50)<.11)dashes.push(xs)
+        if(z>53)shoulder.push(xs)
+      }
+      if(roadInfo[i+2]===3&&z>53)beam.push(xs)
+    }
+    return {dashes,shoulder,beam}
+  }
+  const before=paint(0)
+  assert.ok(before.dashes.length&&before.shoulder.length&&before.beam.length)
+  for(const merge of [paint(1),paint(-1,0,true)]){
+    assert.deepEqual(merge.dashes,before.dashes)
+    assert.equal(merge.shoulder.length,0)
+    assert.equal(merge.beam.length,0)
+  }
+  assert.equal(paint(-1).dashes.length,0)
+  assert.equal(paint(1,1).dashes.length,0)
+})

@@ -10,7 +10,7 @@ import type { FurnitureSampler } from './furniture'
 import { PavingClearance, mask, type PavingMask } from './paving'
 import type { Point } from './clipping'
 import { facet as face, type FacetVertex as Vertex } from './facets'
-import { paintRoad, type RoadBatch, type Interval, type Section } from './markings'
+import { clearRuns, paintRoad, type RoadBatch, type Interval, type Section } from './markings'
 
 type Profile = readonly [offset: number, height: number]
 
@@ -196,6 +196,17 @@ function deckOverlap(a: Point, b: Point, other: Section): Interval | undefined {
       slab(-x*tz+z*tx, -dx*tz+dz*tx, -half, half)) return [lo,hi]
 }
 
+function openRuns(covered:Interval[]){
+  const runs:Interval[]=[]
+  let start=0
+  for(const [lo,hi] of covered){
+    if(lo>start)runs.push([start,lo])
+    start=Math.max(start,hi)
+  }
+  if(start<1)runs.push([start,1])
+  return runs
+}
+
 /** For every raised edge, subtract the deck footprints that cross it. Deferring
  * just the trim lets line features arrive in any order. A tile-local grid keeps
  * the number of shoulder/deck intersection tests proportional to nearby roads. */
@@ -272,6 +283,7 @@ export class RoadEdges {
     const atGrade: Interval[] = []
     const guides: Interval[] = []
     const covered: Interval[] = []
+    let mergers:Set<Interval>|undefined
     for (const other of candidates) {
       // At the narrowest point of the median the two profiles touch.
       // Preserve the westbound barrier and trim only its duplicate.
@@ -285,6 +297,17 @@ export class RoadEdges {
       const hit = deckOverlap(a,b,other)
       if (hit) {
         covered.push(hit)
+        // A shallow one-lane merge removes the shoulder and steel beam
+        // but leaves the THROUGH lane dashes on their original cadence.
+        // A crossing, an opposing ramp or a higher deck still masks them.
+        if(s.motorway&&other.motorway&&s.lanes>=2&&other.lanes===1&&s.layer===other.layer&&
+           !s.approach&&!s.span){
+          const along=(s.b.x-s.a.x)*(other.b.x-other.a.x)+(s.b.z-s.a.z)*(other.b.z-other.a.z)
+          if(along*s.motorway*other.motorway>.96*s.length*other.length){
+            mergers??=new Set()
+            mergers.add(hit)
+          }
+        }
         const sine = ((other.b.x-other.a.x)*(s.b.z-s.a.z)-(other.b.z-other.a.z)*(s.b.x-s.a.x)) / (s.length*other.length)
         if (s.layer === other.layer && other.sidewalk && Math.abs(sine) > .29) {
           atGrade.push(hit)
@@ -300,14 +323,8 @@ export class RoadEdges {
       }
     }
     covered.sort((a,b) => a[0] - b[0])
-    const runs: Interval[] = []
-    let start = 0
-    for (const [lo,hi] of covered) {
-      if (lo > start) runs.push([start,lo])
-      start = Math.max(start,hi)
-    }
-    if (start < 1) runs.push([start,1])
-    return { runs, atGrade, guides }
+    const through=mergers&&openRuns(covered.filter(hit=>!mergers.has(hit)))
+    return { runs:openRuns(covered), through, atGrade, guides }
   }
 
   private walk(batch:RoadBatch, s:Section, side:number, lo:number, hi:number) {
@@ -399,7 +416,8 @@ export class RoadEdges {
       const left = this.runs(s,-1), right = this.runs(s,1)
       if(s.urban!==undefined)streetDeck(batch,s,left.runs,right.runs,this.span)
       paintRoad(batch,s,left.runs,right.runs,left.atGrade.concat(right.atGrade),this.span,furniture,
-        left.guides.concat(right.guides))
+        left.guides.concat(right.guides),left.through||right.through?
+          clearRuns(left.through??left.runs,right.through??right.runs):undefined)
       for (const side of [-1,1]) {
         for (const [lo,hi] of (side<0 ? left : right).runs) {
           if ((hi-lo)*s.length < .08) continue

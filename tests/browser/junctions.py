@@ -9,10 +9,46 @@ import json
 import math
 import os
 import re
+from contextlib import contextmanager, nullcontext
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from shutil import copyfileobj
+from threading import Thread
 from zipfile import ZipFile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from drive import CLOCK, HERE
+
+
+@contextmanager
+def single_document(file):
+    # Streaming the 50+ MB bundle directly avoids base64 and JSON copies
+    # in the browser automation protocol on CPU-constrained test runners.
+    with ZipFile(file) as bundle:
+        assert bundle.namelist() == ['Roadframe.html']
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path.partition('?')[0] != '/':
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                self.send_header('Content-Length', str(bundle.getinfo('Roadframe.html').file_size))
+                self.end_headers()
+                with bundle.open('Roadframe.html') as html:
+                    copyfileobj(html, self.wfile)
+
+            def log_message(self, *args):
+                pass
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                yield f'http://127.0.0.1:{server.server_port}/'
+            finally:
+                server.shutdown()
+                thread.join()
 
 
 def verify(browser, args, city):
@@ -27,22 +63,19 @@ def verify(browser, args, city):
     for script in ('webgl-resources.js', 'city-visual-probe.js'):
         page.add_init_script(path=HERE / script)
     page.add_init_script(CLOCK)
-    url = args.url + f'?city={city}&source=atlas&quality=fast&time=day&car=gt&lang=zh&wet=0'
-    if args.portable:
-        # Use the single-file bytes as shipped. Intercept just one document,
-        # require the workers, maps, images and fonts to work without HTTP.
-        with ZipFile(args.portable) as bundle:
-            assert bundle.namelist() == ['Roadframe.html']
-            document = bundle.read('Roadframe.html')
+    with single_document(args.portable) if args.portable else nullcontext(args.url) as base:
+        url = base + f'?city={city}&source=atlas&quality=fast&time=day&car=gt&lang=zh&wet=0'
+        if args.portable:
+            def serve(route):
+                if route.request.url == url and route.request.resource_type == 'document':
+                    return route.continue_()
+                errors.append('External request in portable mode: ' + route.request.resource_type)
+                route.abort('internetdisconnected')
 
-        def serve(route):
-            if route.request.url == url and route.request.resource_type == 'document':
-                return route.fulfill(content_type='text/html; charset=utf-8', body=document)
-            errors.append('External request in portable mode: ' + route.request.resource_type)
-            route.abort('internetdisconnected')
-
-        page.context.route(re.compile('^https?://'), serve)
-    page.goto(url, wait_until='domcontentloaded')
+            page.context.route(re.compile('^https?://'), serve)
+        page.goto(url, wait_until='domcontentloaded')
+        if args.portable:
+            page.context.set_offline(True)
     page.wait_for_function('runDrive.ready')
     page.wait_for_function("""()=>{
       runDrive.advance(1)
@@ -125,7 +158,7 @@ def verify(browser, args, city):
                 page.screenshot(path=args.output / f'{city}-run-{stop}.png')
         result = page.evaluate("""place=>{
           runDrive.tracking=false
-          // The side street at 27 s on Meiji-dori links two overlapping
+          // The side street at 27 s on Meiji-dori links two parallel
           // one-way strips. A neutral car used to cross to the wrong one.
           const speeds=runDrive.speeds
           const base={...runDrive.summary(),slowest:Math.min(...speeds.slice(120))}
@@ -137,13 +170,14 @@ def verify(browser, args, city):
           // integer km/h here, independent of the origin shift.
           const merge=speeds.slice(820)
           return {...base,
-            mergeFloor:Math.min(...merge),
+            rampFloor:Math.min(...speeds.slice(700,820)),mergeFloor:Math.min(...merge),
             mergeDrop:Math.max(0,...merge.slice(1).map((v,i)=>merge[i]-v))}
         }""", city)
         print(json.dumps(result), flush=True)
         assert result['slowest'] > 100 and result['maxStep'] <= 268/72 + .001, result
         if city == 'tokyo':
             assert result['metres'] > 2100 and result['shifts'] == 1 and len(result['address']) >= 3, result
+            assert result['rampFloor'] > 200 and result['error'] < .03, result
             assert result['mergeFloor'] > 258 and result['mergeDrop'] <= 2, result
         else:
             assert result['metres'] > 1600 and result['shifts'] == 0 and len(result['address']) >= 2, result

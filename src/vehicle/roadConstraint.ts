@@ -665,7 +665,8 @@ export class RoadConstraint {
       // onto a crossing street would erase the through velocity.
       const tx=normal?-normal.nz:best.hit.tx,tz=normal?normal.nx:best.hit.tz
       const tangentSpeed = dot(vx, vz, tx, tz)
-      let along = tangentSpeed, lateral = dot(vx, vz, -tz, tx)
+      const impact = dot(vx, vz, -tz, tx)
+      let along = tangentSpeed, lateral = impact
       if (best.side) {
         lateral = 0
         // Steer gradually back along the wall so forward throttle continues to
@@ -674,7 +675,13 @@ export class RoadConstraint {
         heading += turnBy(heading, tangentHeading) * (1 - Math.exp(-3.4 * dt))
       }
       if (Math.abs(best.end) > POSITION_EPSILON && best.end * tangentSpeed > 0) along = 0
-      const friction = Math.exp(-.17 * dt)
+      // A shallow scrape against a motorway barrier can otherwise apply
+      // full drag for seconds after the wheels have already straightened.
+      // Preserve full friction under steering, at a cap or above ~6°.
+      const contact = best.side && Math.abs(best.end) <= POSITION_EPSILON &&
+        !turning && best.hit.line.roadClass === 'motorway'
+        ? Math.min(1, Math.abs(impact) * 10 / Math.max(1, speed)) : 1
+      const friction = Math.exp(-.17 * contact * dt)
       vx = (tx * along - tz * lateral) * friction
       vz = (tz * along + tx * lateral) * friction
     }

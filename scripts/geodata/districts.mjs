@@ -23,7 +23,7 @@ const {roadClasses}=await app.ssrLoadModule('/src/map/types.ts')
 const props={
   building:['render_height','height','render_min_height','min_height','hide_3d'],
   transportation:['class','subclass','highway','motorcar','motor_vehicle','vehicle','access','lanes','width',
-    'oneway','brunnel','bridge','tunnel','layer','name','name:en'],
+    'oneway','ramp','brunnel','bridge','tunnel','layer','name','name:en'],
   transportation_name:['class','layer','name','name:en','ref'],
   landcover:['class','subclass'],park:['class'],water:['class'],
   poi:['name','name:en','class','subclass','level','access'],

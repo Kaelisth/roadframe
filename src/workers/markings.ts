@@ -10,6 +10,7 @@ export type Section = {
   country?:'alpine'|'coast'|'pass'|'desert'|'road'; winding?:boolean
   /** Ordinary city asphalt is emitted after all adjacent decks are known. */
   urban?:number; head?:boolean; tail?:boolean
+  motorway?: -1 | 0 | 1
   paint: boolean; cable?:boolean; span?: 'gate'|'brooklyn'|'bay'|'manhattan'|'fuji'|'eiffel'|'tokyo-tower'
 }
 export interface RoadBatch extends FacetBatch {
@@ -39,7 +40,8 @@ function at(s: Section, side: number, d: number, height: number): FacetVertex {
 }
 
 export function paintRoad(batch: RoadBatch, s: Section, left: Interval[], right: Interval[],
-  atGrade: readonly Interval[], span: number, furniture: FurnitureSampler, guides: Interval[] = []) {
+  atGrade: readonly Interval[], span: number, furniture: FurnitureSampler, guides: Interval[] = [],
+  dividers?: Interval[]) {
   if (!s.paint) return
   const half = s.width * .5
   batch.setFinish(s.width,s.lanes,1)
@@ -120,7 +122,7 @@ export function paintRoad(batch: RoadBatch, s: Section, left: Interval[], right:
     }
     guide(lo,hi)
   }
-  const clear = clearRuns(left,right)
+  const clear = dividers ?? clearRuns(left,right)
   for (const [a,b] of clear) {
     let from = a*s.length, to = b*s.length
     if (atGrade.length && s.sidewalk && s.width>=6.6) {

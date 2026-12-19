@@ -1,6 +1,7 @@
 import { midtownSite } from '../map/avenues'
 import { classifyRings, VectorTile, type VectorTileFeature } from '@mapbox/vector-tile'
 import Pbf from 'pbf'
+import { tileGroundSize } from '../core/geo'
 import { BUILDING_COLORS } from '../core/palette'
 import { generateMock } from '../map/mock'
 import { roadClasses, type RoadClass, type RoadLine, type TileData, type TileJob } from '../map/types'
@@ -15,6 +16,7 @@ import { baySurvey } from './bayBlocks'
 import { manhattanSurvey } from './manhattan'
 import { ShibuyaShells } from './shibuyaShells'
 import { shibuyaSurvey } from './shibuya'
+import { fitCarriageways, type Carriageway } from './divided'
 import { NativeJoints } from './nativeJoints'
 import { TileBuilder, type RoadOptions } from './geometry'
 
@@ -30,22 +32,31 @@ function numeric(value: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined
 }
 
+function positive(value: unknown) {
+  const n = numeric(value)
+  return n && n > 0 ? n : undefined
+}
+
+function isLink(tags: Tags) {
+  const link = tags.class + '_link'
+  return tags.subclass === link || tags.highway === link || [1,'1',true,'true','yes'].includes(tags.ramp)
+}
+
 function roadOptions(tags: Tags, featureId: string): RoadOptions | undefined {
   const roadClass = String(tags.class)
   if (!classes.has(roadClass) || nonMotor.has(String(tags.subclass)) || nonMotor.has(String(tags.highway))) return
   const access = String(tags.motorcar ?? tags.motor_vehicle ?? tags.vehicle ?? tags.access ?? '').trim().toLowerCase()
   if (access === 'private' || access === 'no') return
-  const lanes = numeric(tags.lanes)
-  const explicitWidth = numeric(tags.width)
-  const width = explicitWidth && explicitWidth > 0 ? explicitWidth
-    : lanes && lanes > 0 ? lanes * 3.25 + 0.75 : defaults[roadClass as RoadClass]
+  const lanes = positive(tags.lanes)
+  const width = positive(tags.width) ?? (lanes ? lanes * 3.25 + 0.75 : defaults[roadClass as RoadClass])
   const way = String(tags.oneway ?? '').toLowerCase()
+  const oneWay = way === '-1' || way === 'reverse' ? -1 : ['1', 'yes', 'true'].includes(way) ? 1 : 0
   const bridge = tags.brunnel === 'bridge' || tags.bridge === 'yes' || tags.bridge === 1
   const tunnel = tags.brunnel === 'tunnel' || tags.tunnel === 'yes' || tags.tunnel === 1
   return {
     class: roadClass as RoadClass, width: Math.max(2.2, Math.min(50, width)), lanes,
     layer: numeric(tags.layer) ?? (bridge ? 1 : tunnel ? -1 : 0),
-    oneWay: way === '-1' || way === 'reverse' ? -1 : ['1', 'yes', 'true'].includes(way) ? 1 : 0,
+    oneWay,
     ...label(tags), id: featureId, access: access || 'unspecified', bridge, tunnel,
   }
 }
@@ -106,6 +117,8 @@ export function buildLive(job: TileJob, compact = false): TileData {
   // footprints before constructing any ground storeys or their fixtures.
   const plaza = tile.layers.building && tile.layers.transportation && Scramble.forTile(job.id, job.size)
   const ways:{path:Point[];road:RoadOptions}[]=[]
+  const twins:Carriageway[]=[]
+  const parentSize=tileGroundSize(source)*(job.size/tileGroundSize(job.id))
   const joints=new NativeJoints()
   let survey:{count:number;replaces:(polygon:Point[][])=>boolean}|undefined
   for (const name of ['transportation','building','landcover','park','water']) {
@@ -130,11 +143,19 @@ export function buildLive(job: TileJob, compact = false): TileData {
             const road = { ...opts }
             joints.observe(road,line,layer.extent)
             const path=line.map(project)
-            if (road.class==='motorway' && road.bridge && road.oneWay &&
-                !road.lanes && !numeric(props.width) && road.width===defaults.motorway &&
-                isRouteThree(road,path,matcher)) {
-              road.width=7.52
-              road.lanes=2
+            if (road.oneWay && !road.lanes && !positive(props.width)) {
+              // OMT represents motorway_link as class=motorway, ramp=1.
+              // Its street label may be identical to the through road's.
+              if (isLink(props)) {
+                if (road.class==='motorway') road.inferredRamp=true
+              } else if (road.class==='motorway' && road.bridge && isRouteThree(road,path,matcher)) {
+                road.width=7.52
+                road.lanes=2
+              } else if ((road.class==='primary'||road.class==='secondary')&&road.layer===0&&
+                  !road.bridge&&!road.tunnel) {
+                const m=parentSize/layer.extent
+                twins.push({path:line.map(p=>({x:p.x*m,z:p.y*m})),road})
+              }
             }
             ways.push({path,road})
           }
@@ -178,6 +199,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
       // Keep feature order and resolve native edge witnesses before
       // clipping to a display tile discards the out-of-tile half.
       joints.resolve()
+      if (twins.length>1) fitCarriageways(twins,parentSize)
       for(const {path,road} of ways){
         if (plaza) plaza.road(builder,path,road)
         else if (etoile) etoile.road(builder,path,road)
