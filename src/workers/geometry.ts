@@ -48,6 +48,7 @@ export interface RoadOptions {
   plaza?: boolean
   cobbles?: boolean
   cable?:boolean
+  gridLink?:boolean
   outlet?:boolean
   fork?:import('../map/fork').ForkFrame
   approach?:Crossing
@@ -669,6 +670,12 @@ export class TileBuilder {
     if (!this.planOnly) area.add(this.batches.roads, this.furniture)
   }
 
+  /** A neighbouring carriageway may overhang this tile. Keep poles,
+   * planting and signs clear without adding any collidable lines. */
+  reserveRoad(a:Point,b:Point,radius:number) {
+    if(!this.planOnly)this.furniture.roadway(a,b,radius)
+  }
+
   road(input: Point[], options: RoadOptions) {
     if(options.dividedWidth&&!options.plaza)options={...options,width:options.dividedWidth}
     // OMT omits surveyed widths on these spans. In particular the default
@@ -781,6 +788,11 @@ export class TileBuilder {
     const tint = options.plaza ? 0x626d74 : rank === 0 ? 0x8b9194 : rank === 1 ? 0x797f85 : 0x626d74
     const urban=town&&!crossing&&!options.cobbles&&!options.plaza&&!options.approach&&
       !options.tunnel&&!options.bridge&&options.class!=='motorway'
+    // A generated motorway continues as a regular street at its landing.
+    // Let the same kerb cuts mask the asphalt shoulders there. Keep its
+    // exact ramp endpoint, road class, guide rails and collision profile.
+    const landing=town&&options.gridLink&&options.class==='motorway'&&
+      !options.layer&&!options.bridge&&!options.tunnel
     const segments = points.slice(1).map((p, i) => {
       const dx = p.x - points[i].x
       const dz = p.z - points[i].z
@@ -811,14 +823,14 @@ export class TileBuilder {
         approach:options.approach, a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
         width: options.width, lanes, cable:options.cable, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
         motorway:options.class==='motorway'?options.oneWay:undefined,
-        urban:urban?(rank<=1?0x687278:tint):undefined,
+        urban:urban?(rank<=1?0x687278:tint):undefined,landing,
         head:i===0&&options.startNode!==false,tail:i===segments.length-1&&options.endNode!==false,
         country:lot||town?undefined:alpine?'alpine':desert?'desert':coast?'coast':pass?'pass':this.rural?'road':undefined,
         winding: !!pass && !!options.oneWay && Math.max(Math.hypot(miters[i].x,miters[i].z), Math.hypot(miters[i+1].x,miters[i+1].z))>1.013,
         distance: length, length: seg.len, span:crossing, curb: town && !crossing && !options.approach?.shuto && !options.approach?.bayRamp && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
         sidewalk: town && !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !alpine && !crossing && !options.tunnel && !(coast&&options.bridge) && (pass || coast || !!options.bridge || options.class === 'motorway'),
       })
-      if(!urban){
+      if(!urban&&!landing){
         batch.setFinish(options.width, lanes, options.cobbles ? -2 : options.plaza ? -1 : 0)
         const lane=(al:Point,ar:Point,bl:Point,br:Point,l:number,r:number)=>{
           batch.roadTriangle(al,ar,bl,l,r,length,length+seg.len,y,tint,this.span)
@@ -860,6 +872,7 @@ export class TileBuilder {
         oneWay: opts.oneWay ?? 0, access: opts.access ?? 'unspecified',
         startNode, endNode,
         ...(opts.cable && {cable:true}),
+        ...(opts.gridLink && {gridLink:true}),
         ...(opts.outlet && {outlet:true}),
         ...(opts.fork && {fork:opts.fork}),
         ...(opts.approach && {crossing:opts.approach}),

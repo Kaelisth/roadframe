@@ -113,7 +113,8 @@ export function generateMock(builder: TileBuilder, x: number, y: number, z: numb
   // streets. Reserve its block on the deterministic grid, including the
   // neighbour's copy of a section crossing a tile seam.
   const monuments = landmarkFootprints({ x, y, z }, span, 180)
-  const border=new Set(fronts?.map(f=>f.side))
+  const border=new Set(fronts?.filter(f=>!f.bufferOnly&&!f.corner).map(f=>f.side))
+  const incoming=fronts?.some(f=>f.entries.length)
   const nodes:Point[]=[]
   const blocks:{column:number;row:number;rect:Rect}[]=[]
   const addStreet = (a: Point, b: Point, spec: Street, id: string) => {
@@ -152,13 +153,13 @@ export function generateMock(builder: TileBuilder, x: number, y: number, z: numb
 
       addStreet({ x: west, z: north }, { x: west, z: south }, westStreet, `mock/ns/${row}/${column}`)
       addStreet({ x: west, z: north }, { x: east, z: north }, northStreet, `mock/ew/${row}/${column}`)
-      if(border.size&&west>2&&north>2&&west<span-2&&north<span-2)nodes.push({x:west,z:north})
+      if(incoming&&west>2&&north>2&&west<span-2&&north<span-2)nodes.push({x:west,z:north})
       blocks.push({column,row,rect:{
         west: west + westStreet.width / 2 + 2, east: east - eastStreet.width / 2 - 2,
         north: north + northStreet.width / 2 + 2, south: south - southStreet.width / 2 - 2,
       }})
     }
   }
-  const occupied=border.size?gridApproaches(builder,fronts!,nodes,span):undefined
+  const occupied=fronts?.length?gridApproaches(builder,fronts,nodes,span):undefined
   for(const {column,row,rect} of blocks)developBlock(builder,column,row,rect,occupied)
 }

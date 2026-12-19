@@ -118,7 +118,8 @@ def verify(browser, args, city):
     if args.right:
         path = [('W', 46, ''), ('', 40, 'entry'), ('D', 10, ''),
                 ('', 19, 'middle'), ('W', 30, 'exit')]
-    long_run = args.continuous and not args.right
+    extended = args.outskirts and city == 'tokyo' and not args.right
+    long_run = (args.continuous or extended) and not args.right
     if long_run:
         page.evaluate('runDrive.tracking=true; window.flowTrace=[]')
     held = ''
@@ -139,6 +140,10 @@ def verify(browser, args, city):
         # the same control held for 45 s in Shibuya, 32 s on Meiji-dori.
         elapsed = sum(n for _, n, _ in path)
         stops = (210, 322, 513, 741, 816, 834, 900) if city == 'tokyo' else (524, 551, 581, 607, 640)
+        if extended:
+            # Switch from the elevated motorway to generated streets.
+            # Sample the curve, landing, first two crossings and grid.
+            stops += (1120, 1200, 1232, 1255, 1266, 1290, 1440, 2000)
         for stop in stops:
             while elapsed < stop:
                 count = min(38, stop-elapsed)
@@ -168,15 +173,28 @@ def verify(browser, args, city):
           // The Ikejiri entrance at 41 s used to accept the merge,
           // then send the car into the opposite rail. Use the HUD's
           // integer km/h here, independent of the origin shift.
-          const merge=speeds.slice(820)
-          return {...base,
+          const merge=speeds.slice(820,900)
+          const edge=speeds.slice(1200,1400)
+          const transition=edge.length?{
+            edgeFloor:Math.min(...edge),
+            edgeDrop:Math.max(0,...edge.slice(1).map((v,i)=>edge[i]-v)),
+            wrong:flowTrace.slice(680,880).filter(v=>v<0).length,
+            grid:cityProbe.tiles().filter(o=>cityProbe.tileSources.get(o.name)==='mock').length
+          }:{}
+          return {...base,...transition,
             rampFloor:Math.min(...speeds.slice(700,820)),mergeFloor:Math.min(...merge),
             mergeDrop:Math.max(0,...merge.slice(1).map((v,i)=>merge[i]-v))}
         }""", city)
         print(json.dumps(result), flush=True)
         assert result['slowest'] > 100 and result['maxStep'] <= 268/72 + .001, result
         if city == 'tokyo':
-            assert result['metres'] > 2100 and result['shifts'] == 1 and len(result['address']) >= 3, result
+            if extended:
+                assert result['metres'] > 6200 and result['shifts'] >= 2 and len(result['address']) >= 8, result
+                assert result['grid'] == 9 and not result['wrong'], result
+                assert result['edgeFloor'] > 255 and result['edgeDrop'] <= 3, result
+                assert result['heightStep'] < .7, result
+            else:
+                assert result['metres'] > 2100 and result['shifts'] == 1 and len(result['address']) >= 3, result
             assert result['rampFloor'] > 200 and result['error'] < .03, result
             assert result['mergeFloor'] > 258 and result['mergeDrop'] <= 2, result
         else:
@@ -234,6 +252,7 @@ if __name__ == '__main__':
     cli.add_argument('--city', choices=['tokyo', 'meiji'])
     cli.add_argument('--phone', action='store_true')
     cli.add_argument('--continuous', action='store_true', help='hold the accelerator on both approaches, including the motorway and divided crossing')
+    cli.add_argument('--outskirts', action='store_true', help='drive Shibuya to the generated grid for 100 seconds')
     cli.add_argument('--right', action='store_true', help='turn into Bunkamura-dori in Tokyo')
     cli.add_argument('--output', type=Path)
     cli.add_argument('--portable', type=Path, help='test Roadframe.zip as an isolated document')

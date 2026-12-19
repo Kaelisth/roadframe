@@ -42,7 +42,9 @@ export interface RoadLine {
   roadClass: RoadClass
   /** The two inner lanes carry the California Street cable. */
   cable?:boolean
-  /** First clipped segment of a grid continuation at a real map limit. */
+  /** Generated approach, including its final section on the receiving street's layer. */
+  gridLink?:boolean
+  /** Only the first section can connect across data sources at a real map limit. */
   outlet?:boolean
   /** Surveyed open road junction in the same local metres as points. */
   fork?:import('./fork').ForkFrame

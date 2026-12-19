@@ -186,7 +186,14 @@ export function taper(m:RoadMotion,hit:RoadHit,nearby:RoadHit[],half:number,dt:n
     const x=m.x-(side>0?next.ax:next.bx),z=m.z-(side>0?next.az:next.bz)
     // Solve against the next lane's cross-section. This changes the
     // velocity incrementally; it never teleports a car sideways.
-    const target=next.width<from.width-.08 ? 0 : Math.min(.75*next.length,Math.max(.65,Math.min(speed*.17,next.width*.6+1.25)))
+    // A fast approach to the first generated cross street can drift
+    // through its open mouth and strike the far corner. Check the next
+    // 0.55 s (up to 30 m) when the normal short preview ends inside
+    // the junction. A clear path or any steering input is left alone.
+    const landing=from.line.gridLink&&!next.line.gridLink&&next.source==='mock'&&ux*tx+uz*tz>.91
+    const reachOnLane=Math.max(.65,Math.min(speed*.17,next.width*.6+1.25))
+    const lookInto=landing?Math.max(reachOnLane,Math.min(30,speed*.55)):reachOnLane
+    const target=next.width<from.width-.08?0:Math.min(.75*next.length,lookInto)
     const ahead=target-(x*tx+z*tz)
     if(ahead>.04){
       const across=z*tx-x*tz

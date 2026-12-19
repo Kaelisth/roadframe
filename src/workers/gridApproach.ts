@@ -28,11 +28,19 @@ function approach(side:Edge,port:Outlet,size:number,nodes:Point[]){
   const dist=Math.hypot(b.x-a.x,b.z-a.z)
   const room=(p:Point,x:number,z:number)=>Math.min(
     x>0?(size-p.x)/x:x<0?-p.x/x:size,z>0?(size-p.z)/z:z<0?-p.z/z:size)
-  const first=Math.min(10,.14*dist,.45*room(a,dx,dz))
+  // A shallow cut can otherwise run along the boundary for 30+ m,
+  // laying half the new road under shops in the surveyed tile. Keep a
+  // straight seam, then ease the curve towards the interior.
+  const inward=Math.abs(side%2?dz:dx)
+  const first=Math.min(10,4+18*inward,.14*dist,.45*room(a,dx,dz))
   const m={x:a.x+dx*first,z:a.z+dz*first}
   const lead=Math.min(.34*dist,room(m,dx,dz)*.87)
   const tail=Math.min(.36*dist,room(b,-tx,-tz)*.87)
   const c={x:m.x+dx*lead,z:m.z+dz*lead}
+  const target=Math.min(.28,(port.width*size*.5+.85)/11)
+  const turn=Math.max(0,target-inward)*lead*(side<2?1:-1)
+  if(side%2)c.z+=turn
+  else c.x+=turn
   const d={x:b.x-tx*tail,z:b.z-tz*tail}
   const path=[a,m]
   const n=Math.max(4,Math.ceil(dist/10))
@@ -47,12 +55,17 @@ function approach(side:Edge,port:Outlet,size:number,nodes:Point[]){
 
 export function gridApproaches(builder:TileBuilder,fronts:Front[],nodes:Point[],size:number){
   const reserve:{a:Point;b:Point;pad:number}[]=[]
-  for(const {side,entries} of fronts)for(const [i,port] of entries.entries()){
+  for(const front of fronts)for(const [ax,az,bx,bz,r] of front.shoulders??[]){
+    const a={x:ax*size,z:az*size},b={x:bx*size,z:bz*size},pad=r*size
+    reserve.push({a,b,pad})
+    builder.reserveRoad(a,b,pad)
+  }
+  for(const {side,corner,entries} of fronts)for(const [i,port] of entries.entries()){
     const points=approach(side,port,size,nodes)
     if(!points)continue
     const width=port.width*size
-    const id=`mock/link/${side}/${i}`
-    const road={class:port.roadClass,width,oneWay:port.oneWay,id}
+    const id=`mock/link/${corner??side}/${i}`
+    const road={class:port.roadClass,width,oneWay:port.oneWay,id,gridLink:true}
     // Keep an upper or lower carriageway on its own layer across the
     // boundary. Only a shared, explicit vertex on the approach leads
     // to the grid. Intermediate crossings cannot transfer the driver.

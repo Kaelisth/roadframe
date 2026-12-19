@@ -542,7 +542,13 @@ export class RoadConstraint {
       // Stay on the original branch while both corridors fully contain
       // the car. Reaching the outside of either still selects the other.
       const fork = h.crossing?.shuto&&previous.crossing?.shuto&&h.crossing.shuto!==previous.crossing.shuto
-      const preference = rank(h,i>=directCount) + (h.line.layer === previous.line.layer ? 0 : 0.75)+(fork?.72:0)
+      // Incoming and outgoing links may share the same landing. A wider
+      // oncoming ramp can be closer for a few metres. Break ties only:
+      // turning, reversing and leaving the current road stay unrestricted.
+      const oncoming=h.line.gridLink&&!turning&&speed>2&&previous.line.oneWay*previousAim>.86&&
+        h.line.oneWay*alignment(h,intent)<-.82
+      const preference = rank(h,i>=directCount) + (h.line.layer === previous.line.layer ? 0 : 0.75)+
+        (fork?.72:0)+(oncoming?2:0)
       if (candidate.error < best.error - POSITION_EPSILON ||
           (Math.abs(candidate.error - best.error) <= POSITION_EPSILON && preference < score)) {
         best = candidate
@@ -603,8 +609,18 @@ export class RoadConstraint {
       const contact=best.error>POSITION_EPSILON?junctionContact(reachable,x,z,this.halfCar):undefined
       if(contact&&this.halfCar-contact.distance<best.error-POSITION_EPSILON){
         const correction=this.halfCar-contact.distance
-        best={...best,x:contact.x,z:contact.z,error:correction,end:0,side:correction>POSITION_EPSILON}
-        normal=contact
+        // At a glancing exit the rounded corner can land a few mm
+        // closer than the straight kerb, but its tangent can kick the
+        // car back across the lane. Prefer the through slide only after
+        // actual contact, and only if it fits within this very step.
+        const glide=correction>POSITION_EPSILON&&!turning&&Math.abs(m.steering??0)<.035&&
+          Math.abs(previousAim)>.92&&sameSegment(best.hit,previous)&&best.side&&
+          Math.abs(best.end)<POSITION_EPSILON&&!normal&&near(best.x,best.z,m.x,m.z,travel)&&
+          dot(m.vx,m.vz,contact.nx,contact.nz)>Math.abs(cross(previous.tx,previous.tz,m.vx,m.vz))
+        if(!glide){
+          best={...best,x:contact.x,z:contact.z,error:correction,end:0,side:correction>POSITION_EPSILON}
+          normal=contact
+        }
       }
     }
     // At a step in street width, a neighbouring strip can offer a

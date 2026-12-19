@@ -2,6 +2,7 @@
 import os
 import sys
 from pathlib import Path
+from time import monotonic
 from urllib.parse import urlparse
 
 from playwright.sync_api import Error, sync_playwright
@@ -11,12 +12,42 @@ READY = """document.querySelector('[data-field=loadedTiles]')?.textContent==='9'
         document.getElementById('boot').hasAttribute('data-ready')"""
 
 
-def verify(page):
-    page.wait_for_function(READY)
+def active_workers(page, count, retired=()):
+    # Playwright receives worker termination and creation on separate
+    # channels. Wait for the live set, including shutdown after pagehide.
+    end = monotonic() + 10
+    while True:
+        live = set(page.workers)
+        if len(live) == count and live.isdisjoint(retired):
+            return live
+        if monotonic() >= end:
+            raise AssertionError(f'Expected {count} live workers, found {len(live)} '
+                                 f'({len(live.intersection(retired))} from the old pool)')
+        page.wait_for_timeout(50)
+
+
+def verify(page, *, check_pool=False):
+    # Software rendering may show the first drivable tile long before
+    # completing all nine. Report the two timings separately. Only the
+    # streaming wait is configurable, not the driving assertions below.
+    load_timeout = int(os.environ.get('ROADFRAME_TILES_TIMEOUT_MS', '120000'))
+    assert load_timeout > 0
+    start = monotonic()
+    page.wait_for_function("document.getElementById('boot')?.hasAttribute('data-ready')", timeout=load_timeout)
+    print(f'Boot ready after {monotonic()-start:.1f}s of waiting.', flush=True)
+    page.wait_for_function(READY, timeout=load_timeout)
+    print(f'Nine tiles ready after {monotonic()-start:.1f}s of waiting.', flush=True)
     assert page.locator('[data-field=source]').text_content() == 'OSM Offline'
+    # Tokyo uses surveyed relief. Switching to the flat mock city resets
+    # the stream and replaces the pool, including both original workers.
+    original = active_workers(page, 2) if check_pool else set()
     # Also exercise the last-resort grid on demand without an HTTP request.
     page.locator('[data-mode=mock]').evaluate('b=>b.click()')
     page.wait_for_function("document.querySelector('[data-field=source]').textContent==='Mock Fallback'")
+    if check_pool:
+        page.wait_for_function(READY, timeout=load_timeout)
+        current = active_workers(page, 2, original)
+        assert all(w.url.startswith('blob:') for w in original | current)
     page.keyboard.down('w')
     page.wait_for_function("+document.querySelector('[data-field=speed]').textContent>7")
     page.keyboard.up('w')
@@ -83,15 +114,18 @@ def check(url):
                 page=offline_page()
                 page.evaluate((HERE/'webgl-resources.js').read_text())
                 page.set_content(path.read_text(),wait_until='domcontentloaded')
-            verify(page)
+            verify(page, check_pool=True)
             assert not page.locator('.rf-map-notice').is_visible()
-            assert external in ([html],[]) and len(workers)==2 and all(w.startswith('blob:') for w in workers),(external,workers)
+            assert external in ([html],[]),external
+            assert len(workers)==4 and all(w.startswith('blob:') for w in workers),workers
             assert page.evaluate('graphicsProbe.frame>0')
             page.evaluate("dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false}))")
+            active_workers(page, 0)
             gl=page.evaluate('graphicsProbe.resources()')
             assert gl['contextLost'] and not any(gl['alive'].values()),gl
+            assert not any(gl['unreleased'].values()),gl
             assert not errors,errors
-            print('Offline via',mode,'— two inline workers, full WebGL drive and disposal passed.')
+            print('Offline via',mode,'— 2 inline workers, 2 new after switching, 0 on shutdown. WebGL drive and disposal passed.')
         finally:
             browser.close()
 

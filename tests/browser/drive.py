@@ -11,7 +11,7 @@ CLOCK = """
 (() => {
   const raf=requestAnimationFrame.bind(window)
   let tick, now=500, last, car
-  const run=window.runDrive={metres:0,jumps:0,maxStep:0,relativeError:0,tiles:new Set(),speeds:[]}
+  const run=window.runDrive={metres:0,jumps:0,maxStep:0,heightStep:0,relativeError:0,tiles:new Set(),speeds:[]}
   window.requestAnimationFrame=cb=>{
     if (cb===tick || cb.toString().includes('.rebaseIfNeeded(')) {
       tick=cb; run.ready=true; return 1000000
@@ -24,9 +24,10 @@ CLOCK = """
       tick(now+=50)
       if(!run.tracking)continue
       car ||= cityProbe.scene.getObjectByName('Coupe · axles').parent
-      const x=car.position.x,z=car.position.z
+      const {x,y,z}=car.position
       const camera=cityProbe.camera.position
       if(last) {
+        run.heightStep=Math.max(run.heightStep,Math.abs(y-last.y))
         const step=Math.hypot(x-last.x,z-last.z)
         if(step>1000) {
           run.jumps++
@@ -36,14 +37,14 @@ CLOCK = """
           run.maxStep=Math.max(run.maxStep,step)
         }
       }
-      last={x,z,rx:camera.x-x,rz:camera.z-z}
+      last={x,y,z,rx:camera.x-x,rz:camera.z-z}
       run.tiles.add(document.querySelector('[data-field=tile]').textContent)
       run.speeds.push(+document.querySelector('[data-field=speed]').textContent)
     }
     cityProbe.loading=false
   }
   run.summary=()=>({
-    metres:run.metres,maxStep:run.maxStep,shifts:run.jumps,error:run.relativeError,
+    metres:run.metres,maxStep:run.maxStep,heightStep:run.heightStep,shifts:run.jumps,error:run.relativeError,
     top:Math.max(...run.speeds), minCruise:Math.min(...run.speeds.slice(440)),
     address:[...run.tiles],frames:graphicsProbe.frame
   })

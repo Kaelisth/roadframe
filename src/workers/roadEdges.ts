@@ -414,7 +414,7 @@ export class RoadEdges {
       batch.approach=s.approach
       if(s.approach?.shuto||s.approach?.bayRamp)boxGirder(batch,s,this.span)
       const left = this.runs(s,-1), right = this.runs(s,1)
-      if(s.urban!==undefined)streetDeck(batch,s,left.runs,right.runs,this.span)
+      if(s.urban!==undefined||s.landing)streetDeck(batch,s,left.runs,right.runs,this.span)
       paintRoad(batch,s,left.runs,right.runs,left.atGrade.concat(right.atGrade),this.span,furniture,
         left.guides.concat(right.guides),left.through||right.through?
           clearRuns(left.through??left.runs,right.through??right.runs):undefined)

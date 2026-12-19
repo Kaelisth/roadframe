@@ -1,4 +1,4 @@
-/** Optional whole-district check: node tests/roadClearance.mjs [--all] [tokyo paris ...]
+/** Optional whole-district check: node tests/roadClearance.mjs [--all|--mixed] [tokyo paris ...]
  * Decode the entire window before probing. A shop on a buffered street must
  * also clear the next tile's clipped continuation. No network or renderer. */
 import { readFileSync } from 'node:fs'
@@ -15,7 +15,8 @@ const {LocalFrame}=await load('core/geo')
 const {departureByName}=await load('core/cities')
 const {blocksOf,districtOf}=await load('map/manhattan')
 const {unpackDistrict,atlasRadius,firstRow,lastColumn}=await load('map/archive')
-const {buildLive}=await load('workers/decode')
+const {boundaries}=await load('map/seams')
+const {buildMock,buildLive}=await load('workers/decode')
 const {Grade,installRelief}=await load('map/grade')
 const {decodeMarin,installMarin}=await load('map/marin')
 const {decodeRelief}=await load('map/terrainDecode')
@@ -62,15 +63,53 @@ function check(city){
   let tiles=0,roads=0
   const r=whole?atlasRadius(city):1
   const first=whole?Math.min(-r,firstRow(city)):-1,last=whole?lastColumn(city):1
-  for(let j=first;j<=r;j++)for(let i=-r;i<=last;i++){
-    const id={z:15,x:base.x+i,y:base.y+j},sourceId={x:id.x>>1,y:id.y>>1,z:14}
+  // At a district edge we need both the outer ring of the atlas and
+  // its generated neighbours, including the diagonal corners. Construct
+  // the paths first, as if the final neighbour arrived one request late.
+  const ring=[],grid=[],edges=new Map()
+  const tag=id=>id.x+(id.y<<15)
+  const label=key=>edges.get(key)?.source==='mock'?'grid':'map'
+  const front=id=>boundaries(id,d=>edges.get(tag(d)),t=>frame.tileGroundSize(t))
+  const margin=mixed?1:0
+  for(let j=first-margin;j<=r+margin;j++)for(let i=-r-margin;i<=last+margin;i++){
+    const id={z:15,x:base.x+i,y:base.y+j}
+    if(i< -r||i>last||j<first||j>r)grid.push(id)
+    else if(!mixed||i===-r||i===last||j===first||j===r)ring.push(id)
+  }
+  const valley=place.id==='tokyo'
+  function snapshot(data){
+    const {id,source,centerlines}=data
+    edges.set(tag(id),{id,source,centerlines})
+  }
+  for(const id of ring){
+    const sourceId={x:id.x>>1,y:id.y>>1,z:14}
     const bytes=raw.get((sourceId.y<<14)+sourceId.x)?.slice().buffer
-    if(!bytes)continue
-    const key=id.x+(id.y<<15),district=districtOf(id)
+    assert.ok(bytes,`${city} missing ${id.x}/${id.y}`)
+    const key=tag(id),district=districtOf(id)
     if(district&&!surveys.has(district))surveys.set(district,blocksOf(read('city/'+districts[district])))
     const buildings=surveys.get(district)?.get(key)?.slice().buffer
-    const size=frame.tileGroundSize(id),valley=place.id==='tokyo'
-    const tile=buildLive({id,size,valley,marine,source:'archive',sourceId,bytes,buildings})
+    const data=buildLive({id,size:frame.tileGroundSize(id),valley,marine,source:'archive',sourceId,bytes,buildings})
+    if(mixed)snapshot(data)
+    addRoads(data)
+    collect(data)
+  }
+  const jobs=grid.map(id=>({id,size:frame.tileGroundSize(id),valley,marine,source:'mock',fronts:front(id)}))
+  for(const job of jobs){
+    const plan=buildMock({...job,planOnly:true})
+    snapshot(plan)
+    addRoads(plan)
+  }
+  // The road set is now complete. Scan further buildings one tile at
+  // a time; an alpine boundary can add millions of individual surfaces.
+  scan()
+  for(const job of jobs){
+    const data=buildMock({...job,fronts:front(job.id)})
+    assert.deepEqual(data.centerlines,edges.get(tag(job.id)).centerlines,'a scenery update changed road geometry')
+    collect(data)
+    scan()
+  }
+  function addRoads(tile){
+    const id=tile.id,key=tag(id),size=frame.tileGroundSize(id)
     const {x:X,z:Z,scale}=frame.tileTransform(id),grade=Grade.tile(id,size,valley,marine)
     const placeAt=(x,z)=>({x:x*scale+X,z:z*scale+Z})
     tiles++
@@ -92,6 +131,11 @@ function check(city){
         roads++
       }
     }
+  }
+  function collect(tile){
+    const id=tile.id,key=tag(id),size=frame.tileGroundSize(id)
+    const {x:X,z:Z,scale}=frame.tileTransform(id),grade=Grade.tile(id,size,valley,marine)
+    const placeAt=(x,z)=>({x:x*scale+X,z:z*scale+Z})
     const mesh=tile.meshes.buildings
     if(mesh&&rural){
       // Rural houses use explicit wall, door and railing triangles,
@@ -132,33 +176,37 @@ function check(city){
       }
     }
   }
-  for(const {kind,a,b,bottom,top,key} of objects){
-    count[kind]=(count[kind]??0)+1
-    let issue
-    visit(a,b,0,n=>{
-      for(const s of bins.get(n)??[]){
-        const {x,z,h}=closest(a,b,s.a,s.b)
-        if(h>=s.half-.005)continue
-        const y=s.level(x,z)
-        if(y+.16>top||bottom>y+3.1)continue
-        issue={kind,x,z,road:s.id,roadClass:s.kind,brunnel:s.brunnel,metres:s.half-h,sameTile:s.key===key}
+  function scan(){
+    for(const {kind,a,b,bottom,top,key} of objects){
+      count[kind]=(count[kind]??0)+1
+      let issue
+      visit(a,b,0,n=>{
+        for(const s of bins.get(n)??[]){
+          const {x,z,h}=closest(a,b,s.a,s.b)
+          if(h>=s.half-.005)continue
+          const y=s.level(x,z)
+          if(y+.16>top||bottom>y+3.1)continue
+          issue={kind:mixed?`${label(key)}/${label(s.key)}/${kind}`:kind,key,other:s.key,x,z,road:s.id,roadClass:s.kind,brunnel:s.brunnel,metres:s.half-h,sameTile:s.key===key}
+        }
+      })
+      if(issue){
+        overlap[issue.kind]=(overlap[issue.kind]??0)+1
+        if(examples.length<5)examples.push(issue)
       }
-    })
-    if(issue){
-      overlap[kind]=(overlap[kind]??0)+1
-      if(examples.length<5)examples.push(issue)
     }
+    objects.length=0
   }
   console.log(JSON.stringify({city,tiles,roads,count,overlap,examples}))
   return {tiles,overlap}
 }
-const whole=process.argv.includes('--all')
-const names=process.argv.slice(2).filter(x=>x!=='--all')
+const mixed=process.argv.includes('--mixed')
+const whole=mixed||process.argv.includes('--all')
+const names=process.argv.slice(2).filter(x=>x!=='--all'&&x!=='--mixed')
 const districtsToCheck=['tokyo','new-york','paris','san-francisco','brooklyn','tokyo-tower','eiffel','gate']
 if(whole)districtsToCheck.push('monaco','furka','iroha','bixby','fuji','monument')
 try{
   const rows=(names.length?names:districtsToCheck).map(check)
-  if(whole&&!names.length)assert.equal(rows.reduce((n,row)=>n+row.tiles,0),441)
+  if(whole&&!names.length)assert.equal(rows.reduce((n,row)=>n+row.tiles,0),mixed?576:441)
   for(const row of rows){
     assert.ok(row.tiles>=9)
     assert.deepEqual(row.overlap,{})

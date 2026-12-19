@@ -9,7 +9,7 @@ export type Section = {
   approach?:import('../map/eastRiver').Crossing
   country?:'alpine'|'coast'|'pass'|'desert'|'road'; winding?:boolean
   /** Ordinary city asphalt is emitted after all adjacent decks are known. */
-  urban?:number; head?:boolean; tail?:boolean
+  urban?:number; landing?:boolean; head?:boolean; tail?:boolean
   motorway?: -1 | 0 | 1
   paint: boolean; cable?:boolean; span?: 'gate'|'brooklyn'|'bay'|'manhattan'|'fuji'|'eiffel'|'tokyo-tower'
 }

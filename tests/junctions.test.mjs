@@ -268,6 +268,20 @@ test('map driving shows the same open T and only the occupied deck, without 3D a
   assert.equal(paths.length,0)
 })
 
+function deckContains(g,width){
+  const p=g.positions
+  return (x,z,kind)=>{
+    for(let i=0;i<g.indices.length;i+=3){
+      const a=3*g.indices[i],b=3*g.indices[i+1],c=3*g.indices[i+2]
+      if(g.roadInfo[a+2]!==kind||width!==undefined&&Math.abs(g.roadInfo[a]-width)>.01)continue
+      const side=(u,v)=>(x-p[u])*(p[v+2]-p[u+2])-(z-p[u+2])*(p[v]-p[u])
+      const d=[side(a,b),side(b,c),side(c,a)]
+      if(d.every(n=>n>=0)&&d.some(n=>n>.00001))return true
+    }
+    return false
+  }
+}
+
 test('joined asphalt suppresses the gutter, fills outer bends and preserves a finite street end',()=>{
   const b=new TileBuilder(130)
   const street={class:'primary',width:10}
@@ -275,22 +289,32 @@ test('joined asphalt suppresses the gutter, fills outer bends and preserves a fi
   b.road([point(51,125),point(51,39.95)],{class:'minor',width:8})
   b.road([point(76,81),point(105,81)],street)
   b.road([point(105,81),point(105,121)],street)
-  const g=b.finish({x:0,y:0,z:15},'live').meshes.roads,p=g.positions
-  function inside(x,z,kind){
-    for(let i=0;i<g.indices.length;i+=3){
-      const a=3*g.indices[i],b=3*g.indices[i+1],c=3*g.indices[i+2]
-      if(g.roadInfo[a+2]!==kind)continue
-      const side=(u,v)=>(x-p[u])*(p[v+2]-p[u+2])-(z-p[u+2])*(p[v]-p[u])
-      const d=[side(a,b),side(b,c),side(c,a)]
-      if(d.every(n=>n>=0)&&d.some(n=>n>.00001))return true
-    }
-    return false
-  }
+  const inside=deckContains(b.finish({x:0,y:0,z:15},'live').meshes.roads)
   assert.ok(inside(51,39.85,-1))
   assert.ok(!inside(51,40.15,2))
   assert.ok(inside(107,79,-1))
   assert.ok(!inside(109.8,76.2,-1))
   assert.ok(!inside(105,124,0))
+})
+
+test('a generated motorway landing loses its dark shoulders only inside the ground-level opening',()=>{
+  function deck(gridLink,layer,reverse){
+    const b=new TileBuilder(120)
+    const ramp=()=>b.road([point(62,8),point(62,60)],
+      {class:'motorway',width:7.52,lanes:2,oneWay:1,gridLink,layer,bridge:!!layer})
+    const street=()=>b.road([point(0,60),point(120,60)],{class:'primary',width:14})
+    if(reverse){ramp();street()}else{street();ramp()}
+    const data=b.finish({x:0,y:0,z:15},'mock')
+    assert.deepEqual([...data.centerlines.find(l=>l.roadClass==='motorway').points],[62,8,62,60])
+    return deckContains(data.meshes.roads,7.52)
+  }
+  for(const reverse of [true,false]){
+    const exit=deck(true,0,reverse),upper=deck(true,2,reverse),measured=deck(false,0,reverse)
+    for(const x of [58.4,65.6]){
+      assert.ok(exit(x,25,0)&&upper(x,57,0)&&measured(x,57,0))
+      assert.ok(exit(x,57,-1)&&!exit(x,57,0))
+    }
+  }
 })
 
 function driverContext(t) {
@@ -1036,5 +1060,36 @@ test('a shallow motorway scrape loses only the normal impulse while steering sti
     close(impact.vx,vx*Math.exp(-.17*.006))
     close(impact.vz,0)
     close(impact.z,1.06*side)
+  }
+})
+
+test('T exit: grazing the far corner cannot kick a through car back across its own lane',t=>{
+  // Geometric reduction of the last bend west of the Shibuya snapshot.
+  // A 15 m through road has a 22 m side road. The first step that touches
+  // the corner can be supported by the through kerb without rebounding.
+  for(const sign of [-1,1])for(const reverse of [false,true])for(const order of [false,true]){
+    const main=[[0,-60],[0,60]],cross=[[0,0],[sign*60,0]]
+    if(reverse){main.reverse();cross.reverse()}
+    const arms=[[main,15],[cross,22]]
+    if(order)arms.reverse()
+    const car=scenario(t,arms,0,-24,1.12)
+    car.set(sign*6.359,10.23)
+    assert.ok(!car.step(sign*19.49633,71.84614,0,1/260).sliding)
+    const p=car.step(sign*19.49633,71.84614,0,1/260)
+    assert.ok(p.sliding)
+    assert.ok(p.vz>71.7&&Math.abs(p.vx)<.01,JSON.stringify(p))
+    close(p.x,sign*6.38)
+    close(p.z,10.23+2*71.84614/260)
+    // Earlier in the same mouth the footprint still fits. Do not treat
+    // the through kerb as a barrier before there is contact.
+    car.set(sign*6.359,9.68)
+    const clear=car.step(sign*19.49633,71.84614,0,1/260)
+    assert.ok(!clear.sliding)
+    close(clear.vx,sign*19.49633)
+    // Turning into the side road is still possible.
+    car.set(sign*6.359,8.96)
+    for(let i=0;i<32;i++)car.step(sign*17,0,.55)
+    assert.ok(car.p.x*sign>11.75&&!car.p.sliding)
+    close(car.p.z,8.96)
   }
 })

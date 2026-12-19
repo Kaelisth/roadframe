@@ -84,7 +84,7 @@ export function streetDeck(batch:StreetBatch,s:Section,left:Interval[],right:Int
     if(hi-lo<=1e-8)return
     const v=s.distance+lo*s.length,end=s.distance+hi*s.length
     const a=point(lo,1),b=point(lo,-1),c=point(hi,1),d=point(hi,-1)
-    const tint=open?asphalt:s.urban!
+    const tint=open?asphalt:s.urban??asphalt
     batch.setFinish(s.width,s.lanes,open?-1:0)
     batch.roadTriangle(a,b,c,s.width,0,v,end,s.deck,tint,span)
     batch.roadTriangle(d,c,b,0,s.width,end,v,s.deck,tint,span)
