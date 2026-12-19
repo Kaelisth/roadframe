@@ -42,9 +42,15 @@
   background:#f4692c; color:white; padding:3px 8px; border-radius:18px; font-size:11px; font-weight:650;
 }
 .rf-map-notice {
-  position:absolute; top:calc(var(--rf-above) + var(--rf-control) + 18px); left:50%; transform:translateX(-50%);
-  font-size:11px; padding:7px 13px; color:#cfe0ee; background:#111a28c9; border:1px solid #ffffff30;
-  border-radius:20px; text-align:center; width:max-content; max-width:50%;
+  position:absolute; bottom:calc(100% + var(--rf-notice-gap,9px)); left:50%; transform:translateX(-50%);
+  font-size:11px; padding:6px 11px; color:#def1ff; background:#111a28db; border:1px solid #ffffff30;
+  border-radius:15px; text-align:center; text-wrap:balance; width:max-content; max-width:calc(100% + 8px);
+}
+.rf-map:has(.rf-pin-meter:not([hidden])) { --rf-notice-gap:25px }
+/* The route button occupies the centre slot between both dials on touch.
+   Attach the map mode label to the radar so it never masks turn cues. */
+@media (pointer:coarse),(any-pointer:coarse) {
+  .rf-map .rf-map-notice { bottom:auto; top:calc(100% + 15px) }
 }
 .rf-flat .rf-halt { top:48% }
 .rf-flat [data-action=cycle-camera],.rf-flat .rf-camera-options,.rf-flat .rf-visuals,
@@ -54,10 +60,13 @@
   .rf-atlas footer { padding:9px var(--rf-gutter); gap:7px }
   .rf-atlas .rf-go { padding:0 10px; font-size:12px }
   .rf-atlas .rf-panel-title { padding-top:7px; padding-bottom:7px }
-  .rf-map-notice { max-width:42%; padding:5px 9px; font-size:10.5px; border-radius:11px }
+  .rf-map-notice { padding:5px 7px; font-size:10.5px; border-radius:11px }
   .rf-pin-data strong { font-size:13px }
   .rf-pin-data span { font-size:10px }
   .rf-map-zoom { top:7px; right:8px }
+}
+@media (any-pointer:coarse) and (max-height:520px) {
+  .rf-map .rf-map-notice { top:calc(100% + 6px); padding:4px 5px; font-size:10px }
 }
 @media (max-width:480px) { .rf-atlas [data-atlas=coords] { display:none } }
 @media (max-width:400px) { .rf-atlas .rf-go span { display:none } }

@@ -25,7 +25,8 @@ export default defineConfig(({ command }) => ({
         // Survey evaluators are also consumed by the route solver. Keep
         // their geographic constants upstream of gameplay code in Rollup.
         if (id.endsWith('/src/map/grade.ts') || id.endsWith('/src/map/harbour.ts') ||
-          id.endsWith('/src/map/roadSurface.ts') || id.includes('/src/data/nob-hill.bin') ||
+          id.endsWith('/src/map/roadSurface.ts') || id.endsWith('/src/map/fork.ts') ||
+          id.includes('/src/data/nob-hill.bin') ||
           id.endsWith('/src/core/geo.ts') || id.endsWith('/src/core/cities.ts')) return 'grade'
         if (id.endsWith('/src/visuals/sky.ts') || id.endsWith('/src/visuals/observatory.ts')) return 'celestial'
         if (id.endsWith('/src/visuals/landscape.ts')) return 'landscape'

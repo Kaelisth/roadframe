@@ -1,3 +1,5 @@
+import { forkEdges } from '../map/fork'
+import type { RoadDebug } from './roadDebug'
 import { ReliefMap } from './reliefMap'
 import type { Guide } from '../game/session'
 import { drawGuidance } from './routePaint'
@@ -49,9 +51,30 @@ function pathsFor(data: TileData,chart?:Int16Array) {
     path.closePath()
     i = end
   }
-  const streets = new Map<string, {width:number; layer:number; path:Path2D}>()
+  const streets = new Map<string, {width:number; layer:number; path:Path2D; kerbs?:Path2D}>()
   for (const line of data.centerlines) {
     if (line.access==='no' || line.access==='private' || line.width<=0) continue
+    // The measured fork is one paved area with three open ends.
+    // Drawing the former centreline ribbons on top would fill the
+    // island and put a second kerb through the driver's path.
+    if(line.fork){
+      if(!streets.has('fork')){
+        const {x,z,k}=line.fork
+        const path=new Path2D(),kerbs=new Path2D()
+        let first=true
+        for(const edge of forkEdges)for(const [i,[a,b]] of edge.entries()){
+          const u=x+a*k,v=z+b*k
+          if(first)path.moveTo(u,v)
+          else path.lineTo(u,v)
+          first=false
+          if(!i)kerbs.moveTo(u,v)
+          else kerbs.lineTo(u,v)
+        }
+        path.closePath()
+        streets.set('fork',{width:line.width,layer:line.layer,path,kerbs})
+      }
+      continue
+    }
     const width = Math.round(line.width*4)/4
     const key = width+'/'+line.layer
     let band = streets.get(key)
@@ -103,7 +126,8 @@ export class AtlasPaint {
   get grade(){return this.stream.grade}
   private paths = new WeakMap<Readonly<TileData>, ReturnType<typeof pathsFor>>()
 
-  constructor(private frame: LocalFrame, private stream: TileStream, private traffic: Traffic) {}
+  constructor(private frame: LocalFrame, private stream: TileStream, private traffic: Traffic,
+    private debug?: Pick<RoadDebug,'drawPlan'>) {}
 
   private plate?: { image:HTMLCanvasElement; x:number; z:number; span:number; revision:number; key:string }
 
@@ -175,7 +199,18 @@ export class AtlasPaint {
         while (j<tile.roads.length && tile.roads[j].layer===layer) j++
         g.globalAlpha = layer<0 ? .55 : 1
         for (const base of [true,false]) for (let k=i;k<j;k++) {
-          const {path,width} = tile.roads[k]
+          const {path,width,kerbs} = tile.roads[k]
+          if(kerbs){
+            if(base){
+              g.lineWidth=Math.max(1.7/zoom,1.2)
+              g.strokeStyle=pal.curb
+              g.stroke(kerbs)
+            }else{
+              g.fillStyle=pal.road
+              g.fill(path)
+            }
+            continue
+          }
           g.lineWidth = Math.max(1.15/zoom,width) + (base ? Math.max(1.7/zoom,1.2) : 0)
           g.strokeStyle = base ? pal.curb : width>9.5 ? pal.main : pal.road
           g.stroke(path)
@@ -184,28 +219,14 @@ export class AtlasPaint {
           g.setLineDash([2.5,3.3])
           g.lineWidth = Math.max(.14,1/zoom)
           for (let k=i;k<j;k++) {
-            const {path,width} = tile.roads[k]
-            if (width<6.25) continue
+            const {path,width,kerbs} = tile.roads[k]
+            if (kerbs || width<6.25) continue
             g.strokeStyle = pal.stripe
             g.stroke(path)
           }
           g.setLineDash([])
         }
         i=j
-      }
-      if (!overview && style.boundaries) {
-        g.globalAlpha = .75
-        for (const {path,width} of tile.roads) {
-          g.strokeStyle = '#ff8d3f'
-          g.lineWidth = Math.max(.14,width-2.24)
-          g.stroke(path)
-          g.strokeStyle = '#133444'
-          g.lineWidth = Math.max(.1,width-2.52)
-          g.stroke(path)
-          g.strokeStyle = '#57ffff'
-          g.lineWidth = .13
-          g.stroke(path)
-        }
       }
       g.restore()
     }
@@ -254,7 +275,7 @@ export class AtlasPaint {
   private background(g:CanvasRenderingContext2D, view:ChartView, style:MapStyle, radius:number, revision:number) {
     const {x,z} = view
     let p = this.plate
-    const key = style.preset + Number(style.boundaries) + '/' + this.chartVersion
+    const key = style.preset + '/' + this.chartVersion
     if (!p || p.revision!==revision || key!==p.key || p.span>radius*5 ||
         Math.max(Math.abs(p.x-x),Math.abs(p.z-z))+radius>p.span*.5-1) {
       const image = p?.image ?? document.createElement('canvas')
@@ -295,6 +316,7 @@ export class AtlasPaint {
     else this.background(g,view,style,extent,revision)
     if(overview&&this.stream.atlantic)this.coastLabels(g,view)
     if (guide) drawGuidance(g,guide,zoom)
+    if (!overview && style.boundaries) this.debug?.drawPlan(g,zoom)
     if (overview) {
       g.lineWidth = 1/zoom
       g.strokeStyle = '#b5e4ff0c'

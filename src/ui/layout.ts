@@ -158,6 +158,7 @@ export function layout() {
     ${runsMarkup}
     <aside class="rf-map" aria-label="Local map">
       ${mapMarkup}
+      <span class="rf-map-notice" role="status" hidden>Map mode · WebGL 2 unavailable</span>
       <span class="rf-pin-meter" hidden></span>
       <button type="button" class="rf-map-action" data-action="map" aria-label="City map (G)" title="City map (G)" aria-keyshortcuts="G"></button>
       <span class="rf-heading">${icon('compass',13)}<b data-field="heading">000°</b><span data-field="cardinal">N</span></span>
@@ -186,7 +187,6 @@ export function layout() {
     ${driveSettingsMarkup()}
     ${telemetry()}
     <div class="rf-toast" role="status" hidden></div>
-    <span class="rf-map-notice" role="status" hidden>Map mode · WebGL 2 unavailable</span>
     ${help()}
     ${atlasMarkup}
     ${journalMarkup}

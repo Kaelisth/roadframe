@@ -85,6 +85,9 @@ def verify(browser, args, city):
     if args.right:
         path = [('W', 46, ''), ('', 40, 'entry'), ('D', 10, ''),
                 ('', 19, 'middle'), ('W', 30, 'exit')]
+    long_run = args.continuous and not args.right
+    if long_run:
+        page.evaluate('runDrive.tracking=true; window.flowTrace=[]')
     held = ''
     for key, n, label in path:
         if held != key:
@@ -98,6 +101,53 @@ def verify(browser, args, city):
             args.output.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=args.output / f'{city}-{label}.png')
         assert page.evaluate('cityProbe.renderer.getContext().getError()') == 0
+    if long_run:
+        # Allow worker messages to arrive at every tile handoff. Keep
+        # the same control held for 45 s in Shibuya, 32 s on Meiji-dori.
+        elapsed = sum(n for _, n, _ in path)
+        stops = (210, 322, 513, 741, 816, 834, 900) if city == 'tokyo' else (524, 551, 581, 607, 640)
+        for stop in stops:
+            while elapsed < stop:
+                count = min(38, stop-elapsed)
+                elapsed += count
+                page.evaluate("""([count,show])=>{
+                  const flow=document.querySelector('[data-field=flow]')
+                  for(let n=1;n<=count;n++){
+                    runDrive.advance(1,show && n===count)
+                    if(runDrive.speeds.length>520)
+                      flowTrace.push(flow.hidden?0:flow.classList.contains('alert')?-1:1)
+                  }
+                }""", [count, elapsed == stop])
+                page.wait_for_function('cityProbe.tiles().length===9', polling=90)
+            assert page.evaluate('cityProbe.renderer.getContext().getError()') == 0
+            print('checkpoint', stop, page.evaluate('runDrive.summary()'), flush=True)
+            if args.output:
+                page.screenshot(path=args.output / f'{city}-run-{stop}.png')
+        result = page.evaluate("""place=>{
+          runDrive.tracking=false
+          // The side street at 27 s on Meiji-dori links two overlapping
+          // one-way strips. A neutral car used to cross to the wrong one.
+          const speeds=runDrive.speeds
+          const base={...runDrive.summary(),slowest:Math.min(...speeds.slice(120))}
+          if(place==='meiji')return {...base,
+            dividedFloor:Math.min(...speeds.slice(520)),
+            forward:flowTrace.filter(v=>v>0).length,wrong:flowTrace.filter(v=>v<0).length}
+          // The Ikejiri entrance at 41 s used to accept the merge,
+          // then send the car into the opposite rail. Use the HUD's
+          // integer km/h here, independent of the origin shift.
+          const merge=speeds.slice(820)
+          return {...base,
+            mergeFloor:Math.min(...merge),
+            mergeDrop:Math.max(0,...merge.slice(1).map((v,i)=>merge[i]-v))}
+        }""", city)
+        print(json.dumps(result), flush=True)
+        assert result['slowest'] > 100 and result['maxStep'] <= 268/72 + .001, result
+        if city == 'tokyo':
+            assert result['metres'] > 2100 and result['shifts'] == 1 and len(result['address']) >= 3, result
+            assert result['mergeFloor'] > 258 and result['mergeDrop'] <= 2, result
+        else:
+            assert result['metres'] > 1600 and result['shifts'] == 0 and len(result['address']) >= 2, result
+            assert result['forward'] >= 95 and not result['wrong'] and result['dividedFloor'] > 185, result
     if held:
         control(held, False)
     trace = page.evaluate('record')
@@ -106,10 +156,18 @@ def verify(browser, args, city):
     target = (-96, -13) if args.right else (-93, -4) if city == 'tokyo' else (66, 239)
     i = min(range(len(trace)), key=lambda j: math.dist(positions[j], target))
     window = speeds[max(0, i-5):i+6]
+    # The island tail is a car length beyond the old central window.
+    # A clear entry followed by a kerb strike at the exit is still a failure.
+    exit_run = [v for v, (x, _) in zip(speeds, positions[1:]) if -130 < x < -65]
     summary = {'city': city, 'touch': phone, 'right': args.right, 'zip': bool(args.portable),
                'closest': positions[i], 'minimum': min(window), 'maximum': max(window), 'final': positions[-1],
                'max_drop': max(0, max(a-b for a, b in zip(window, window[1:]))),
                'max_rise': max(abs(a[1]-b[1]) for a, b in zip(trace, trace[1:]))}
+    if city == 'tokyo' and not args.right:
+        assert len(exit_run) > 25 and positions[-1][0] < -130 and positions[-1][1] > 11, summary
+        summary['exit_drop'] = max(0, max(a-b for a, b in zip(exit_run, exit_run[1:])))
+        summary['exit_kmh'] = exit_run[-1]
+        assert summary['exit_drop'] < .5, summary
     print(json.dumps(summary), flush=True)
     assert math.dist(positions[i], target) < 9 and 5 < i < len(speeds) - 5, summary
     if args.right:
@@ -141,6 +199,7 @@ if __name__ == '__main__':
     cli.add_argument('url')
     cli.add_argument('--city', choices=['tokyo', 'meiji'])
     cli.add_argument('--phone', action='store_true')
+    cli.add_argument('--continuous', action='store_true', help='hold the accelerator on both approaches, including the motorway and divided crossing')
     cli.add_argument('--right', action='store_true', help='turn into Bunkamura-dori in Tokyo')
     cli.add_argument('--output', type=Path)
     cli.add_argument('--portable', type=Path, help='test Roadframe.zip as an isolated document')

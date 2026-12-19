@@ -80,7 +80,7 @@ function start(boot: Startup) {
   },passport.cup,()=>city.id)
   const guidance = view && new Guidance(scene)
   const constraint = new RoadConstraint(index, CAR_HALF_WIDTH)
-  const debug = new RoadDebug(scene, index, CAR_HALF_WIDTH)
+  const debug = new RoadDebug(scene, index, CAR_HALF_WIDTH, view ? undefined : () => constraint.currentLayer)
   const traffic = new Traffic(scene, index, stream.crossings)
   let racingStreet=false
   if (view) scene.onBeforeRender = (_, scene, camera) => {
@@ -95,7 +95,7 @@ function start(boot: Startup) {
     railway?.prepareView(camera)
     scenery?.prepareView(camera,view.soilShade)
   }
-  const atlasPaint = new AtlasPaint(frame, stream, traffic)
+  const atlasPaint = new AtlasPaint(frame, stream, traffic, debug)
   const cockpit = view && new CockpitOverlay(canvas)
   const cabin=view && new InteriorView(scene)
   const audio = new EngineAudio()

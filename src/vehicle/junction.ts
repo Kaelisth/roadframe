@@ -49,12 +49,62 @@ export function pavedStrips(roads:RoadHit[]){
   })
 }
 
+/** Briefly finish a correction made at a motorway lane drop. A legal
+ * trajectory and an explicit turn never arm this. Only resident keys are
+ * needed, so a floating-origin shift needs no additional transform. */
+export class LaneDrop {
+  private approach?:string
+  private exit?:string
+  private sign=1
+
+  clear(){
+    this.approach=this.exit=undefined
+  }
+
+  preview(hit:RoadHit,speed:number){
+    if(hit.line.roadClass!=='motorway'||speed<=42)return 0
+    const range=Math.min(50,speed*.62+3)
+    return Math.min(hit.t,1-hit.t)*hit.length<=range+1?range:0
+  }
+
+  arm(from:RoadHit,to:RoadHit,direction:number){
+    this.approach=from.key
+    this.exit=to.key
+    this.sign=direction
+  }
+
+  finish(m:RoadMotion,hit:RoadHit,half:number,speed:number,dt:number){
+    if(!this.exit||this.approach===hit.key)return
+    if(this.exit===hit.key){
+      const start=(this.sign>0?hit.t:1-hit.t)*hit.length
+      const along=this.sign*(m.vx*hit.tx+m.vz*hit.tz)/speed
+      const across=this.sign*(m.vz*hit.tx-m.vx*hit.tz)/speed
+      if(start<Math.min(hit.length*.5,clamp(speed*.31,4,18))&&along>.95&&Math.abs(across)>.0005){
+        // At constant angular speed the lateral excursion is
+        // speed * (1-cos(angle)) / rate. Leave half the clearance
+        // available when unwinding the inward heading at the seam.
+        const room=Math.max(.3,(hit.width*.5-half)*.5)
+        const rate=clamp(speed*(1-along)/room,.42,2.1)
+        return adjustHeading(m,-Math.atan2(across,along),dt,rate)
+      }
+    }
+    this.clear()
+  }
+}
+
 /** Find a continuation incident on the *forward* endpoint. Look through
  * short clipped edges in the same street, never across a gap or a deck.
  * Only constrain a heading that is about to miss a narrowing. A deliberate
  * turn always retains the entire connected intersection. */
-export function taper(m:RoadMotion,hit:RoadHit,nearby:RoadHit[],half:number,dt:number,speed:number) {
-  if(speed<2||Math.abs(m.steerTarget??m.steering??0)>.035||!dt)return m
+export function taper(m:RoadMotion,hit:RoadHit,nearby:RoadHit[],half:number,dt:number,speed:number,
+  guide?:LaneDrop,preview=0) {
+  if(speed<2||Math.abs(m.steerTarget??m.steering??0)>.035||!dt){
+    guide?.clear()
+    return m
+  }
+  if(Math.abs(m.steering??0)>.035)guide?.clear()
+  const finish=guide?.finish(m,hit,half,speed,dt)
+  if(finish)return finish
   const ux=m.vx/speed,uz=m.vz/speed
   // Look ahead to the real splitter island after the OSM fork point.
   // At neutral steering, only a trajectory aimed into the nose needs a
@@ -88,10 +138,13 @@ export function taper(m:RoadMotion,hit:RoadHit,nearby:RoadHit[],half:number,dt:n
     if(u<-86.8&&u> -101.8&&v> -19&&v<9){
       const island=forkEdges[2],angle=Math.atan2(uz,-ux)
       let lo=Infinity,hi=-Infinity
-      for(let i=2;i<island.length-2;i++){
+      // At speed the far tip can be the first contact. Include both
+      // portal corners when taking the angular silhouette. Only tracing
+      // the rounded nose would aim an otherwise clear line at the tail.
+      for(let i=0;i<island.length;i++){
         const dx=u-island[i][0],dz=island[i][1]-v
         const distance=Math.hypot(dx,dz)
-        if(distance>Math.min(19,5.75+.75*speed))continue
+        if(distance>Math.min(27,5.75+.75*speed))continue
         const a=Math.atan2(dz,dx),r=Math.asin(Math.min(1,(half+.23)/(k*distance)))
         lo=Math.min(lo,a-r)
         hi=Math.max(hi,a+r)
@@ -105,11 +158,12 @@ export function taper(m:RoadMotion,hit:RoadHit,nearby:RoadHit[],half:number,dt:n
   if(Math.abs(along)<.81)return m
   let sign=along>0?1:-1
   const reach=clamp(speed*.54+3.8,9,24)
-  let from=hit,rotation=0
+  const look=Math.max(reach,preview)
+  let from=hit,rotation=0,forecourt=false
   for(let i=0;i<6;i++){
     const ex=sign>0?from.bx:from.ax,ez=sign>0?from.bz:from.az
     const dx=ex-m.x,dz=ez-m.z
-    if(dx*dx+dz*dz>reach*reach||dx*ux+dz*uz< -1.1)break
+    if(dx*dx+dz*dz>look*look||dx*ux+dz*uz< -1.1)break
     let next:RoadHit|undefined,side=1,best=-Infinity
     for(const h of nearby){
       if(h===from||h.key===hit.key||h.line.layer!==hit.line.layer||!linkedNetwork(from,h))continue
@@ -123,6 +177,11 @@ export function taper(m:RoadMotion,hit:RoadHit,nearby:RoadHit[],half:number,dt:n
       if(score>best){next=h;side=dir;best=score}
     }
     if(!next)break
+    // At 268 km/h the ordinary 24 m window is barely a third of
+    // a second. Only extend it for a confirmed narrowing in front.
+    const drop=from===hit&&from.line.roadClass==='motorway'&&next.line.roadClass==='motorway'&&
+      from.width-next.width>=1.2&&sign*side*(from.tx*next.tx+from.tz*next.tz)>.94
+    if(dx*dx+dz*dz>reach*reach&&!drop)break
     const tx=next.tx*side,tz=next.tz*side
     const x=m.x-(side>0?next.ax:next.bx),z=m.z-(side>0?next.az:next.bz)
     // Solve against the next lane's cross-section. This changes the
@@ -137,19 +196,27 @@ export function taper(m:RoadMotion,hit:RoadHit,nearby:RoadHit[],half:number,dt:n
       if(Math.abs(predicted)>safe){
         const goal=clamp(predicted,-safe,safe)
         const turn=Math.atan2(goal-across,ahead)-Math.atan(ratio)
-        if(Math.abs(turn)>Math.abs(rotation))rotation=turn
+        if(Math.abs(turn)>Math.max(.00001,Math.abs(rotation))){
+          rotation=turn
+          if(drop)guide?.arm(from,next,side)
+          else guide?.clear()
+          forecourt=!!next.fork&&ux<-.58
+        }
       }
     }
     if(next.length>reach)break
     from=next
     sign=side
   }
-  return adjustHeading(m,rotation,dt)
+  // Spread the approach to the measured plaza over the width of the
+  // opening. Keep the normal rate for imminent contact with the island
+  // (above), especially after a late steering release.
+  return adjustHeading(m,rotation,dt,forecourt ? .64 : undefined)
 }
 
-function adjustHeading(m:RoadMotion,rotation:number,dt:number){
+function adjustHeading(m:RoadMotion,rotation:number,dt:number,limit=2.1){
   if(Math.abs(rotation)<.00001)return m
-  const rate=2.1*dt
+  const rate=limit*dt
   const a=clamp(rotation,-rate,rate)
   const c=Math.cos(a),s=Math.sin(a)
   return {...m,heading:m.heading+a,vx:m.vx*c-m.vz*s,vz:m.vx*s+m.vz*c}
@@ -263,7 +330,7 @@ export function closedApproach(r:RoadHit,end:boolean,near:RoadHit[]){
  * the approach. Only the closing component loses energy. Steering
  * immediately returns control and never has to fight this damping. */
 export function cushion(m:RoadMotion,hit:RoadHit,roads:RoadHit[],dt:number,active:boolean){
-  if(Math.abs(m.steering??0)>.1||!dt)return m
+  if(Math.abs(m.steerTarget??0)>.1||Math.abs(m.steering??0)>.1||!dt)return m
   const along=m.vx*hit.tx+m.vz*hit.tz
   const speed=Math.abs(along)
   if(speed<(active?7.5:21)||Math.abs(m.vx*hit.tz-m.vz*hit.tx)>speed*.49)return m

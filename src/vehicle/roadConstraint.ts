@@ -1,5 +1,5 @@
 import { forkContact } from '../map/fork'
-import { closedApproach,cushion,junctionContact,linkedNetwork,mouth,taper } from './junction'
+import { LaneDrop,closedApproach,cushion,junctionContact,linkedNetwork,mouth,taper } from './junction'
 import { moveAxis, separated } from '../map/eastRiver'
 import type { RoadHit, RoadIndex } from '../map/roadIndex'
 import { sameNetwork, type Source } from '../map/types'
@@ -150,6 +150,8 @@ export class RoadConstraint {
   private emptyRevision = -1
   private readonly overlap=new Map<string,RoadHit['line']>()
   private deck = roadSurfaceY('minor', 0)
+  private readonly drop=new LaneDrop()
+  private turnIntent=NaN
 
   constructor(private readonly index: RoadIndex, private readonly halfCar: number) {}
   get currentLayer() { return this.road?.line.layer ?? 0 }
@@ -158,6 +160,8 @@ export class RoadConstraint {
   reset(departureOffset=0,startDistrict='') {
     this.overlap.clear()
     this.closing=undefined
+    this.drop.clear()
+    this.turnIntent=NaN
     this.bias=departureOffset
     this.startDistrict=startDistrict
     this.road = null
@@ -329,6 +333,8 @@ export class RoadConstraint {
     let matched = this.road ? this.index.resolve(this.road.key, m.x, m.z) : undefined
     if (matched && matched.line !== this.road?.line) matched = undefined
     if(!matched||this.requested){
+      this.drop.clear()
+      this.turnIntent=NaN
       this.overlap.clear()
       this.closing=undefined
     }
@@ -375,11 +381,13 @@ export class RoadConstraint {
     }
 
     const speed = Math.hypot(m.vx, m.vz)
-    const vicinity=this.index.query(m.x,m.z,32+speed*dt)
+    const preview=this.drop.preview(matched,speed)
+    const vicinity=this.index.query(m.x,m.z,Math.max(32,preview+1)+speed*dt)
     const damped=cushion(m,matched,vicinity,dt,this.closing===matched.key)
     const braking=damped!==m
     this.closing=braking?matched.key:undefined
-    m=braking?damped:taper(m,matched,vicinity,this.halfCar,dt,speed)
+    if(braking)this.drop.clear()
+    m=braking?damped:taper(m,matched,vicinity,this.halfCar,dt,speed,this.drop,preview)
     const x = m.x + m.vx * dt, z = m.z + m.vz * dt
     const travel = Math.hypot(x - m.x, z - m.z)
     const previous = this.index.resolve(matched.key, x, z)!
@@ -387,7 +395,9 @@ export class RoadConstraint {
     let best = strip(previous, x, z, this.halfCar)
     const intent = speed > 0.1 ? Math.atan2(m.vx, -m.vz) : m.heading
     const headingX=Math.sin(intent),headingZ=-Math.cos(intent)
-    const forward=dot(headingX,headingZ,previous.tx,previous.tz)>0
+    const previousAim=dot(headingX,headingZ,previous.tx,previous.tz)
+    const forward=previousAim>0
+    const exitX=forward?previous.bx:previous.ax,exitZ=forward?previous.bz:previous.az
     const atCut=!(forward?previous.endVertex:previous.startVertex)
     // Only break a tie between equally drivable strips. A driver holding
     // a lane off centre at a shallow Y must not be reassigned to the fork
@@ -395,18 +405,58 @@ export class RoadConstraint {
     // preference across a paired, artificial cut. Turns take priority as
     // soon as the direction diverges or the car leaves the first strip.
     const turning=Math.abs(m.steerTarget??m.steering??0)>.035
-    const rank = (h:RoadHit) => {
+    const steady=turning&&speed>2&&Math.abs(turnBy(this.turnIntent,intent))<dt*.14
+    this.turnIntent=turning&&speed>2?intent:NaN
+    const rank = (h:RoadHit,indirect=false) => {
       const along=dot(headingX,headingZ,h.tx,h.tz),error=1-Math.abs(along)
       const side=h.distance/Math.max(1,h.width*.5)
       const current=sameSegment(previous,h)
+      // At a real split the centreline of the slip road can be closer
+      // than the driver's own centreline for several metres. Carry a
+      // neutral through lane across a shared node, even between separate
+      // ways. Only break ties between fully reachable strips. A street
+      // cutting across the node can temporarily own the join on a bend.
+      if(!turning&&speed>2&&error<.0008&&h.line.layer===previous.line.layer&&
+          !h.crossing&&!previous.crossing){
+        const ax=along>0?h.ax:h.bx,az=along>0?h.az:h.bz
+        const direct=!current&&near(exitX,exitZ,ax,az,JOIN_EPSILON)
+        // Two very shallow arms can be indistinguishable at the split.
+        // A few steps later the velocity may settle onto the other arm.
+        // Require the same upstream node and stay inside the common mouth.
+        if(!current&&!direct&&error<.000025&&Math.abs(previousAim)<.99988&&
+            near(forward?previous.ax:previous.bx,forward?previous.az:previous.bz,ax,az,JOIN_EPSILON)&&
+            near(x,z,ax,az,Math.min(previous.width,h.width)*.65))return -.27+side*.01
+        if(current||direct||Math.abs(previousAim)<.998){
+          const continuity=h.line===previous.line ? .007 : h.line.name&&h.line.name===previous.line.name ? .003 : 0
+          return -.16-(current ? .09 : direct ? .05 : 0)-continuity+error*16+
+            Math.abs(side-previous.distance/Math.max(1,previous.width*.5))*.014
+        }
+      }
+      // A short connector may admit a second street through the *back*
+      // of this junction. Its surface belongs to the paved union, but
+      // sweeping over it mid-turn is not a reason to take that exit.
+      const choosing=turning&&!current&&speed>2&&!h.crossing&&!previous.crossing&&
+        h.line.layer===previous.line.layer
+      // A turn can settle in either lane without crossing its axis.
+      // Require <0.41° alignment and room to spare on both sides.
+      const settled=choosing&&error<.000025&&h.distance<h.width*.5-this.halfCar-.04
+      // On a divided crossing the two exits can be almost parallel.
+      // While still inside the connecting street, accept an arm that
+      // improves both lane position and bearing. Once past the opening
+      // the opposing carriageway is no longer reachable.
+      const parallel=settled&&Math.abs(previousAim)>.99&&1-Math.abs(previousAim)>error+.00005&&
+        side+.08<previous.distance/Math.max(1,previous.width*.5)
+      // A momentary tangent to a second, indirect connector during
+      // the steering sweep does not qualify.
+      if(choosing&&indirect&&!parallel&&(!steady||error>=.000025))return 1+side+1.65*error
       // A small steering input at a shallow split can put the nose
       // squarely on the new axis while the two lanes still overlap.
       // In that case following the old key would hide the intended exit.
       // Neither mere proximity nor neutral drift gets this preference.
-      if(turning&&!current&&error<.00016&&h.distance<.18&&
-         h.line.layer===previous.line.layer&&
-         Math.abs(headingX*previous.tx+headingZ*previous.tz)<.9998)
+      if(turning&&!current&&error<.00016&&h.line.layer===previous.line.layer&&
+        (Math.abs(previousAim)<.9998||parallel)&&(h.distance<.18||settled)){
         return -.26+side*.15+3*error
+      }
       if(error<.005){
         const seam=atCut&&!current&&!(along>0?h.startVertex:h.endVertex)&&
           h.tile!==previous.tile&&h.line.layer===previous.line.layer&&
@@ -414,6 +464,21 @@ export class RoadConstraint {
           near(forward?previous.bx:previous.ax,forward?previous.bz:previous.az,
                along>0?h.ax:h.bx,along>0?h.az:h.bz,JOIN_EPSILON)
         if(current||seam)return side*.12+1.65*error-(current ? .2 : .14)
+      }
+      // Two consecutive forks can fit in the width of one junction.
+      // Prefer the exit in front, not a slip lane joined behind the
+      // driver, while the steering is still sweeping through the turn.
+      // This only ranks ties; all the legal road space stays available.
+      if(choosing){
+        // T branches can meet the middle of an unsplit way. Count
+        // those as direct exits too. A second connector may meet the
+        // far end just a few metres beyond the current intersection.
+        const ax=along>0?h.ax:h.bx,az=along>0?h.az:h.bz
+        const u=clamp(dot(ax-previous.ax,az-previous.az,previous.tx,previous.tz),0,previous.length)
+        const direct=near(previous.ax+previous.tx*u,previous.az+previous.tz*u,ax,az,JOIN_EPSILON)&&
+          (forward?u:previous.length-u)>JOIN_EPSILON
+        // When tangent to a divided crossing prefer the nearer lane.
+        return side+1.65*error+(direct ? -.3 : .65)*clamp(error/.014,0,1)
       }
       return side+1.65*error-(current ? .12 : 0)
     }
@@ -437,6 +502,7 @@ export class RoadConstraint {
           h.distance>h.width*.5+this.halfCar+travel+.04||separated(h.crossing,previous.crossing,x,z))continue
       reachable.push(h);seen.add(h.key)
     }
+    let directCount=reachable.length
     for (let i = 0; i < reachable.length; i++) {
       const from = reachable[i]
       for (const h of neighbours) {
@@ -447,6 +513,27 @@ export class RoadConstraint {
         reachable.push(h)
         seen.add(h.key)
       }
+      // The first pass holds the current strip, confirmed overlap
+      // retained from the previous step and its immediate neighbours.
+      if(i===0)directCount=reachable.length
+    }
+
+    // An off-centre wheel can briefly be past the first flat end and
+    // before the second. Count the same round joint as outsideBend before
+    // an overlapping, parallel carriageway can steal this single step.
+    if(!turning&&!previous.crossing&&speed>2&&Math.abs(previousAim)>.9992&&
+        best.error>POSITION_EPSILON&&Math.abs(best.end)>.000001&&best.error<.36){
+      for(let i=1;i<reachable.length;i++){
+        const h=reachable[i],along=dot(headingX,headingZ,h.tx,h.tz)
+        if(h.crossing||h.line.layer!==previous.line.layer||Math.abs(along)<.9992)continue
+        const ax=along>0?h.ax:h.bx,az=along>0?h.az:h.bz
+        const radius=Math.min(h.width,previous.width)*.5-this.halfCar
+        if(radius>0&&near(exitX,exitZ,ax,az,JOIN_EPSILON)&&
+           near(x,z,(exitX+ax)*.5,(exitZ+az)*.5,radius)&&(along>0?h.t===0:h.t===1)){
+          best={hit:previous,x,z,side:false,error:0,end:0}
+          break
+        }
+      }
     }
 
     for (let i = 1; i < reachable.length; i++) {
@@ -455,7 +542,7 @@ export class RoadConstraint {
       // Stay on the original branch while both corridors fully contain
       // the car. Reaching the outside of either still selects the other.
       const fork = h.crossing?.shuto&&previous.crossing?.shuto&&h.crossing.shuto!==previous.crossing.shuto
-      const preference = rank(h) + (h.line.layer === previous.line.layer ? 0 : 0.75)+(fork?.72:0)
+      const preference = rank(h,i>=directCount) + (h.line.layer === previous.line.layer ? 0 : 0.75)+(fork?.72:0)
       if (candidate.error < best.error - POSITION_EPSILON ||
           (Math.abs(candidate.error - best.error) <= POSITION_EPSILON && preference < score)) {
         best = candidate
@@ -467,9 +554,16 @@ export class RoadConstraint {
     // ensuing projection would erase all forward momentum. Keep gliding on
     // the intended arm while the steering is neutral. Actual turns, merges
     // and changes in layer still use the full union of reachable corridors.
+    // Wide, divided ways can overlap by several metres in the map. At
+    // a cross street a slight outward drift can select the facing lane
+    // instead of the crossing itself. Apply the same glancing-contact
+    // check to that case. An intentional turn still has the whole opening.
+    const opposing=previous!==best.hit && previous.line.layer===best.hit.line.layer &&
+      previous.line.oneWay!==0 && best.hit.line.oneWay!==0 &&
+      dot(previous.directionX,previous.directionZ,best.hit.directionX,best.hit.directionZ)<-.985
     let tracking=false
-    if (!forecourt && reachable.length > 1 && speed > 3 && Math.abs(m.steering ?? 0) < .035 &&
-        (best.error > POSITION_EPSILON || Math.abs(alignment(best.hit,intent)) < .65)) {
+    if (!forecourt && reachable.length > 1 && speed > 3 && !turning && Math.abs(m.steering ?? 0) < .035 &&
+        (best.error > POSITION_EPSILON || opposing || Math.abs(alignment(best.hit,intent)) < .65)) {
       for (const h of reachable) {
         if (h.line.layer !== previous.line.layer || Math.abs(alignment(h,intent)) < .985) continue
         if(previous.crossing?.shuto&&h.crossing?.shuto!==previous.crossing.shuto)continue

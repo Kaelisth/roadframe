@@ -15,7 +15,7 @@ const {junctionContact}=await load('vehicle/junction')
 const close=(a,b,e=.001)=>assert.ok(Math.abs(a-b)<=e,`${a} should be within ${e} of ${b}`)
 const point=(x,z)=>({x,z})
 
-function scenario(t,arms,x,z) {
+function scenario(t,arms,x,z,half=1) {
   const frame=new LocalFrame()
   const tile=frame.tileAt(0,0),span=frame.tileSize(15)
   const c=frame.tilePosition(tile),o=frame.toGeo(c.x+span/2,c.z+span/2)
@@ -30,7 +30,7 @@ function scenario(t,arms,x,z) {
     fn({type:'load',source:'archive',tile,lines});return ()=>{}
   }},frame)
   t.after(()=>index.dispose())
-  const wall=new RoadConstraint(index,1)
+  const wall=new RoadConstraint(index,half)
   let p=wall.step({x,z,heading:Math.PI/2,vx:0,vz:0},0)
   return {index,wall,lines,get p(){return p},set(x,z){p.x=x;p.z=z},
     replace(){
@@ -226,6 +226,46 @@ test('B shows the exposed kerb, no orange bar through a side street, and dispose
   }
   debug.dispose()
   assert.equal(drops,24)
+})
+
+test('map driving shows the same open T and only the occupied deck, without 3D allocations',async t=>{
+  const {Scene}=await import('three')
+  const {RoadDebug}=await load('ui/roadDebug')
+  const original=globalThis.Path2D
+  t.after(()=>{
+    if(original===undefined)delete globalThis.Path2D
+    else globalThis.Path2D=original
+  })
+  globalThis.Path2D=class{
+    lines=[]
+    moveTo(x,z){this.a=x;this.b=z}
+    lineTo(x,z){this.lines.push([this.a,this.b,x,z])}
+  }
+  const f=scenario(t,[[[[-60,0],[60,0]]],[[[0,60],[0,1]],8],
+    [[[20,-60],[20,60]],10,{layer:1,brunnel:'bridge'}]],0,0)
+  const scene=new Scene()
+  let layer=0
+  const debug=new RoadDebug(scene,f.index,1,()=>layer)
+  const paths=[]
+  const ctx={save(){},restore(){},setLineDash(){},stroke(path){paths.push(path)}}
+  debug.setEnabled(true)
+  debug.update(0,0)
+  debug.drawPlan(ctx,5)
+  const across=z=>paths[0].lines.some(([a,b,c,d])=>a*c<0&&Math.max(Math.abs(b-z),Math.abs(d-z))<.002)
+  assert.ok(across(-4)&&!across(4))
+  assert.ok(paths.at(-1).lines.every(([x])=>Math.abs(x-20)>.01))
+  layer=1
+  paths.length=0
+  debug.update(0,0)
+  debug.drawPlan(ctx,5)
+  assert.equal(paths.at(-1).lines.length,1)
+  close(paths.at(-1).lines[0][0],20)
+  assert.equal(paths[0].lines.length,2)
+  assert.equal(scene.children.length,0)
+  debug.setEnabled(false)
+  paths.length=0
+  debug.drawPlan(ctx,5)
+  assert.equal(paths.length,0)
 })
 
 test('joined asphalt suppresses the gutter, fills outer bends and preserves a finite street end',()=>{
@@ -549,7 +589,7 @@ test('the open 109 forecourt has a round island, three free portals and no inter
   }
 })
 
-test('Shibuya 109 · 56 GT passes at two frame rates and nine different turn-in points',async t=>{
+test('Shibuya 109 · 56 GT paths and full throttle for the entire garage at two frame rates',async t=>{
   const {TestCar}=await load('vehicle/testCar')
   const {Grade}=await load('map/grade')
   const {unpackDistrict}=await load('map/archive')
@@ -597,6 +637,35 @@ test('Shibuya 109 · 56 GT passes at two frame rates and nine different turn-in 
     }
   }
   assert.equal(testCount,56)
+  // Full throttle exposes a second contact after the rounded nose.
+  // Check the whole approach and both sides of the exit portal, not
+  // just an average speed or whether the driver eventually got out.
+  const {garage}=await load('vehicle/garage')
+  const {forkContact}=await load('map/fork')
+  for(const model of Object.keys(garage))for(const hz of [20,60]){
+    const dt=1/hz,label=JSON.stringify({model,hz})
+    wall.reset(site.laneOffset,'tokyo')
+    car.configure(model,site.driveSide)
+    car.reset(site.heading)
+    for(let i=0;i<21;i++)car.update(.05,wall,terrain)
+    car.setInput('forward',true)
+    let last=0,checked=0
+    for(let i=0;i<hz*10&&car.position.x> -132;i++){
+      const {x,z}=car.position,heading=car.heading
+      car.update(dt,wall,terrain)
+      const p=car.position,v=Math.hypot(p.x-x,p.z-z)/dt
+      if(p.x< -65){
+        assert.ok(v>=last-.03&&!wall.sliding,label+' '+[x,z,v,last])
+        assert.ok(Math.abs(car.heading-heading)<.85*dt,label+' '+x+' yaw')
+        if(wall.road.fork){
+          const contact=forkContact(wall.road.fork,p.x,p.z,1.12+.15)
+          if(contact){assert.ok(!contact.error,label+' '+x+' clearance');checked++}
+        }
+      }
+      last=v
+    }
+    assert.ok(car.position.x< -131&&car.position.z>11&&checked>hz*.8,label)
+  }
 })
 
 test('shallow tunnel decks reserve space for traffic even under another street’s rows of lamps',()=>{
@@ -650,4 +719,297 @@ test('a small deliberate turn claims the new lane before a shallow Y separates',
   for(let j=0;j<65;j++)keep.step(20,0)
   close(keep.p.z,.29)
   assert.equal(keep.wall.road.line,keep.lines[0])
+})
+
+test('steering out of a shared exit can claim an offset lane without crossing its centre',t=>{
+  for(const side of [-1,1]){
+    // At the end of an off-centre turn the slip road runs directly
+    // beneath the tyres. The driver is already aimed along the street
+    // but will never pass over its centre line.
+    const car=scenario(t,[
+      [[[0,0],[60,15*side]],10],
+      [[[0,0],[60,0]],10],
+      [[[0,-20],[0,20]],10],
+    ],6,1.5*side)
+    assert.equal(car.wall.road.line,car.lines[0])
+    for(let i=0;i<28;i++){
+      const q=car.step(12,0,-.24*side)
+      assert.equal(car.wall.road.line,car.lines[1])
+      assert.ok(!q.sliding)
+      close(q.z,1.5*side)
+      close(q.vx,12)
+    }
+  }
+})
+
+test('two turns sharing a short connector keep the forward junction when an adjacent ramp passes under the tyres',t=>{
+  // Gaien intersection, metres from the shared node. The adjacent
+  // curved entrance ends on the incoming arm 7.9 m behind this turn.
+  const lanes={oneWay:1}
+  const car=scenario(t,[
+    [[[0,0],[-7.76,-1.46]],13,lanes],
+    [[[-1.94,33.96],[0,0],[1.94,-27.66]],10,lanes],
+    [[[-3.39,23.29],[-2.42,3.39],[-3.88,.97],[-7.76,-1.46]],13,lanes],
+    [[[7.76,-3.88],[5.82,-1.46],[0,0]],13,lanes],
+  ],0,0)
+  const a=Math.hypot(7.76,1.46),b=Math.hypot(1.94,33.96)
+  const ax=-7.76/a,az=-1.46/a,bx=-1.94/b,bz=33.96/b
+  const offset=1.94,l=a-.2,c=l*.76
+  const k=offset/(1-ax*bx-az*bz)
+  const pose=(u,v,f)=>{
+    const r=1-f
+    return {
+      x:u*ax+v*bx+offset*(az*r*r-bz*f*f)+2*f*r*k*(az-bz),
+      z:u*az+v*bz+offset*(bx*f*f-ax*r*r)+2*f*r*k*(bx-ax),
+    }
+  }
+  const p=pose(l,0,0)
+  const start=car.index.query(p.x,p.z,9).find(h=>h.line===car.lines[0])
+  assert.ok(car.wall.restore({...p,heading:Math.atan2(-ax,az),source:'archive',key:start.key,layer:0})>0)
+  car.set(p.x,p.z)
+  const follow=target=>{
+    const dx=target.x-car.p.x,dz=target.z-car.p.z,dt=Math.hypot(dx,dz)/10
+    const q=car.step(dx/dt,dz/dt,.24,dt)
+    close(q.x,target.x);close(q.z,target.z)
+    assert.ok(!q.sliding)
+    assert.ok(car.wall.road.line===car.lines[0]||car.wall.road.line===car.lines[1])
+  }
+  for(let i=1;i<=5;i++)follow(pose(l+(c-l)*i/5,0,0))
+  for(let i=1;i<=32;i++)follow(pose(c*(1-i/32)**2,c*(i/32)**2,i/32))
+  for(let i=1;i<=5;i++)follow(pose(0,c+(l-c)*i/5,1))
+  assert.equal(car.wall.road.line,car.lines[1])
+})
+
+test('an outer lane stays on the through road even when the slip road axis is closer',t=>{
+  for(const side of [-1,1])for(const angle of [4,9,17,24]){
+    // The through way is split at the node. In the outer lane the slip
+    // road can have a closer centreline even on the first outgoing step.
+    const end=60*Math.tan(angle*Math.PI/180)
+    const lane=scenario(t,[
+      [[[-70,0],[0,0]],13,{name:'Through'}],
+      [[[0,0],[60,end*side]],16,{name:'Slip'}],
+      [[[0,0],[70,0]],13,{name:'Through'}],
+      [[[0,0],[7,-30*side]],7],
+    ],-9,0)
+    lane.set(-9,side*4.7)
+    for(let i=0;i<141;i++){
+      const q=lane.step(120/3.6,0,0,.0075)
+      assert.equal(lane.wall.road.line.name,'Through')
+      assert.ok(!q.sliding&&!q.braking)
+      close(q.z,side*4.7)
+      close(q.vx,120/3.6)
+    }
+  }
+})
+
+test('the first steering command releases approach braking before the tyres reach their angle',t=>{
+  const f=scenario(t,[[[[-60,0],[0,0]],11],[[[0,70],[0,-70]],12]],-4,0)
+  const q=f.wall.step({...f.p,vx:32,vz:0,steerTarget:1,steering:0},.007)
+  assert.ok(!q.braking)
+  close(q.vx,32)
+})
+
+test('a sub-centimetre outside bend between two narrow ways cannot hand the car to an adjacent expressway',t=>{
+  // Adams Street and Tillary Street. The two end planes leave a sliver on
+  // the outside of the curve. A wider through road overlaps that sliver.
+  const f=scenario(t,[
+    [[[-40,0],[0,0]],6,{name:'Local'}],
+    [[[0,0],[48,.6]],6,{name:'Local'}],
+    [[[-45,-5.88],[44,-5.88]],13,{name:'Express'}],
+    [[[0,-5.88],[0,0]],14],
+  ],-6,0)
+  f.set(-.245,-1.63)
+  for(let i=0;i<25;i++){
+    const q=f.step(25,0)
+    assert.ok(!q.sliding&&!q.braking)
+    assert.equal(f.wall.road.line.name,'Local')
+    close(q.z,-1.63)
+    close(q.vx,25)
+  }
+  assert.equal(f.wall.road.line,f.lines[1])
+})
+
+test('a very shallow fork can settle on either heading after leaving the shared node',t=>{
+  for(const side of [-1,1])for(const branch of [1,2]){
+    const f=scenario(t,[
+      [[[-50,0],[0,0]],13],
+      [[[0,0],[60,.3]],13],
+      [[[0,0],[60,1.81]],13],
+    ],-4,0)
+    f.set(-4,side*4.5)
+    const slope=(branch===1 ? .3 : 1.81)/60
+    for(let j=0;j<54;j++){
+      const q=f.step(20,20*slope*Math.min(1,j/42))
+      assert.ok(!q.sliding&&!q.braking)
+    }
+    assert.equal(f.wall.road.line,f.lines[branch])
+  }
+})
+
+// Trace an offset quadratic across an at-grade junction in metres. Keep
+// our velocity tangent to the path. A wrong arm here can make the *next*
+// frame see the end of a different street, even before a visible snap.
+function offsetTurn(t,arms,entry,exit,offset,{span=9.5,interval=.48,reverse=false}={}){
+  const unit=([x,z])=>[x/Math.hypot(x,z),z/Math.hypot(x,z)]
+  const [ax,az]=unit(entry),[bx,bz]=unit(exit)
+  const k=offset/(1-ax*bx-az*bz)
+  const bend=Math.min(span*.76,1.52*(Math.min(arms[0][1],arms[1][1])*.5-1.12))
+  const point=(u,v,f)=>{
+    const g=1-f
+    return [u*ax+v*bx+offset*(az*g*g-bz*f*f)+2*f*g*k*(az-bz),
+            u*az+v*bz+offset*(bx*f*f-ax*g*g)+2*f*g*k*(bx-ax)]
+  }
+  const [x,z]=point(span,0,0)
+  const car=scenario(t,reverse?[...arms].reverse():arms,x,z,1.12)
+  const line=n=>car.lines[reverse?arms.length-1-n:n]
+  const key=car.index.query(x,z,12).find(h=>h.line===line(0)).key
+  assert.ok(car.wall.restore({x,z,heading:Math.atan2(-ax,az),source:'archive',key,layer:0})>0)
+  car.set(x,z)
+  const follow=([x,z])=>{
+    const dx=x-car.p.x,dz=z-car.p.z,length=Math.hypot(dx,dz)
+    const dt=Math.min(.05,length/10)
+    const q=car.step(dx/dt,dz/dt,.24,dt)
+    close(q.x,x)
+    close(q.z,z)
+    close(Math.hypot(q.vx,q.vz)*dt,length)
+    assert.ok(!q.sliding)
+  }
+  const n=Math.ceil((span-bend)/interval),m=Math.ceil(2*bend/interval)
+  for(let i=1;i<=n;i++)follow(point(span+(bend-span)*i/n,0,0))
+  for(let i=1;i<=m;i++)follow(point(bend*(1-i/m)**2,bend*(i/m)**2,i/m))
+  for(let i=1;i<=n;i++)follow(point(0,bend+(span-bend)*i/n,1))
+  assert.equal(car.wall.road.line,line(1),'wrong exit '+car.lines.indexOf(car.wall.road.line)+' at '+[offset,span,interval,reverse])
+}
+
+test('Atlantic Avenue: a T on an unsplit road is a direct exit even with a parallel exit six metres later',t=>{
+  const incoming=[20.372,-52.967],a=[-incoming[0]/9,-incoming[1]/9],b=[49.798,17.656]
+  const one={oneWay:1}
+  for(const interval of [.48,.24,1/12])for(const offset of [-2.69,0,2.69])for(const reverse of [false,true]){
+    offsetTurn(t,[
+      [[a,incoming],13],[[b,[0,0]],13,one],[[a,[76.055,35.311]],13,one],[[a,[-24.446,64.285]],10],
+    ],incoming,b,offset,{interval,reverse})
+  }
+})
+
+test('Gaien: steering into a divided crossing stays on the chosen side of the next junction',t=>{
+  const a=[-17.468,-8.249],b=[12.616,-5.823],c=[9.219,3.397],one={oneWay:1}
+  for(const interval of [.48,.24,1/12])for(const offset of [-2.69,0,2.69])for(const reverse of [false,true]){
+    offsetTurn(t,[
+      [[[0,0],a],13,one],[[b,[0,0]],13,one],[[c,[0,0]],13,one],
+      [[[c[0]+b[0],c[1]+b[1]],c],13,one],
+      [[[-2.426,8.249],[0,0],[2.911,-9.219]],10,one],
+    ],a,b,offset,{interval,reverse})
+  }
+})
+
+test('Alexander Avenue: release a curved connector once the driver settles in the outgoing lane',t=>{
+  const a=[-48.121,31.137],b=[5.19,14.153],one={oneWay:1}
+  for(const interval of [.48,.24,1/12])for(const offset of [-1.94,0,1.94])for(const reverse of [false,true]){
+    offsetTurn(t,[
+      [[[0,0],a],10],[[[0,0],b],13,one],
+      [[[9.436,9.436],[5.661,4.246],[2.359,.944],[0,0]],13,one],
+      [[[27.835,-19.343],[0,0]],10],
+    ],a,b,offset,{interval,reverse,span:offset===0?5.8:9.5})
+  }
+})
+
+// In departure coordinates the same Atlantic Avenue arm has *two*
+// destinations, on opposite sides of one divided street. Inverting
+// the side of the turn must not implicitly select the closer node.
+test('Atlantic Avenue: a driver can also select the second carriageway at the far node',t=>{
+  const a=[22.635,-58.852],b=[78.319,29.426],c=[2.264,-5.885],one={oneWay:1}
+  for(const interval of [.48,.24,1/12])for(const offset of [-2.69,0,2.69])for(const reverse of [false,true]){
+    offsetTurn(t,[
+      [[[0,0],a],13],[[[0,0],b],13,one],[[[52.062,11.77],c],13,one],[[[0,0],[-22.183,58.399]],10],
+    ],a,b,offset,{interval,reverse})
+  }
+})
+
+test('Dover Street: either turn on South Street can pass the first parallel lane while the opening is live',t=>{
+  const a=[-32.142,-55.23],c=[-2.716,-4.98],one={oneWay:1}
+  const east=[[0,0],[29.426,-21.277]],west=[[-91.9,65.19],[0,0]]
+  for(const [to,other,b] of [[east,west,east[1]],[west,east,west[0]]]){
+    for(const interval of [.48,.24,1/12])for(const offset of [-1.94,0,1.94])for(const reverse of [false,true]){
+      offsetTurn(t,[
+        [[a,[0,0]],10,one],[to,13,one],[other,13,one],
+        [[c,[-70.623,41.196]],13,one],[[[25.804,-26.257],c],13,one],
+      ],a,b,offset,{interval,reverse})
+    }
+  }
+})
+
+test('a high speed motorway merge unwinds its correction before reaching the opposite rail',t=>{
+  // The Ikejiri entrance narrows from 13 m to 7.52 m. A driver
+  // already sliding before the old 24 m preview can overshoot the
+  // second edge even when the opening itself fits.
+  for(const reverse of [false,true])for(const sign of [-1,1])for(const speed of [60,74.4,110]){
+    const shape=p=>reverse?[...p].reverse():p
+    const way={roadClass:'motorway',oneWay:reverse?-1:1}
+    const car=scenario(t,[
+      [shape([[-100,0],[0,0]]),13,way],
+      // Keep the next dead end beyond the 30 m braking preview.
+      [shape([[0,0],[180,0]]),7.52,way],
+    ],-60,0,1.12)
+    car.set(-60,2.1*sign)
+    const dt=.29/speed
+    let vx=speed*Math.cos(.096),vz=sign*speed*Math.sin(.096)
+    for(let i=0;i<580;i++){
+      const q=car.step(vx,vz,0,dt)
+      vx=q.vx;vz=q.vz
+      assert.ok(!q.sliding&&!q.braking,JSON.stringify({i,speed,reverse,sign,q}))
+      close(Math.hypot(vx,vz),speed)
+      if(q.x>0)assert.ok(Math.abs(q.z)<=2.64)
+      if(q.x>20)close(vz,0,.06)
+    }
+    assert.ok(car.p.x>105&&car.wall.road.line===car.lines[1])
+  }
+})
+
+test('an armed lane drop yields to steering immediately and never guides a different road',async t=>{
+  const {LaneDrop,taper}=await load('vehicle/junction')
+  const way={roadClass:'motorway'}
+  const car=scenario(t,[[[[-100,0],[0,0]],13,way],[[[0,0],[130,0]],7.52,way]],-10,0)
+  const hits=car.index.query(2,1.5,8)
+  const [a,b]=car.lines.map(line=>hits.find(h=>h.line===line))
+  const m={x:2,z:1.5,heading:1.47,vx:68,vz:-7,steering:0,steerTarget:0}
+  const speed=Math.hypot(m.vx,m.vz)
+  const guide=new LaneDrop()
+  const step=p=>taper(p,b,hits,1.12,.004,speed,guide)
+  assert.equal(step(m),m)
+  guide.arm(a,b,1)
+  assert.ok(step(m).vz>m.vz)
+  const demand={...m,steerTarget:.5}
+  assert.equal(step(demand),demand)
+  assert.equal(step(m),m)
+  guide.arm(a,b,1)
+  taper(m,{...b,key:'new'},hits,1.12,.004,speed,guide)
+  assert.equal(step(m),m)
+})
+
+test('Meiji-dori: a diagonal side street cannot pull a glancing car onto the opposing carriageway',t=>{
+  // The two estimated half-widths add to 13 m across an 8.7 m separation.
+  // A third way reaches both. The two fast axes themselves do not cross.
+  for(const sign of [-1,1])for(const reverse of [false,true]){
+    const sep=8.7*sign
+    const line=[[[-90,0],[90,0]],13,{oneWay:1}]
+    const other=[[[-80,sep],[0,sep],[80,sep]],13,{oneWay:-1}]
+    const connector=[[[22,-17*sign],[0,sep],[-15,23*sign]],6]
+    const streets=reverse?[other,connector,line]:[line,connector,other]
+    const drive=scenario(t,streets,-16,0,1.12)
+    drive.set(-16,sign*5.379)
+    for(let i=0;i<140;i++){
+      const q=drive.step(60,sign*.15,0,.004)
+      assert.equal(drive.wall.road.line.oneWay,1,'lost the through road at x='+q.x)
+      assert.ok(Math.abs(q.z)<=5.381 && q.vx>59.9 && !q.braking)
+    }
+    assert.ok(drive.p.x>17)
+    // A deliberate turn at exactly the same opening can cross both
+    // strips and then head back. No hard block on opposite travel.
+    const back=scenario(t,streets,7,0,1.12)
+    for(let i=0;i<70;i++)back.step(-10,sep/.7,1)
+    for(let i=0;i<150;i++)back.step(-14,0,1)
+    close(back.p.z,sep)
+    close(back.p.x,-21)
+    assert.equal(back.wall.road.line.oneWay,-1)
+  }
 })
