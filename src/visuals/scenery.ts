@@ -140,12 +140,13 @@ export class Scenery {
     const point=allow&&!express ? this.anchors.find(a=>
       (a.x-x)**2+(a.z-z)**2<(a.site.radius+(this.current?.site===a.site?100:0))**2
     ) : undefined
-    if (this.current?.site!==point?.site) {
+    const marin=point?.site.id==='gate'?this.stream.grade?.marin:undefined
+    if (this.current?.site!==point?.site||this.current?.marin!==marin) {
       this.current?.dispose()
       this.current=undefined
       if (!point) return 0
       if (!this.module) return 0
-      this.current=new this.module.Exhibit(point.site,!!this.stream.grade?.relief?.volcano)
+      this.current=new this.module.Exhibit(point.site,!!this.stream.grade?.relief?.volcano,marin)
       this.place()
       this.scene.add(this.current.root)
       if (this.current.relief) this.scene.add(this.current.relief.mesh)

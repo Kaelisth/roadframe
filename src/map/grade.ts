@@ -1,3 +1,4 @@
+import { gate, marinProfile, MARIN_N, MARIN_STEP, type MarinProfile } from './marin'
 import { CoastFrame } from './fv64'
 import { CircuitFrame } from './harbour'
 import station from '../data/city/shibuya-hills.bin?url&inline'
@@ -15,6 +16,8 @@ const sites:Survey[]=[
   {lat:37.7913,lon:-122.4014,url:hills,spacing:20,n:GRADE_N},
   ...[...ROAD_TRIPS,...EXCURSIONS.filter(city=>city.id==='fuji')].map(city=>({lat:city.lat,lon:city.lon,spacing:city.id==='monument'?16:city.id==='furka'?12:8,n:512,id:city.id as WildId})),
 ]
+const headlands={...gate,...mercatorOf(gate.lon,gate.lat),unit:Math.cos(gate.lat*Math.PI/180),
+  n:MARIN_N,spacing:MARIN_STEP,relief:undefined}
 const districts=sites.map(site=>({...site,...mercatorOf(site.lon,site.lat),unit:Math.cos(site.lat*Math.PI/180),
   heights:null as null|Float32Array,relief:undefined as Relief|undefined}))
 
@@ -111,7 +114,7 @@ export class Grade {
     }
     return new Grade(site,0,0,1,lap,coast)
   }
-  private constructor(region:typeof districts[number],x:number,z:number,unit:number,readonly lap?:CircuitFrame,readonly coast?:CoastFrame) {
+  private constructor(region:typeof districts[number],x:number,z:number,unit:number,readonly lap?:CircuitFrame,readonly coast?:CoastFrame,readonly marin?:MarinProfile) {
     this.valley=!!region.valley
     this.heights=grid(region)
     this.n=region.n
@@ -128,7 +131,14 @@ export class Grade {
   /** Opt into the Tokyo station chart only for a real district drive.
    * Leave the synthetic test grid and distant Tokyo Bay events on their
    * own vertical references, even when frame centres are nearby. */
-  static at(frame:LocalFrame,valley=false) {
+  static at(frame:LocalFrame,valley=false,marine=false) {
+    const data=marine&&marinProfile()
+    if(data){
+      const {x,z}=frame.toLocal(gate.lon,gate.lat)
+      const scale=frame.tileSize(0)/(WORLD_SIZE*headlands.unit)
+      if(Math.max(Math.abs(x),Math.abs(z))<radius(headlands)*scale+2300)
+        return new Grade({...headlands,heights:data.height},x,z,scale,undefined,undefined,data)
+    }
     for(const site of districts) {
       if((site.valley&&!valley)||(!site.url&&!site.relief))continue
       const {x,z}=frame.toLocal(site.lon,site.lat)
@@ -148,9 +158,16 @@ export class Grade {
       if(x>=-r&&x<=span+r&&z>=-r&&z<=span+r)return site.id
     }
   }
-  static tile(id:TileId,span:number,valley=false) {
+  static tile(id:TileId,span:number,valley=false,marine=false) {
     const corner=tileCorner(id)
     const conversion=span*2**id.z/WORLD_SIZE
+    const data=marine&&marinProfile()
+    if(data){
+      const x=(headlands.x-corner.x)*conversion,z=(headlands.z-corner.z)*conversion
+      const scale=conversion/headlands.unit,r=radius(headlands)*scale
+      if(x>=-r&&x<=span+r&&z>=-r&&z<=span+r)
+        return new Grade({...headlands,heights:data.height},x,z,scale,undefined,undefined,data)
+    }
     for(const site of districts){
       if((site.valley&&!valley)||(!site.url&&!site.relief))continue
       const x=(site.x-corner.x)*conversion,z=(site.z-corner.z)*conversion

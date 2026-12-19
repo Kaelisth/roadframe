@@ -1,3 +1,4 @@
+import type { MarinProfile } from '../map/marin'
 import type { Relief } from '../map/terrainDecode'
 import { createTileWorker } from './createTileWorker'
 import type { TileData, TileJob, TileReply } from '../map/types'
@@ -36,6 +37,13 @@ export class WorkerPool {
 
   /** One copy per persistent worker, always posted before any tile jobs.
    * The original arrays stay available to the scene and workerless mode. */
+  marin(data:MarinProfile){
+    for(const slot of this.slots){
+      const height=data.height.slice(),crown=data.crown.slice()
+      slot.worker.postMessage({marin:{height,crown}},[height.buffer,crown.buffer])
+    }
+  }
+
   terrain(data:Relief){
     for(const slot of this.slots){
       const road=data.road.slice()

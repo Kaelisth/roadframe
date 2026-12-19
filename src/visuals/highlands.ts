@@ -1,3 +1,4 @@
+import { gate } from '../map/marin'
 import { goldenGateSea } from './waterOptics'
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, ShaderMaterial, Vector3 } from 'three'
 import { WORLD_SIZE, type LocalFrame } from '../core/geo'
@@ -36,9 +37,11 @@ export function reliefGrid(region:'gate'|'fuji') {
   return {lat,lon,n,step,geometry}
 }
 
-function mountainMaterial(fuji:boolean) {
+function mountainMaterial(fuji:boolean,marine:boolean) {
   return new ShaderMaterial({
+    defines:marine?{MARIN_COAST:1}:{},
     uniforms:{
+      chartOrigin:{value:new Vector3()},
       datum:{value:fuji?842:60}, sea:{value:fuji?833:0}, haze:{value:new Color()},
       towardSun:{value:new Vector3()}, night:{value:1}, dusk:{value:0}, storm:{value:0},
     },
@@ -47,6 +50,10 @@ function mountainMaterial(fuji:boolean) {
       varying vec3 slope, ridge, waterEye;
       varying float distanceM;
       uniform float datum, sea;
+      uniform vec3 chartOrigin;
+      #ifdef MARIN_COAST
+        varying float chartRadius;
+      #endif
       void main(){
         slope=normal;
         ridge=position;
@@ -55,13 +62,26 @@ function mountainMaterial(fuji:boolean) {
         distanceM=d;
         // The drivable area remains level. Beyond the simulation blend into
         // the surveyed terrain. No vertical exaggeration on distant peaks.
-        p.y=mix(sea-12.,max(sea-.3,position.y),smoothstep(380.,1150.,d))-datum;
+        #ifdef MARIN_COAST
+          // The near coast has a separate 12 m survey. Cut the coarse
+          // horizon against that chart, never relative to the moving eye.
+          vec2 cell=abs(p.xz-chartOrigin.xz)/chartOrigin.y;
+          chartRadius=max(cell.x,cell.y);
+          p.y=mix(sea-145.,max(sea-.35,position.y),smoothstep(2250.,3040.,chartRadius))-datum;
+        #else
+          p.y=mix(sea-12.,max(sea-.3,position.y),smoothstep(380.,1150.,d))-datum;
+        #endif
         vec3 eye=(viewMatrix*vec4(p,1.)).xyz;
         float r=length(eye), a=max(0.,r-560.);
         // Compress *distance along the viewing ray* only. Preserve bearing,
         // elevation angle and depth order without extending the 2.6 km frustum.
         waterEye=cameraPosition-p;
-        float contraction=min(1.,(560.+1000.*a/(a+1200.))/max(.01,r));
+        #ifdef MARIN_COAST
+          a=max(0.,r-1850.);
+          float contraction=min(1.,(1850.+660.*a/(a+660.))/max(.01,r));
+        #else
+          float contraction=min(1.,(560.+1000.*a/(a+1200.))/max(.01,r));
+        #endif
         gl_Position=projectionMatrix*vec4(eye,1.);
         gl_Position.z+=projectionMatrix[3][2]*(1./max(.00001,contraction)-1.);
       }`,
@@ -69,6 +89,9 @@ function mountainMaterial(fuji:boolean) {
       varying vec3 slope, ridge, waterEye;
       varying float distanceM;
       uniform vec3 haze, towardSun;
+      #ifdef MARIN_COAST
+        varying float chartRadius;
+      #endif
       uniform float night, dusk, storm, sea;
       ${goldenGateSea}
       float hill(vec2 p) {
@@ -82,6 +105,9 @@ function mountainMaterial(fuji:boolean) {
         return mix(mix(hill(i),hill(i+vec2(1,0)),u.x),mix(hill(i+vec2(0,1)),hill(i+1.),u.x),u.y);
       }
       void main() {
+        #ifdef MARIN_COAST
+          if(chartRadius<2710.)discard;
+        #endif
         float d=distanceM;
         vec2 uv=ridge.xz;
         float h=ridge.y-sea;
@@ -137,9 +163,9 @@ export class Highlands {
   private readonly grid:ReturnType<typeof reliefGrid>
   readonly mesh:Mesh<BufferGeometry,ShaderMaterial>
   private lighting=''
-  constructor(region:'gate'|'fuji') {
+  constructor(region:'gate'|'fuji',private marine=false) {
     this.grid=reliefGrid(region)
-    this.mesh=new Mesh(this.grid.geometry,mountainMaterial(region==='fuji'))
+    this.mesh=new Mesh(this.grid.geometry,mountainMaterial(region==='fuji',marine))
     this.mesh.name=region==='fuji'?'Fuji and the Misaka Mountains':'Marin Headlands'
     this.mesh.layers.enable(1)
     this.mesh.frustumCulled=false
@@ -151,6 +177,10 @@ export class Highlands {
     const k=frame.tileSize(0)/(WORLD_SIZE*Math.cos(lat*Math.PI/180))
     this.mesh.position.set(origin.x,0,origin.z)
     this.mesh.scale.set(k,1,k)
+    if(this.marine){
+      const centre=frame.toLocal(gate.lon,gate.lat)
+      this.mesh.material.uniforms.chartOrigin.value.set(centre.x,frame.tileSize(0)/(WORLD_SIZE*Math.cos(gate.lat*Math.PI/180)),centre.z)
+    }
   }
   light(preset:LightingPreset,weather:WeatherKind) {
     if (preset+weather===this.lighting) return

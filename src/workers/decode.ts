@@ -83,7 +83,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
   if (factor < 1) throw new Error('Source tile must contain its display tile')
   const childX = ((job.id.x % factor) + factor) % factor
   const childY = job.id.y % factor
-  const builder = new TileBuilder(job.size, job.id, job.planOnly, compact,job.valley)
+  const builder = new TileBuilder(job.size, job.id, job.planOnly, compact,job.valley,job.marine)
   builder.setBasin(job.id,job.unregistered)
   const local = (extent: number) => {
     const m = factor * job.size / extent
@@ -198,7 +198,7 @@ export function buildLive(job: TileJob, compact = false): TileData {
 }
 
 export function buildMock(job: TileJob, compact = false): TileData {
-  const builder = new TileBuilder(job.size, job.flatGrid ? undefined : job.id, job.planOnly, compact,job.valley)
+  const builder = new TileBuilder(job.size, job.flatGrid ? undefined : job.id, job.planOnly, compact,job.valley,job.marine)
   generateMock(builder, job.id.x, job.id.y, job.id.z, job.size,job.fronts)
   return builder.finish(job.id, 'mock')
 }

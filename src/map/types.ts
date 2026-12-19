@@ -114,6 +114,7 @@ export interface TileJob {
   atlantic?:boolean
   /** Authoritative station grade on archived and live Shibuya streets. */
   valley?:boolean
+  marine?:boolean
   requestId: number
   planOnly?: boolean
   /** Authoring only. Export the original lane positions for survey registration. */

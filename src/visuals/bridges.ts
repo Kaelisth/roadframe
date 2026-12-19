@@ -1,3 +1,5 @@
+import { gateApproaches } from './gateApproaches'
+import { gateCrown, type MarinProfile } from '../map/marin'
 import { promenade, riseAt } from '../map/eastRiver'
 import { Structure, type Point3, lerp, signs } from './structure'
 
@@ -35,18 +37,19 @@ function railing(m:Structure, x:number,z0:number,z1:number,y:number,color:number
   for (const h of [.29,.76,1.13]) m.box(x,y+h,(z0+z1)/2,.11,h===1.13?.134:.062,z1-z0,color)
 }
 
-export function goldenGate(m:Structure) {
-  // 1,280 m central span and two 343 m side spans. The road datum is 60 m
-  // above water. Keep the inside of both portals clear for the driving lanes.
+// The foundations are referenced to water level. The towers must stay
+// vertical even though their decks are on a 2% grade.
+function gateTowers(m:Structure,marine?:MarinProfile) {
+  const pitch=marine?5.6:0
   for (const d of signs) {
-    const z=d*640
+    const z=d*640,deck=marine?gateCrown(marine,z):0
     m.box(0,-55,z,43,19,22,0x8f837a,0,1)
     m.box(0,-45.8,z,45,1.63,23.6,0x98938a)
     m.box(0,-36,z,22,1.97,5,oxide,.22)
     m.box(0,-15,z,22,1.97,5,oxide,.22)
     for (const s of signs) {
       const x=s*13.72
-      for (const [a,b,w,t] of [[-45,51,7.22,11.93],[51,90,6.71,10.13],[90,124,5.17,9.34],[124,157,4.17,7.39]]) {
+      for (const [a,b,w,t] of [[-45,51,7.22,11.93],[51,90,6.71,10.13],[90,124,5.17,9.34],[124,157+pitch,4.17,7.39]]) {
         const y=(a+b)*.5
         m.box(x,y,z,w,b-a,t,oxide,.41)
         m.box(x,y,z,w+.29,(b-a)*.98,t*.31,enamel,.42)
@@ -59,16 +62,16 @@ export function goldenGate(m:Structure) {
         m.box(x,b,z,w+.46,.73,t+.66,deep,.29)
         m.box(x,b+.41,z,w+.51,.21,t+.68,enamel,.69)
       }
-      m.box(x,158,z,3.4,2.03,6.73,deep,.31)
-      m.post(x,160.25,z,.15,3.54,oxide)
-      m.post(x,162.12,z,.84,.76,0xff301c,7.6)
+      m.box(x,158+pitch,z,3.4,2.03,6.73,deep,.31)
+      m.post(x,160.25+pitch,z,.15,3.54,oxide)
+      m.post(x,162.12+pitch,z,.84,.76,0xff301c,7.6)
       for(const j of signs) {
-        m.box(x,7,z+j*6.18,4.05,.91,.62,tungsten,1.9)
-        m.box(x,9,z+j*6.18,3.11,.51,.62,oxide,.81)
-        m.box(x,12,z+j*6.18,3.11,.51,.62,oxide,.81)
+        m.box(x,deck+7,z+j*6.18,4.05,.91,.62,tungsten,1.9)
+        m.box(x,deck+9,z+j*6.18,3.11,.51,.62,oxide,.81)
+        m.box(x,deck+12,z+j*6.18,3.11,.51,.62,oxide,.81)
       }
     }
-    for (const [y,h] of [[44,9.7],[85,9.5],[119,8.5],[149,8.1]]) {
+    for (const [y,h] of [[44,9.7],[85,9.5],[119,8.5],[149+pitch,8.1]]) {
       m.box(0,y,z,24,h,3.1,oxide,.61)
       for (const s of signs) {
         m.box(0,y+s*h*.49,z,25,.5,3.74,enamel,.81)
@@ -77,19 +80,27 @@ export function goldenGate(m:Structure) {
       }
     }
   }
+}
+
+// 1,280 m central span and two 343 m side spans. Build cable endpoints
+// relative to the surveyed deck before the common grade is applied.
+export function goldenGate(m:Structure,marine?:MarinProfile) {
   // Main cables droop as a parabola under the uniformly distributed deck.
   function cable(side:number,z:number):Point3 {
     const u=Math.abs(z)/640
-    const y=u<1?14+143*u*u:157-208*(u-1)/.536+54*((u-1)/.536)**2
+    const sideSpan=(u-1)*640/343
+    const y=marine
+      ? (u<1?33.6+129*u*u:162.6-208*sideSpan+54*sideSpan**2)-gateCrown(marine,z)
+      : u<1?14+143*u*u:157-208*(u-1)/.536+54*((u-1)/.536)**2
     const x=u<1?12.91+.81*u*u:13.72
     return [side*x,y,z]
   }
-  longitudinal(m,0,-.23,27.3,1.18,2014,deep)
-  longitudinal(m,0,.36,18.64,.051,2010,0x555a5e)
-  longitudinal(m,0,.67,.29,.57,2013,0xaca89b)
-  longitudinal(m,0,.97,.32,.052,2013,0xbbb9a7)
+  longitudinal(m,0,marine ? -.31 : -.23,27.3,1.18,2014,deep)
+  longitudinal(m,0,marine ? .30 : .36,18.64,.051,2010,0x555a5e)
+  longitudinal(m,0,.67,marine ? .26 : .29,.57,2013,0xaca89b)
+  longitudinal(m,0,.97,marine ? .274 : .32,.052,2013,0xbbb9a7)
   for (let i=-248;i<=248;i++) {
-    m.box(0,.766,i*4,.347,.125,.12,0xd8a050,.54)
+    m.box(0,.766,i*4,marine ? .289 : .347,.125,.12,0xd8a050,.54)
   }
   for (const s of signs) {
     let a=cable(s,-983)
@@ -106,16 +117,17 @@ export function goldenGate(m:Structure) {
       m.beam([s*12.92,.3,z],c,.176,.176,oxide,.29)
       if (k%2===0) m.post(c[0],c[1]+.65,z,.45,.54,0xffbd6a,5)
     }
-    longitudinal(m,s*11.3,.47,4.68,.18,1998,0xaba393)
-    longitudinal(m,s*9.12,.77,.41,.6,1998,oxide,.19)
-    longitudinal(m,s*9.12,1.121,.32,.16,1998,enamel,.31)
-    longitudinal(m,s*9.12,1.392,.24,.143,1998,oxide,.31)
+    const shoulder=marine ? .22 : 0
+    longitudinal(m,s*(11.3+shoulder*.5),.47,4.68-shoulder,.18,1998,0xaba393)
+    longitudinal(m,s*(9.12+shoulder),.77,.41,.6,1998,oxide,.19)
+    longitudinal(m,s*(9.12+shoulder),1.121,.32,.16,1998,enamel,.31)
+    longitudinal(m,s*(9.12+shoulder),1.392,.24,.143,1998,oxide,.31)
     longitudinal(m,s*13.42,-.56,.6,1.57,1998,oxide,.19)
     longitudinal(m,s*13.4,-7.79,.7,.78,1998,oxide,.19)
     railing(m,s*13.38,-999,999,.56,oxide,4)
     for (let z=-994;z<=994;z+=7) {
-      m.box(s*9.13,1.163,z,.17,.61,.15,deep,.24)
-      m.box(s*8.906,.818,z,.065,.115,.39,0xffc074,.53)
+      m.box(s*(9.13+shoulder),1.163,z,.17,.61,.15,deep,.24)
+      m.box(s*(8.906+shoulder),.818,z,.065,.115,.39,0xffc074,.53)
     }
     for (let j=-65;j<65;j++) {
       const z=j*15.28
@@ -126,9 +138,14 @@ export function goldenGate(m:Structure) {
     for (let i=-27;i<=27;i++) {
       const z=i*36
       if (Math.abs(Math.abs(z)-640)<9) continue
-      roadLight(m,s*9.35,z,.56,oxide)
+      roadLight(m,s*(9.35+shoulder),z,.56,oxide)
     }
   }
+  if(marine){
+    m.followSpan(t=>gateCrown(marine,t))
+    gateApproaches(m,marine)
+  }
+  gateTowers(m,marine)
 }
 
 function flag(m:Structure,z:number) {

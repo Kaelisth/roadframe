@@ -15,6 +15,8 @@ import { StreetMirror } from '../visuals/streetMirror'
 import { GroundLight } from '../visuals/groundLight'
 import { skyVector } from '../visuals/observatory'
 import { CitySky, groundFinish } from '../visuals/sky'
+import { Strait } from '../visuals/marin'
+import { marinSurvey } from '../map/marin'
 import { Landscape } from '../visuals/landscape'
 import { TireSpray } from '../visuals/spray'
 import { exposure, skyExposure } from '../map/bayBridge'
@@ -57,6 +59,7 @@ export class DrivingScene {
   private readonly rain = new RainField(this.scene)
   private spray?: TireSpray
   private land?:Landscape
+  private strait?:Strait
   private lens?:PhotoLens
   private exposure=1
   private preset: LightingPreset = 'night'
@@ -388,6 +391,11 @@ export class DrivingScene {
     this.plaza.valley.value=!!grade?.valley
     if(grade?.valley)this.plaza.survey.set((grade.lowX+grade.highX)*.5,(grade.lowZ+grade.highZ)*.5,1/(grade.highX-grade.lowX))
     this.plaza.land.enable(this.plaza.valley.value && this.quality==='high')
+    if(grade?.marin && this.strait?.chart===grade.marin){
+      this.strait.rebase(grade)
+      this.refreshScenery()
+      return
+    }
     if(grade?.relief && this.land?.survey===grade.relief){
       this.land!.rebase(grade)
       this.refreshScenery()
@@ -395,9 +403,12 @@ export class DrivingScene {
     }
     this.ground.geometry.dispose()
     this.land?.dispose()
+    this.strait?.dispose()
+    const coast=grade?.marin&&marinSurvey()
+    this.strait=grade&&coast?new Strait(this.scene,grade,coast):undefined
     this.land=grade?.relief?new Landscape(this.scene,grade,this.dome.transport.shadow):undefined
-    this.ground.visible=!this.land
-    this.ground.geometry=hillside(this.land?undefined:grade)
+    this.ground.visible=!(this.land||this.strait)
+    this.ground.geometry=hillside(this.ground.visible?grade:undefined)
     if(!grade)this.contactNormal.set(0,1,0)
     this.ground.position.x=this.ground.position.z=0
     this.refreshScenery()
@@ -463,6 +474,7 @@ export class DrivingScene {
     }
     this.deck = car.y
     this.undercarriage.copy(car)
+    this.strait?.update(this.quality==='high',dt)
     this.land?.update(car.x,car.z,this.quality==='high',this.preset)
     const g=this.rig.grade
     if(g&&!crossing) {
@@ -534,15 +546,16 @@ export class DrivingScene {
       skyInPrint(this.camera))
     this.dome.prepare(this.renderer,this.camera.position,!!sky)
     if(this.land?.survey.volcano)this.land.setLake(stream.lakeMaterial)
+    this.strait?.setLake(stream.lakeMaterial)
     const floor=this.ground
     // Both sides of the Tokyo Bay shoreline are surveyed. The generic
     // paving apron at -65 mm would cover its -125 mm quay and even
     // fill the water directly below the car. Keep the fallback until
     // the entire basin has been attached, and restore it on departure.
-    floor.visible=!this.land&&!(this.inlet&&(stream.atlantic||stream.circuit&&stream.circuit!=='monaco'))
+    floor.visible=!this.land&&!this.strait&&!(this.inlet&&(stream.atlantic||stream.circuit&&stream.circuit!=='monaco'))
     if(floor.visible)floor.geometry.userData.restrict?.(this.camera.position.x-floor.position.x,this.camera.position.z-floor.position.z,this.plaza.regional.z>3e7)
     const visibility=this.weather==='fog'?0:this.weather==='rain'?.65:1
-    this.fog.density=this.baseDensity*(1-visibility*(stream.atlantic?.63:this.land?.46:.22*this.panorama))
+    this.fog.density=this.baseDensity*(1-visibility*(stream.atlantic?.63:this.strait?.55:this.land?.46:.22*this.panorama))
     stream.sightline.update(this.camera, p.x, this.deck, p.z,!!this.lens)
     // Static local casters. Snap the light volume to a grid instead of paying
     // for a city-wide shadow pass on every frame or following suspension bob.
@@ -619,6 +632,7 @@ export class DrivingScene {
     this.plaza.land.dispose()
     this.ground.material.dispose()
     this.land?.dispose()
+    this.strait?.dispose()
     this.scene.clear()
     this.renderer.dispose()
     this.releasePrivate()

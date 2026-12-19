@@ -1,3 +1,4 @@
+import { gate } from './marin'
 import { bayAngle, bayCity, pointST } from './bayBridge'
 import { WORLD_SIZE, tileCorner, mercatorOf } from '../core/geo'
 import type { TileId } from './types'
@@ -5,7 +6,7 @@ import type { TileId } from './types'
 /** Survey points and bridge axes from the matching OSM footprints. +Z runs
  * along each span, positive yaw rotates it toward the east. */
 export const sights=[
-  { id:'gate',name:'Golden Gate Bridge',lat:37.81973912,lon:-122.47856122,yaw:.09234,radius:2170,clarity:1,
+  { id:'gate',name:'Golden Gate Bridge',...gate,radius:2170,clarity:1,
     footprints:[[-640,39,21],[640,39,21]] },
   { id:'brooklyn',name:'Brooklyn Bridge',lat:40.70568705,lon:-73.99634359,yaw:.7614,radius:1460,clarity:.68,
     footprints:[[-243.4,44,17],[243.4,44,17]] },

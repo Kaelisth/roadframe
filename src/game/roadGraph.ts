@@ -1,5 +1,6 @@
 import type { RoadHit } from '../map/roadIndex'
 import type { RoadClass, RoadLine } from '../map/types'
+import { marinHeight } from '../map/marin'
 import { bayHeight } from '../map/bayBridge'
 import { elevated, separated } from '../map/eastRiver'
 import { roadSurfaceY } from '../map/roadSurface'
@@ -161,8 +162,8 @@ function explore(start:Vertex,heading:number) {
 function node(p:Point,s:number,h:RoadHit):RoutePoint {
   const { layer, roadClass:kind, name, nameEn }=h.line
   const axis=h.crossing
-  const y=roadSurfaceY(kind,layer)+(axis?.bay?bayHeight(axis,p.x,p.z,true):elevated(axis,p.x,p.z))
-  return {x:p.x,z:p.z,s,key:h.key,layer,kind,name,nameEn,width:h.width,y,...(axis?.bay&&{absolute:true}),...(axis?.shuto==='main'&&{expressLane:true})}
+  const y=roadSurfaceY(kind,layer)+(axis?.gate?marinHeight(axis,p.x,p.z,true):axis?.bay?bayHeight(axis,p.x,p.z,true):elevated(axis,p.x,p.z))
+  return {x:p.x,z:p.z,s,key:h.key,layer,kind,name,nameEn,width:h.width,y,...((axis?.bay||axis?.gate)&&{absolute:true}),...(axis?.shuto==='main'&&{expressLane:true})}
 }
 
 function trace(target:Target):Route|undefined {

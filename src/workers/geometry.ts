@@ -3,6 +3,7 @@ import { bayMonument } from './bayMonument'
 import type { BayBuilding } from './bayBlocks'
 import { stationPlot } from '../map/tenjo'
 import { hotelFootprint, stationAccess, stationLot, SWISS_WIDTH } from '../map/belvedere'
+import { carriageway,gateAxis,marinHeight } from '../map/marin'
 import { Grade } from '../map/grade'
 import { inCableDistrict } from '../map/california'
 import { tramway } from './tramway'
@@ -106,14 +107,14 @@ class Batch {
     const index = this.positions.length / 3
     if(this.approach){
       const t=this.approach
-      const lift=(x:number,z:number)=>t.bay?bayHeight(t,x,z,true):t.shuto?shutoHeight(t,x,z,true):elevated(t,x,z)
+      const lift=(x:number,z:number)=>t.gate?marinHeight(t,x,z,true):t.bay?bayHeight(t,x,z,true):t.shuto?shutoHeight(t,x,z,true):elevated(t,x,z)
       // At the landings the elevation is the product of a cubic blend
       // and a piecewise planar terrain. Cut the asphalt and paint at
       // the terrain creases before evaluating the final vertex height.
-      if((t.shuto&&t.valley||t.bayRamp)&&this.finishKind<=1){
+      if((t.gate||t.shuto&&t.valley||t.bayRamp)&&this.finishKind<=1){
         (this.ramp??=new Map()).set(index,lift)
       }else{
-        if(t.bay||t.shuto)(this.suspended??=new Set()).add(index)
+        if(t.gate||t.bay||t.shuto)(this.suspended??=new Set()).add(index)
         y+=lift(p.x,p.z)
       }
       if(ny){
@@ -267,6 +268,7 @@ export class TileBuilder {
   private onLine=false
   readonly grade?:Grade
   private rural?:import('../map/terrainDecode').WildId
+  private gateRoad?:ReturnType<typeof gateAxis>
   private crossing?:ReturnType<typeof spanInTile>
   private bay?:ReturnType<typeof bayAxis>
   private express?:ReturnType<typeof expresswayAt>
@@ -282,10 +284,10 @@ export class TileBuilder {
 
   private readonly landmarks: ReturnType<typeof landmarkFootprints>
 
-  constructor(readonly span: number, id?: TileId, private readonly planOnly = false, private readonly compact = false, valley=false) {
+  constructor(readonly span: number, id?: TileId, private readonly planOnly = false, private readonly compact = false, valley=false, marine=false) {
     if(id){this.cable=inCableDistrict(id,span);this.rural=Grade.district(id,span)}
     if(id&&this.rural==='furka')this.station=stationLot(id,span)
-    if (id && !planOnly)this.grade=Grade.tile(id,span,valley)
+    if (id && !planOnly)this.grade=Grade.tile(id,span,valley,marine)
     if(id)this.express=expresswayAt(id,span,valley)
     this.landmarks = id ? landmarkFootprints(id,span) : []
     this.furniture = new FurnitureSampler(span)
@@ -309,10 +311,11 @@ export class TileBuilder {
     if(!unregistered)this.bay=bayAxis(id,this.span)
     if(this.rural==='furka'&&this.grade)this.surveyed=settlement(this.batches.buildings,this.grade,this.span)
     this.crossing=spanInTile(id,this.span)
+    if(this.planOnly||this.grade?.marin)this.gateRoad=gateAxis(id,this.span)
     this.overpass=crossingIn(id,this.span)
     this.eastRiver=manhattanIn(id,this.span)
     const drop=dropAt(id,this.span)
-    if (drop && !this.planOnly && this.grade?.relief?.id!=='fuji') this.basin=new Basin(this.span,drop)
+    if (drop && !this.grade?.marin && !this.planOnly && this.grade?.relief?.id!=='fuji') this.basin=new Basin(this.span,drop)
   }
 
   private trace(rings: Point[][], kind: number) {
@@ -625,6 +628,10 @@ export class TileBuilder {
     if (!rings.length) return
     this.trace(rings, kind === 'water' ? -1 : -2)
     if (this.planOnly) return
+    if (this.grade?.marin) {
+      if (kind==='water') this.furniture.footprint(rings)
+      return
+    }
     if (this.grade?.relief && (kind==='park'||this.rural!=='iroha')) return
     if (kind === 'water') {
       if (openWater) this.basin?.add(rings,this.batches.surfaces)
@@ -692,6 +699,14 @@ export class TileBuilder {
       // Route 246 runs below Route 3. Each of the parallel local and
       // through streets was assigned the full undivided trunk width.
       options={...options,width:7.2,lanes:2}
+    }
+    if(this.gateRoad&&options.class==='motorway'&&options.layer===1){
+      const approach=this.gateRoad(input)
+      if(approach){
+        crossing='gate'
+        input=sampleApproaches(input,approach).map(p=>carriageway(approach,p))
+        options={...options,approach:this.planOnly?undefined:approach,width:8.88,lanes:3,name:options.name||'US 101'}
+      }
     }
     if(this.bay&&options.class==='motorway'){
       const match=this.bay.match(input,options.oneWay??0,options.layer??0)

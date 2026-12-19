@@ -59,6 +59,7 @@ export async function notices() {
     'Tall Buildings Inventory · https://data.sfgov.org/d/5kya-mfst\n' +
     'Assessor records (grouped building attributes) · https://data.sfgov.org/d/wv5m-vpq2\n' +
     'Surface and roof data · USGS 3DEP CA_SanFrancisco_1_B23 · USGS and USDA NAIP, The National Map\n' +
+    'Golden Gate and Marin Headlands · USGS 3DEP CA_SanFrancisco_1_B23, USDA NAIP, OpenStreetMap contributors and Mapzen Terrarium\n' +
     'I-80 and Yerba Buena Island · USGS 3DEP CA_SanFrancisco_1_B23 and CA_AlamedaCo_2_2021 · USGS and USDA NAIP, The National Map\n' +
     'Roadframe derived the hillside grid, roof tiers and colour classes. Architectural details are reconstructions.',
     'Offline street extracts · © OpenStreetMap contributors · ODbL 1.0 · https://opendatacommons.org/licenses/odbl/1-0/\n' +

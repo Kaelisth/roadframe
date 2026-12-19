@@ -8,6 +8,7 @@ import { Structure } from './structure'
 import { iena } from '../map/sights'
 import { atmospheres } from './atmosphere'
 import { LocalFrame } from '../core/geo'
+import type { MarinProfile } from '../map/marin'
 import { Highlands } from './highlands'
 import type { Sight } from '../map/sights'
 import type { LightingPreset, WeatherKind } from './atmosphere'
@@ -18,11 +19,11 @@ export class Exhibit {
   private banks?:Banks
   private boats?:ReturnType<typeof flotilla>
   private parts:ReturnType<Structure['join']>
-  constructor(readonly site:Sight,survey=false) {
+  constructor(readonly site:Sight,survey=false,readonly marin?:MarinProfile) {
     this.root.name=site.name
     this.root.rotation.y=site.yaw
     const m=new Structure()
-    if (site.id==='gate') goldenGate(m)
+    if (site.id==='gate') goldenGate(m,marin)
     if (site.id==='brooklyn') brooklynBridge(m)
     if (site.id==='fuji') lakeBridge(m)
     if (site.id==='tokyo-tower') tokyoTower(m)
@@ -35,7 +36,7 @@ export class Exhibit {
       m.offset(0,0)
     }
     this.parts=m.join(this.root)
-    if ((site.id==='fuji'&&!survey)||site.id==='gate') this.relief=new Highlands(site.id)
+    if ((site.id==='fuji'&&!survey)||site.id==='gate') this.relief=new Highlands(site.id,!!marin)
   }
   rebase(frame:LocalFrame) {
     this.banks?.invalidate()

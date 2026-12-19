@@ -561,7 +561,7 @@ function start(boot: Startup) {
       runs.update(paused || document.hidden ? 0 : slice,current ? {
         x:car.position.x,z:car.position.z,layer:current.line.layer,key:current.key,source:current.source,
         vx:car.vx,vz:car.vz,handbrake:car.handbrake,axis:current.crossing,
-        model,driveSide:city.driveSide,deck:current.crossing?.bay?car.position.y:car.roadHeight,absolute:!!current.crossing?.bay,steering:car.steering,braking:car.braking,
+        model,driveSide:city.driveSide,deck:current.crossing?.bay||current.crossing?.gate?car.position.y:car.roadHeight,absolute:!!(current.crossing?.bay||current.crossing?.gate),steering:car.steering,braking:car.braking,
         speed:car.speed,heading:car.heading,sliding:constraint.sliding,recovering:constraint.recovering,
       } : undefined)
     }

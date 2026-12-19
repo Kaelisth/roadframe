@@ -124,6 +124,13 @@ export class Structure {
     this.prism.matrix.push(w*c,0,-w*s,0, 0,h,0,0, d*s,0,d*c,0, x+this.ox,y,z+this.oz,1)
     this.prism.add(color,glow,stone)
   }
+  /** Bridge-coordinate cross sections stay at constant station, even
+   * through curves. Adjacent skewed plates share their end planes. */
+  chord(a:Point3,b:Point3,width:number,h:number,color:number,glow=0) {
+    this.prism.matrix.push(width,0,0,0, 0,h,0,0, b[0]-a[0],b[1]-a[1],b[2]-a[2],0,
+      this.ox+(a[0]+b[0])*.5,(a[1]+b[1])*.5,this.oz+(a[2]+b[2])*.5,1)
+    this.prism.add(color,glow,0)
+  }
   post(x:number,y:number,z:number,diameter:number,h:number,color:number,glow=0,stone=0) {
     this.pipe.matrix.push(diameter,0,0,0, 0,h,0,0, 0,0,diameter,0, x+this.ox,y,z+this.oz,1)
     this.pipe.add(color,glow,stone)

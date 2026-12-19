@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { CoastalMap } from './nautical'
 import { BuildingAtlas } from './manhattan'
 import { DistrictArchive, preferArchive, readPacked } from './archive'
+import { decodeMarin,installMarin,marinSurvey } from './marin'
 import { Grade, reliefAt, installRelief } from './grade'
 import { decodeRelief, type WildId } from './terrainDecode'
 import { offChart } from './woodland'
@@ -233,12 +234,13 @@ export class TileStream {
 
   grade?:Grade
   private survey?:AbortController
-  private preparing?:WildId
+  private preparing?:WildId|'gate'
   private setElevation() {
     const zone=reliefAt(this.frame)
     const grid=zone && this.mode==='mock'
-    const active=this.planOnly || grid?undefined:zone
-    this.grade=this.atlantic?Grade.atlantic(this.frame):this.circuit==='monaco'?Grade.circuit(this.frame):grid?undefined:Grade.at(this.frame,this.district==='tokyo'&&this.mode!=='mock')
+    const marine=this.district==='gate' && this.mode!=='mock' && !this.planOnly
+    const active=marine?{id:'gate' as const,loaded:marinSurvey()}:this.planOnly || grid?undefined:zone
+    this.grade=this.atlantic?Grade.atlantic(this.frame):this.circuit==='monaco'?Grade.circuit(this.frame):grid?undefined:Grade.at(this.frame,this.district==='tokyo'&&this.mode!=='mock',marine)
     if(this.materials){
       this.materials.rural.value=!!this.grade?.relief||this.atlantic
       this.materials.valley.value=!!this.grade?.valley
@@ -248,10 +250,21 @@ export class TileStream {
     this.survey=undefined
     this.preparing=active?.id
     if(!active)return
-    if(active.loaded) {this.pool.terrain(active.loaded);return}
+    if(active.loaded) {
+      if(active.id==='gate')this.pool.marin(active.loaded)
+      else this.pool.terrain(active.loaded)
+      return
+    }
     const ctrl=this.survey=new AbortController()
     void readPacked(surveys['../data/relief/'+active.id+'.bin'],ctrl.signal,active.id==='fuji'?9_800_000:active.id==='furka'?6_200_000:4_000_000).then(buffer=>{
       if(ctrl.signal.aborted || this.disposed || this.survey!==ctrl)return
+      if(active.id==='gate'){
+        const data=decodeMarin(buffer)
+        this.pool.marin(data)
+        installMarin(data)
+        this.grade=Grade.at(this.frame,false,true)
+        return
+      }
       const data=decodeRelief(active.id,buffer)
       this.pool.terrain(data)
       installRelief(data)
@@ -354,7 +367,7 @@ export class TileStream {
   private requestMock(cell: Cell, priority: number, archive:boolean): void {
     const controller = new AbortController()
     cell.mock = controller
-    const job = { id: cell.id, planOnly:this.planOnly, valley:this.grade?.valley, size: this.frame.tileGroundSize(cell.id),
+    const job = { id: cell.id, planOnly:this.planOnly, valley:this.grade?.valley, marine:!!this.grade?.marin, size: this.frame.tileGroundSize(cell.id),
       flatGrid:this.mode==='mock' && !!reliefAt(this.frame), source: 'mock' as const }
     let fronts:Front[]|undefined
     const fallback=()=>{
@@ -414,7 +427,7 @@ export class TileStream {
       this.planOnly?undefined:this.buildingAtlas.get(cell.id),
     ]).then(([bytes,buildings]) => {
       if(controller.signal.aborted)throw controller.signal.reason
-      const job = { id: cell.id, planOnly:this.planOnly, valley:this.grade?.valley, size: this.frame.tileGroundSize(cell.id), source: 'live' as const, sourceId, bytes, buildings }
+      const job = { id: cell.id, planOnly:this.planOnly, valley:this.grade?.valley, marine:!!this.grade?.marin, size: this.frame.tileGroundSize(cell.id), source: 'live' as const, sourceId, bytes, buildings }
       // Once bytes are available, decode the actual home square before
       // building additional placeholder blocks. Keep speculative work last.
       return this.pool.run(job, controller.signal, priority - .25)
@@ -436,7 +449,7 @@ export class TileStream {
     if (this.disposed) return
     // Replacing an entire mountain chart by a demo city also changes the
     // vertical reference. Never mix the old hills and flat demo geometry.
-    const swap=(mode==='mock')!==(this.mode==='mock') && (this.event||this.district==='atlantic'||this.district==='tokyo'||reliefAt(this.frame))
+    const swap=(mode==='mock')!==(this.mode==='mock') && (this.event||this.district==='atlantic'||this.district==='tokyo'||this.district==='gate'||reliefAt(this.frame))
     this.mode = mode
     if(swap)this.reset()
     else this.cancelRequests()
@@ -524,7 +537,7 @@ export class TileStream {
       const trees=data.source==='mock' ? data.furniture.trees : offChart(data.furniture.trees,this.frame,cell.id)
       const lamps=data.source==='mock' ? data.furniture.lamps : offChart(data.furniture.lamps,this.frame,cell.id,true)
       if(trees!==data.furniture.trees || lamps!==data.furniture.lamps)data.furniture={...data.furniture,trees,lamps}
-      furniture.attach(root,data.furniture,this.quality,this.grade && Grade.tile(cell.id,this.frame.tileGroundSize(cell.id),this.grade.valley))
+      furniture.attach(root,data.furniture,this.quality,this.grade && Grade.tile(cell.id,this.frame.tileGroundSize(cell.id),this.grade.valley,!!this.grade.marin))
     }
     if (!this.buildingsVisible) this.showBuildingObjects(root, false)
     for (const object of root.children) {
@@ -679,6 +692,7 @@ export class TileStream {
   /** A nine-bit mask limits cutouts to resident tiles which supply their own
    * shoreline and land. Placeholders never expose holes in the scene. */
   basinFrame(out:THREE.Vector4) {
+    if(this.grade?.marin){out.w=0;return 60}
     if(this.grade?.relief?.id==='fuji'){
       out.w=0
       return 9

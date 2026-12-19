@@ -17,6 +17,7 @@ const {blocksOf,districtOf}=await load('map/manhattan')
 const {unpackDistrict,atlasRadius,firstRow,lastColumn}=await load('map/archive')
 const {buildLive}=await load('workers/decode')
 const {Grade,installRelief}=await load('map/grade')
+const {decodeMarin,installMarin}=await load('map/marin')
 const {decodeRelief}=await load('map/terrainDecode')
 const {elevated}=await load('map/eastRiver')
 const {roadSurfaceY}=await load('map/roadSurface')
@@ -53,6 +54,8 @@ function visit(a,b,margin,accept){
 function check(city){
   const place=departureByName(city),frame=new LocalFrame(place.lon,place.lat)
   const rural=['furka','iroha','fuji','bixby','monument'].includes(city)
+  const marine=city==='gate'
+  if(marine)installMarin(decodeMarin(read('relief/gate')))
   if(rural)installRelief(decodeRelief(city,read('relief/'+city)))
   const base=frame.tileAt(0,0),raw=unpackDistrict(read('atlas/'+place.id))
   const bins=new Map(),objects=[],count={},overlap={},examples=[]
@@ -67,8 +70,8 @@ function check(city){
     if(district&&!surveys.has(district))surveys.set(district,blocksOf(read('city/'+districts[district])))
     const buildings=surveys.get(district)?.get(key)?.slice().buffer
     const size=frame.tileGroundSize(id),valley=place.id==='tokyo'
-    const tile=buildLive({id,size,valley,source:'archive',sourceId,bytes,buildings})
-    const {x:X,z:Z,scale}=frame.tileTransform(id),grade=Grade.tile(id,size,valley)
+    const tile=buildLive({id,size,valley,marine,source:'archive',sourceId,bytes,buildings})
+    const {x:X,z:Z,scale}=frame.tileTransform(id),grade=Grade.tile(id,size,valley,marine)
     const placeAt=(x,z)=>({x:x*scale+X,z:z*scale+Z})
     tiles++
     for(const line of tile.centerlines){

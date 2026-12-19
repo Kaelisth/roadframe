@@ -130,6 +130,14 @@ python scripts/geodata/bay_ridges.py ../sf-cache
 - 远景取 [Mapzen Terrarium](https://registry.opendata.aws/terrain-tiles/) 的高程、© OpenStreetMap contributors 的水域边界与 USGS、USDA NAIP 的地表统计。四幅航片只参与取样。水面和地形分别为 9,571 和 33,505 个三角形。相关派生数据库依据 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 发布。[编码](../../src/data/atlas/README.md#bay-crossing)
 - 生产包检查可执行 `python tests/browser/bayBridge.py http://127.0.0.1:3000/`，加 `--east --phone` 检查触屏竖屏和东行下层。固定步长验证流送、车高、声场切换与资源回收，不能据此推断设备帧率。
 
+## 金门大桥与马林岬角
+
+沿用旧金山的 Python 依赖。在仓库根目录执行 `python scripts/geodata/marin.py ../marin-cache`。脚本调用 `marin-plan.mjs`，从内置的金门区 OSM 数据提取海岸线、建筑和车道，区分 US 101 桥面与下方地形。桥头横向位置也使用该路网的双向车道中点。原始点云与影像留在外部缓存。
+
+- [USGS 3DEP · CA_SanFrancisco_1_B23](https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/ept.json) 提供桥面与陆地高程。用 10,858 个桥面回波求出 109 个有效中位数，补齐岸边后保存为 121 个间距 25 米的纵坡样点。海面取局部高度 −60 米。路面偏移 42 厘米已经从纵坡和桥头地形中扣除。
+- [Mapzen Terrarium](https://registry.opendata.aws/terrain-tiles/) 填补远处山坡。USDA NAIP 影像仅提取植被覆盖和地物亮度，结合激光雷达回波、建筑和道路净空生成树木锚点。
+- `src/data/relief/gate.bin` 解压后含 `GGT1` 标识、两个 16 位计数、桥面厘米样点、513 × 513 个间距 12 米的地形差分高程、1024 × 1024 双通道四位地表分类和 7,075 个树木锚点。随目的地加载。切换到其他城市时释放显存。
+
 ## 大苏尔海岸和日光伊吕波山道
 
 `bixby` 和 `iroha` 将开放的 [Terrarium](https://registry.opendata.aws/terrain-tiles/) 地形数值与 © OpenStreetMap contributors 的路网和土地利用图层结合。离线路网、林地格网与地形派生数据库依据 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供，格式见 [atlas](../../src/data/atlas/README.md)。桥拱与机件按桥面实长、山谷剖面和典型结构比例重建。路标、林分与路面坡度均经过适合驾驶的调整。
