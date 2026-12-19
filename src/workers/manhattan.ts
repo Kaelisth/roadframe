@@ -128,7 +128,7 @@ export function manhattanSurvey(packet:ArrayBuffer,builder:TileBuilder) {
     if(!batch)return
     for(let i=0;i<sides.length;i+=2){
       const a=vertices[sides[i]],b=vertices[sides[i+1]]
-      wall(batch,a,b,span,eave,tint,phase,era)
+      wall(batch,a.y<batch.measuredBase?{...a,y:batch.measuredBase}:a,b,span,eave,tint,phase,era)
     }
     const cap=era===2?0xb5a994:era===1?0x928077:0x98a1a6
     for(let i=0;i<roof.length;i+=3){

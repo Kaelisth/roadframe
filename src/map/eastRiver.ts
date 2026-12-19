@@ -14,6 +14,9 @@ export type ManhattanDeck='lower'|'east'|'west'
 export interface Crossing {
   offset:number; east:number; south:number; deck?:ManhattanDeck
   bay?:BayWay; transverse?:number; bias?:number
+  /** A slip road reaches a surveyed deck only at the merge. Its
+   * interpolation lives in the bridge frame, independent of rebases. */
+  bayRamp?:{u:number;v:number;du:number;dv:number}
   shuto?:ShutoWay; valley?:boolean
   /** Tokyo Bay. offset/east/south project onto the *unclipped* chord.
    * phase and count prevent a join at a figure-eight or hairpin. */
@@ -96,7 +99,7 @@ export function separated(a:Crossing|undefined,b:Crossing|undefined,x:number,z:n
     const d=Math.abs(v.phase-w.phase)
     return Math.min(d,v.count-d)>1
   }
-  if(!a&&!b||a&&b&&a.deck===b.deck&&a.bay===b.bay&&a.shuto===b.shuto)return false
+  if(!a&&!b||a&&b&&!a.bayRamp&&!b.bayRamp&&a.deck===b.deck&&a.bay===b.bay&&a.shuto===b.shuto)return false
   return Math.abs(elevated(a,x,z)-elevated(b,x,z))>.28
 }
 
@@ -157,7 +160,7 @@ export function sampleApproaches(points:Point[],axis:Crossing){
   for(let i=1;i<points.length;i++){
     const a=points[i-1],b=points[i]
     const u=axis.offset+axis.east*a.x+axis.south*a.z,v=axis.offset+axis.east*b.x+axis.south*b.z
-    const length=axis.shuto?Math.hypot(a.x-b.x,a.z-b.z):Math.abs(v-u)
+    const length=axis.shuto||axis.bayRamp?Math.hypot(a.x-b.x,a.z-b.z):Math.abs(v-u)
     if(length>5){
       const count=Math.ceil(length/5)
       for(let j=1;j<count;j++){

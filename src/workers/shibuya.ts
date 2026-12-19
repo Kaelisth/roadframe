@@ -78,7 +78,17 @@ export function measured(id:TileId, span:number,builder:TileBuilder,cx:number,cz
     // These stable parcel numbers are verified against the source
     // first corner so a newly baked district can't lift an unrelated lot.
     const clearance=serial===238&&phase===3513?8.29:serial===260&&phase===2418?7.82:0
-    const lintel = landmark || bespoke ? undefined : shells?.take(serial,cx,cz,step,phase,builder,foundation,clearance)
+    let lift=clearance
+    if(shells?.has(serial)&&!landmark&&!bespoke&&!clearance){
+      for(const polygon of levels[0].polygons){
+        const rings=polygon.map(loop=>loop.map(local))
+        if(!overlapsTile(rings[0],span,4))continue
+        const space=builder.streetSpace(rings,foundation,height)
+        if(space?.through)lift=Math.max(lift,Math.min(space.ceiling,height-.15))
+      }
+    }
+    const cut = landmark || bespoke ? undefined : shells?.take(serial,cx,cz,step,phase,builder,foundation,lift)
+    const lintel=cut===undefined?undefined:Math.max(cut,lift)
     let base = 0, resident = false
     for (const { top, polygons, slate } of levels) {
       for (const polygon of polygons) {

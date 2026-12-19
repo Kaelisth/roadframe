@@ -108,11 +108,12 @@ export async function notices() {
     '© OpenMapTiles · https://openmaptiles.org/\nOpenFreeMap · https://openfreemap.org/',
   ]
   for (const name of ['@fontsource-variable/inter', '@fontsource/barlow', '@fontsource/barlow-condensed',
-    'three', 'pbf', 'earcut', '@mapbox/point-geometry', '@mapbox/vector-tile', '3d-tiles-renderer']) {
+    'three', 'pbf', 'earcut', 'polygon-clipping', 'splaytree', 'robust-predicates', '@mapbox/point-geometry', '@mapbox/vector-tile', '3d-tiles-renderer']) {
     const root = new URL('../node_modules/'+name+'/', import.meta.url)
     const {version} = JSON.parse(await readFile(new URL('package.json',root),'utf8'))
-    const file = name==='@mapbox/vector-tile' ? 'LICENSE.txt' : 'LICENSE'
-    const license = await readFile(new URL(file,root),'utf8')
+    const file = name==='splaytree'?'Readme.md':name==='polygon-clipping'?'LICENSE.md':name==='@mapbox/vector-tile'?'LICENSE.txt':'LICENSE'
+    const source = await readFile(new URL(file,root),'utf8')
+    const license = name==='splaytree'?source.slice(source.lastIndexOf('## License')):source
     const extra = name==='3d-tiles-renderer'
       ? '\nGoogle Draco · https://github.com/google/draco\nBasis Universal · https://github.com/BinomialLLC/basis_universal'
       : ''

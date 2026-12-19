@@ -1,11 +1,13 @@
+import { forkContact } from '../map/fork'
+import { closedApproach,cushion,junctionContact,linkedNetwork,mouth,taper } from './junction'
 import { moveAxis, separated } from '../map/eastRiver'
 import type { RoadHit, RoadIndex } from '../map/roadIndex'
 import { sameNetwork, type Source } from '../map/types'
 import { roadSurfaceY } from '../map/roadSurface'
 
 /** Heading clockwise from north; velocities in scene metres per second. */
-export interface RoadMotion { x: number; z: number; heading: number; vx: number; vz: number; steering?: number }
-export interface RoadStep extends RoadMotion { surfaceY: number; sliding: boolean }
+export interface RoadMotion { x: number; z: number; heading: number; vx: number; vz: number; steering?: number; steerTarget?:number }
+export interface RoadStep extends RoadMotion { surfaceY: number; sliding: boolean; braking?:boolean }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 const turnBy = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
@@ -52,8 +54,8 @@ function near(px: number, pz: number, x: number, z: number, reach: number) {
 /** Restrict switches to an actual local junction. Overlapping widths alone do
  * not connect parallel carriageways. Across layers require an original way end
  * meeting an original vertex; display-tile clip cuts cannot invent an on-ramp. */
-function connected(a: RoadHit, b: RoadHit, x: number, z: number, halfCar: number, stepLength: number) {
-  if(separated(a.crossing,b.crossing,x,z))return false
+export function connected(a: RoadHit, b: RoadHit, x: number, z: number, halfCar: number, stepLength: number) {
+  if(!linkedNetwork(a,b)||separated(a.crossing,b.crossing,x,z))return false
   const sameLayer = a.line.layer === b.line.layer
   // Include the *corners* of the intersecting corridors as well as their
   // centre. A car hugging a kerb may be farther than either half-width away.
@@ -64,7 +66,10 @@ function connected(a: RoadHit, b: RoadHit, x: number, z: number, halfCar: number
   if(sameLayer&&a.crossing?.shuto&&b.crossing?.shuto&&a.crossing.shuto!==b.crossing.shuto&&
       a.directionX*b.directionX+a.directionZ*b.directionZ>.86&&
       a.distance<=rA+stepLength&&b.distance<=rB+stepLength)return true
-  const reach = (sameLayer ? Math.hypot(rA,rB)+JOIN_EPSILON : Math.min(rA,rB)+.05) + stepLength
+  // At an acute fork the drivable tapes overlap well beyond the
+  // junction centre. Permit a handoff throughout their actual overlap.
+  const shared=sameLayer&&a.distance<=rA+stepLength+.06&&b.distance<=rB+stepLength+.06
+  const reach = shared ? Infinity : (sameLayer ? Math.hypot(rA,rB)+JOIN_EPSILON : Math.min(rA,rB)+.05) + stepLength
   function endpoint(px: number, pz: number, node: boolean, vertex: boolean, other: RoadHit) {
     if (!near(px, pz, x, z, reach)) return false
     if (!sameLayer) {
@@ -80,6 +85,8 @@ function connected(a: RoadHit, b: RoadHit, x: number, z: number, halfCar: number
       endpoint(b.ax, b.az, b.startNode, b.startVertex, a) || endpoint(b.bx, b.bz, b.endNode, b.endVertex, a)) return true
   if (!sameLayer) return false
 
+  if(mouth(a,b,true)>=0||mouth(a,b,false)>=0||
+     mouth(b,a,true)>=0||mouth(b,a,false)>=0)return true
   // Ways at a normal crossing can span the junction without a vertex there.
   const dx = a.bx - a.ax, dz = a.bz - a.az, ex = b.bx - b.ax, ez = b.bz - b.az
   const det = cross(dx, dz, ex, ez)
@@ -93,26 +100,34 @@ function connected(a: RoadHit, b: RoadHit, x: number, z: number, halfCar: number
  * when both strips have perfectly coincident endpoints. Complete just
  * this joint with a disc bounded by the narrower centre corridor. Never
  * round a free end, a mere overlap or the underside of a crossing bridge. */
-function outsideBend(edge:ReturnType<typeof strip>,nearby:RoadHit[],x:number,z:number,halfCar:number){
-  const a=edge.hit,end=edge.end>0,ax=end?a.bx:a.ax,az=end?a.bz:a.az
-  const sign=end?1:-1
-  for(const b of nearby){
-    if(sameSegment(a,b))continue
-    for(const start of [true,false]){
-      const bx=start?b.ax:b.bx,bz=start?b.az:b.bz
-      if(!near(ax,az,bx,bz,JOIN_EPSILON))continue
-      if(sign*(start?1:-1)*dot(a.tx,a.tz,b.tx,b.tz)<-.45)continue
-      if(a.line.layer!==b.line.layer && (!(end?a.endVertex:a.startVertex) || !(start?b.startVertex:b.endVertex) ||
-        !((end?a.endNode:a.startNode)||(start?b.startNode:b.endNode))))continue
-      const radius=Math.min(a.width,b.width)*.5-halfCar
-      if(radius<=0)continue
-      const cx=(ax+bx)*.5,cz=(az+bz)*.5
-      const distance=Math.hypot(x-cx,z-cz)
-      const gap=Math.max(0,distance-radius)
-      if(gap>=edge.error)continue
-      const t=radius/Math.max(distance,radius)
-      edge={hit:a,x:cx+(x-cx)*t,z:cz+(z-cz)*t,error:gap,side:gap>POSITION_EPSILON,end:0}
-      if(!gap)break
+function outsideBend(edge:ReturnType<typeof strip>,nearby:RoadHit[],x:number,z:number,halfCar:number) {
+  // The closest flat strip can change while the car is still supported by
+  // a wider corner behind it. Keep *all* valid corners in the same solve.
+  for(let i=0;i<nearby.length;i++){
+    const a=nearby[i]
+    for(const end of [true,false]){
+      const ax=end?a.bx:a.ax,az=end?a.bz:a.az
+      if(!near(ax,az,x,z,a.width*.5-halfCar+edge.error+JOIN_EPSILON))continue
+      for(let j=i+1;j<nearby.length;j++){
+        const b=nearby[j]
+        for(const start of [true,false]){
+          const bx=start?b.ax:b.bx,bz=start?b.az:b.bz
+          if(!near(ax,az,bx,bz,JOIN_EPSILON))continue
+          if(!linkedNetwork(a,b)||separated(a.crossing,b.crossing,ax,az))continue
+          if((end===start?1:-1)*dot(a.tx,a.tz,b.tx,b.tz)<-.45)continue
+          if(a.line.layer!==b.line.layer && (!(end?a.endVertex:a.startVertex) || !(start?b.startVertex:b.endVertex) ||
+            !((end?a.endNode:a.startNode)||(start?b.startNode:b.endNode))))continue
+          const radius=Math.min(a.width,b.width)*.5-halfCar
+          if(radius<=0)continue
+          const cx=(ax+bx)*.5,cz=(az+bz)*.5
+          const distance=Math.hypot(x-cx,z-cz)
+          const gap=Math.max(0,distance-radius)
+          if(gap>=edge.error)continue
+          const t=radius/Math.max(distance,radius)
+          edge={hit:a,x:cx+(x-cx)*t,z:cz+(z-cz)*t,error:gap,side:gap>POSITION_EPSILON,end:0}
+          if(!gap)return edge
+        }
+      }
     }
   }
   return edge
@@ -127,11 +142,13 @@ export class RoadConstraint {
   private departure?: Pick<RoadMotion, 'x'|'z'|'heading'>
   private interrupted?: RoadHit
   private requested = false
+  private closing?:string
   private spawned = false
   private driven = false
   private bias=0
   private startDistrict=''
   private emptyRevision = -1
+  private readonly overlap=new Map<string,RoadHit['line']>()
   private deck = roadSurfaceY('minor', 0)
 
   constructor(private readonly index: RoadIndex, private readonly halfCar: number) {}
@@ -139,6 +156,8 @@ export class RoadConstraint {
   get recovering() { return !!this.recovery }
 
   reset(departureOffset=0,startDistrict='') {
+    this.overlap.clear()
+    this.closing=undefined
     this.bias=departureOffset
     this.startDistrict=startDistrict
     this.road = null
@@ -150,13 +169,35 @@ export class RoadConstraint {
     this.deck = roadSurfaceY('minor', 0)
   }
 
+  /** A replay or a tile replacement can arrive *in* the rounded part
+   * of a junction. A single inset strip is then the wrong occupancy
+   * test. Reconstruct local support on the same deck without retaining
+   * any previous tile object or inferring an extra route. */
+  private supportGap(h:RoadHit,x:number,z:number){
+    if(h.fork){
+      const contact=forkContact(h.fork,x,z,this.halfCar)
+      if(contact)return contact.error
+    }
+    const edge=strip(h,x,z,this.halfCar)
+    if(edge.error<POSITION_EPSILON||h.distance>h.width*.5+this.halfCar+JOIN_EPSILON)return edge.error
+    const adjacent=this.index.query(x,z,30).filter(q=>
+      h.key!==q.key&&h.line.layer===q.line.layer&&q.distance<=q.width*.5+this.halfCar+JOIN_EPSILON&&
+      connected(h,q,x,z,this.halfCar,0))
+    if(!adjacent.length)return edge.error
+    const roads=[h,...adjacent]
+    const supported=outsideBend(edge,roads,x,z,this.halfCar)
+    if(supported.error<POSITION_EPSILON)return 0
+    const contact=junctionContact(roads,x,z,this.halfCar)
+    return contact?Math.min(supported.error,this.halfCar-contact.distance):supported.error
+  }
+
   /** Retry only at a still-drivable position on the original deck. Reloaded
    * streets can have new segment ordinals even when geometry is unchanged. */
   restore(start:{key:string;x:number;z:number;heading:number;layer?:number;source:Source}) {
     const {x,z,layer,source,heading}=start
     if(!this.index.readyAt(x,z))return
-    const candidates=this.index.query(x,z,18).filter(h=>sameNetwork(source,h.source) &&
-      h.line.layer===layer && strip(h,x,z,this.halfCar).error<.025)
+    const candidates=this.index.query(x,z,32).filter(h=>sameNetwork(source,h.source) &&
+      h.line.layer===layer && this.supportGap(h,x,z)<.025)
     const cost=(h:RoadHit)=>(h.key===start.key?0:4)+1-Math.abs(alignment(h,heading))+h.distance*.12
     const hit=candidates.sort((a,b)=>cost(a)-cost(b))[0]
     if(!hit)return
@@ -197,7 +238,7 @@ export class RoadConstraint {
     if (!this.index.readyAt(m.x, m.z) || this.emptyRevision === this.index.revision) return
     if (current && this.requested) {
       // R at an overpass stays on the carriageway already under the vehicle.
-      if (strip(current, m.x, m.z, this.halfCar).error < 0.05) return current
+      if (this.supportGap(current,m.x,m.z) < 0.05) return current
     }
     // A bootstrap grid can be up to half a block away from the requested
     // location. Do not carry this offset into the first live street selection.
@@ -257,7 +298,7 @@ export class RoadConstraint {
     if (prior && (this.driven || prior.source === hit.source || this.requested)) {
       let onDeck: RoadHit | undefined
       for (const h of this.index.query(m.x, m.z, 32)) {
-        if (h.line.layer !== prior.line.layer || separated(h.crossing,prior.crossing,m.x,m.z) || strip(h, m.x, m.z, this.halfCar).error > 0.01) continue
+        if (h.line.layer !== prior.line.layer || separated(h.crossing,prior.crossing,m.x,m.z) || this.supportGap(h,m.x,m.z) > 0.01) continue
         if (!onDeck || h.distance < onDeck.distance) onDeck = h
       }
       if (onDeck) return onDeck
@@ -287,6 +328,10 @@ export class RoadConstraint {
     dt = clamp(dt, 0, 0.05)
     let matched = this.road ? this.index.resolve(this.road.key, m.x, m.z) : undefined
     if (matched && matched.line !== this.road?.line) matched = undefined
+    if(!matched||this.requested){
+      this.overlap.clear()
+      this.closing=undefined
+    }
     if (this.recovery && matched && !this.requested) return this.recover(m, dt, this.recovery, matched)
     this.recovery = undefined
     const displaced = !!matched && strip(matched, m.x, m.z, this.halfCar).error > 25
@@ -303,8 +348,15 @@ export class RoadConstraint {
       this.road = nearest
       this.deck = roadSurfaceY(nearest.line.roadClass, nearest.line.layer)
       if (!this.spawned) this.departure = {x:m.x,z:m.z,heading:m.heading}
-      const heading = !requested && this.departure
+      let heading = !requested && this.departure
         ? this.spawnHeading(nearest,this.departure.heading) : centerHeading(nearest,m.heading)
+      if(requested){
+        const end=alignment(nearest,heading)>0
+        // R backs out of a blind alley instead of aiming at the same
+        // blocked end. Ordinary junctions retain the current bearing.
+        if((end?1-nearest.t:nearest.t)*nearest.length<3.4&&
+           closedApproach(nearest,end,this.index.query(nearest.x,nearest.z,32)))heading+=Math.PI
+      }
       // A signed departure bias puts us in a lane, clear of a divider
       // or a two-lane one-way bridge's dashed centre. R targets the axis.
       const useLane=!nearest.line.oneWay||!!nearest.crossing?.deck||!!nearest.crossing?.shuto||
@@ -315,28 +367,67 @@ export class RoadConstraint {
         this.spawned = true
         return { ...this.hold(m), x: nearest.x-Math.cos(heading)*offset, z: nearest.z-Math.sin(heading)*offset, heading }
       }
-      if (requested || !this.driven || displaced || strip(nearest, m.x, m.z, this.halfCar).error > 0.02) {
+      if (requested || !this.driven || displaced || this.supportGap(nearest,m.x,m.z) > 0.02) {
         this.recovery = { t: nearest.t, heading, offset }
         return this.recover(m, dt, this.recovery, nearest)
       }
       matched = nearest
     }
 
+    const speed = Math.hypot(m.vx, m.vz)
+    const vicinity=this.index.query(m.x,m.z,32+speed*dt)
+    const damped=cushion(m,matched,vicinity,dt,this.closing===matched.key)
+    const braking=damped!==m
+    this.closing=braking?matched.key:undefined
+    m=braking?damped:taper(m,matched,vicinity,this.halfCar,dt,speed)
     const x = m.x + m.vx * dt, z = m.z + m.vz * dt
     const travel = Math.hypot(x - m.x, z - m.z)
     const previous = this.index.resolve(matched.key, x, z)!
+    const forecourt=previous.fork&&forkContact(previous.fork,x,z,this.halfCar)
     let best = strip(previous, x, z, this.halfCar)
-    const speed = Math.hypot(m.vx, m.vz)
     const intent = speed > 0.1 ? Math.atan2(m.vx, -m.vz) : m.heading
-    const rank = (h: RoadHit) => h.distance / Math.max(1,h.width*.5) + 1.65 * (1 - Math.abs(alignment(h, intent))) - (sameSegment(previous, h) ? 0.12 : 0)
+    const headingX=Math.sin(intent),headingZ=-Math.cos(intent)
+    const forward=dot(headingX,headingZ,previous.tx,previous.tz)>0
+    const atCut=!(forward?previous.endVertex:previous.startVertex)
+    // Only break a tie between equally drivable strips. A driver holding
+    // a lane off centre at a shallow Y must not be reassigned to the fork
+    // just because its centreline happens to be closer. Carry the same
+    // preference across a paired, artificial cut. Turns take priority as
+    // soon as the direction diverges or the car leaves the first strip.
+    const rank = (h:RoadHit) => {
+      const along=dot(headingX,headingZ,h.tx,h.tz),error=1-Math.abs(along)
+      const side=h.distance/Math.max(1,h.width*.5)
+      const current=sameSegment(previous,h)
+      if(error<.005){
+        const seam=atCut&&!current&&!(along>0?h.startVertex:h.endVertex)&&
+          h.tile!==previous.tile&&h.line.layer===previous.line.layer&&
+          h.line.roadClass===previous.line.roadClass&&
+          near(forward?previous.bx:previous.ax,forward?previous.bz:previous.az,
+               along>0?h.ax:h.bx,along>0?h.az:h.bz,JOIN_EPSILON)
+        if(current||seam)return side*.12+1.65*error-(current ? .2 : .14)
+      }
+      return side+1.65*error-(current ? .12 : 0)
+    }
     let score = rank(previous)
 
     // Only inspect junctions the vehicle can reach during this small step.
     // The decoder caps full physical width at 50 m (25 m on either side).
-    const neighbours = this.index.query(x, z, 32 + travel)
-      .filter(h => !sameSegment(h, previous) && h.distance <= h.width / 2 + travel + JOIN_EPSILON)
+    const neighbours:RoadHit[]=[]
+    for(const candidate of vicinity){
+      if(sameSegment(candidate,previous)||candidate.distance>candidate.width*.5+this.halfCar+2*travel+JOIN_EPSILON)continue
+      const h=this.index.resolve(candidate.key,x,z)
+      if(h&&h.distance<=h.width*.5+this.halfCar+travel+JOIN_EPSILON)neighbours.push(h)
+    }
     const reachable = [previous]
     const seen = new Set([previous.key])
+    // A shallow Y may run side by side for many short map edges past
+    // the shared vertex. Remember only the still-overlapping arms of that
+    // *proven* fork. Only references to resident lines are retained.
+    if(this.overlap.size)for(const h of neighbours){
+      if(this.overlap.get(h.key)!==h.line||h.line.layer!==previous.line.layer||
+          h.distance>h.width*.5+this.halfCar+travel+.04||separated(h.crossing,previous.crossing,x,z))continue
+      reachable.push(h);seen.add(h.key)
+    }
     for (let i = 0; i < reachable.length; i++) {
       const from = reachable[i]
       for (const h of neighbours) {
@@ -367,19 +458,96 @@ export class RoadConstraint {
     // ensuing projection would erase all forward momentum. Keep gliding on
     // the intended arm while the steering is neutral. Actual turns, merges
     // and changes in layer still use the full union of reachable corridors.
-    if (reachable.length > 1 && speed > 3 && Math.abs(m.steering ?? 0) < .1 &&
-        Math.abs(alignment(best.hit,intent)) < .65) {
+    let tracking=false
+    if (!forecourt && reachable.length > 1 && speed > 3 && Math.abs(m.steering ?? 0) < .035 &&
+        (best.error > POSITION_EPSILON || Math.abs(alignment(best.hit,intent)) < .65)) {
       for (const h of reachable) {
-        if (h.line.layer !== previous.line.layer || Math.abs(alignment(h,intent)) < .966) continue
+        if (h.line.layer !== previous.line.layer || Math.abs(alignment(h,intent)) < .985) continue
+        if(previous.crossing?.shuto&&h.crossing?.shuto!==previous.crossing.shuto)continue
+        // Only cancel a small outward drift from *inside* the intended lane.
+        // Never snap laterally into a narrower arm while crossing its mouth.
+        const offset = cross(h.tx, h.tz, m.x - h.ax, m.z - h.az)
+        if (Math.abs(offset) > h.width * .5 - this.halfCar + .0001 ||
+            offset * cross(h.tx, h.tz, m.vx, m.vz) <= 0) continue
         const edge = strip(h,x,z,this.halfCar)
-        if (edge.side && Math.abs(edge.end)<POSITION_EPSILON && edge.error <= .02 + travel*.3) {
+        if (edge.side && Math.abs(edge.end)<POSITION_EPSILON && edge.error <= .0001 + travel*.18) {
           best = edge
+          tracking=true
           break
         }
       }
     }
-    if(reachable.length>1 && best.error>POSITION_EPSILON && Math.abs(best.end)>POSITION_EPSILON)
-      best=outsideBend(best,reachable,x,z,this.halfCar)
+    let normal:{nx:number;nz:number}|undefined
+    if(forecourt){
+      // Approach guides end at the three portals. Inside the measured
+      // plaza the centre lines still identify the street, but neither
+      // the short connector nor the empty wedge can act as a wall.
+      let hit=previous
+      const cost=(h:RoadHit)=>h.distance+1.12*(1-Math.abs(alignment(h,intent)))-
+        (h.key===previous.key?.23:0)
+      for(const h of vicinity)if(h.fork&&linkedNetwork(previous,h)&&h.line.layer===previous.line.layer){
+        const arm=this.index.resolve(h.key,x,z)!
+        if(cost(arm)<cost(hit))hit=arm
+      }
+      const {x:px,z:pz,error}=forecourt
+      best={hit,x:px,z:pz,error,side:error>POSITION_EPSILON,end:0}
+      if(best.side)normal=forecourt
+    }else if(!tracking&&reachable.length>1&&best.error>POSITION_EPSILON){
+      const corner=outsideBend(best,reachable,x,z,this.halfCar)
+      if(corner!==best&&corner.error>POSITION_EPSILON)
+        normal={nx:(x-corner.x)/corner.error,nz:(z-corner.z)/corner.error}
+      best=corner
+      const contact=best.error>POSITION_EPSILON?junctionContact(reachable,x,z,this.halfCar):undefined
+      if(contact&&this.halfCar-contact.distance<best.error-POSITION_EPSILON){
+        const correction=this.halfCar-contact.distance
+        best={...best,x:contact.x,z:contact.z,error:correction,end:0,side:correction>POSITION_EPSILON}
+        normal=contact
+      }
+    }
+    // At a step in street width, a neighbouring strip can offer a
+    // nominally closer point which is nevertheless too far to reach
+    // in this substep. Slide along a reachable arm until the exit opens.
+    if(best.error>POSITION_EPSILON&&!near(best.x,best.z,m.x,m.z,travel+.00002)){
+      let local:ReturnType<typeof strip>|undefined
+      for(const h of reachable){
+        const candidate=strip(h,x,z,this.halfCar)
+        if(!near(candidate.x,candidate.z,m.x,m.z,travel+.00002))continue
+        if(!local||candidate.error<local.error)local=candidate
+      }
+      if(local){
+        best=local
+        normal=undefined
+      }else{
+        // In a rounded part of the union neither inset strip need
+        // contain the previous pose. Spend only the component of this
+        // step directed along the return path. An abrupt change of the
+        // nearest edge can never supply extra motion, even at v = 0.
+        const dx=best.x-m.x,dz=best.z-m.z
+        const fraction=clamp(dot(x-m.x,z-m.z,dx,dz)/(dx*dx+dz*dz),0,1)
+        best={...best,x:m.x+dx*fraction,z:m.z+dz*fraction}
+      }
+    }
+    // A transverse street is an opening *here*, never a permanent
+    // link between parallel roads whose estimated widths overlap.
+    // Carry forward only a shallow fork and the short segments along
+    // its arms. The full junction remains available for the current step.
+    if(!forecourt&&reachable.length>1){
+      const trunk=best.hit
+      const live=[trunk]
+      const retained=(h:RoadHit)=>h===previous||this.overlap.get(h.key)===h.line
+      for(let i=0;i<live.length;i++){
+        const from=live[i]
+        for(const h of reachable){
+          if(h.line.layer!==trunk.line.layer||h.distance>h.width*.5+this.halfCar+.04||
+             Math.abs(dot(h.tx,h.tz,trunk.tx,trunk.tz))<.81||live.includes(h))continue
+          if(h.line.oneWay&&trunk.line.oneWay&&
+            dot(h.directionX,h.directionZ,trunk.directionX,trunk.directionZ)<0)continue
+          if(retained(from)&&retained(h)||connected(from,h,x,z,this.halfCar,travel))live.push(h)
+        }
+      }
+      this.overlap.clear()
+      if(live.length>1)for(const h of live)this.overlap.set(h.key,h.line)
+    }else this.overlap.clear()
     this.sliding = best.error > POSITION_EPSILON
     this.road = this.sliding ? this.index.resolve(best.hit.key, best.x, best.z)! : best.hit
     let surface = roadSurfaceY(best.hit.line.roadClass, best.hit.line.layer)
@@ -390,14 +558,16 @@ export class RoadConstraint {
     this.deck = surface
     let vx = m.vx, vz = m.vz, heading = m.heading
     if (this.sliding) {
-      const { tx, tz } = best.hit
+      // At a rounded corner use the exposed kerb tangent. Projecting
+      // onto a crossing street would erase the through velocity.
+      const tx=normal?-normal.nz:best.hit.tx,tz=normal?normal.nx:best.hit.tz
       const tangentSpeed = dot(vx, vz, tx, tz)
       let along = tangentSpeed, lateral = dot(vx, vz, -tz, tx)
       if (best.side) {
         lateral = 0
         // Steer gradually back along the wall so forward throttle continues to
         // slide rather than repeatedly driving straight into the same edge.
-        const tangentHeading = Math.atan2(tx, -tz) + (alignment(best.hit, heading) < 0 ? Math.PI : 0)
+        const tangentHeading = Math.atan2(tx, -tz) + (tx*Math.sin(heading)-tz*Math.cos(heading) < 0 ? Math.PI : 0)
         heading += turnBy(heading, tangentHeading) * (1 - Math.exp(-3.4 * dt))
       }
       if (Math.abs(best.end) > POSITION_EPSILON && best.end * tangentSpeed > 0) along = 0
@@ -409,6 +579,6 @@ export class RoadConstraint {
       this.driven = true
       this.departure = undefined
     }
-    return { x: best.x, z: best.z, heading, vx, vz, surfaceY: this.deck, sliding: this.sliding }
+    return { x: best.x, z: best.z, heading, vx, vz, surfaceY: this.deck, sliding: this.sliding, braking }
   }
 }

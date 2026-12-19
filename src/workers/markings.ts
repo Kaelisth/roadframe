@@ -8,6 +8,8 @@ export type Section = {
   distance: number; length: number; curb: boolean; rail: boolean; sidewalk: boolean
   approach?:import('../map/eastRiver').Crossing
   country?:'alpine'|'coast'|'pass'|'desert'|'road'; winding?:boolean
+  /** Ordinary city asphalt is emitted after all adjacent decks are known. */
+  urban?:number; head?:boolean; tail?:boolean
   paint: boolean; cable?:boolean; span?: 'gate'|'brooklyn'|'bay'|'manhattan'|'fuji'|'eiffel'|'tokyo-tower'
 }
 export interface RoadBatch extends FacetBatch {
@@ -37,7 +39,7 @@ function at(s: Section, side: number, d: number, height: number): FacetVertex {
 }
 
 export function paintRoad(batch: RoadBatch, s: Section, left: Interval[], right: Interval[],
-  atGrade: readonly Interval[], span: number, furniture: FurnitureSampler) {
+  atGrade: readonly Interval[], span: number, furniture: FurnitureSampler, guides: Interval[] = []) {
   if (!s.paint) return
   const half = s.width * .5
   batch.setFinish(s.width,s.lanes,1)
@@ -91,6 +93,32 @@ export function paintRoad(batch: RoadBatch, s: Section, left: Interval[], right:
     furniture.crossing(base.x,base.z,yaw,s.deck)
     const stop = start ? hi+1.27 : lo-1.27
     patch(stop-.16,stop+.16,-half+.43,half-.43,0xcacac1)
+  }
+  // Short, recessed lane guides inside a turn opening. Never paint a
+  // centre stripe *across* the stem of a T, the far kerb or a crossing.
+  // Merge the shoulder intervals before drawing to avoid double paint.
+  function guide(lo:number,hi:number) {
+    if((s.head&&lo<.00001)||(s.tail&&hi>.99999)||(hi-lo)*s.length<3.8)return
+    const a=lo*s.length+.32,b=hi*s.length-.32
+    const pitch=2.35
+    for(let d=Math.floor((s.distance+a)/pitch)*pitch-s.distance;d<b;d+=pitch){
+      const start=Math.max(a,d),end=Math.min(b,d+.69)
+      if(end-start<.27)continue
+      for(let lane=1;lane<s.lanes;lane++){
+        const x=s.width*lane/s.lanes-half
+        patch(start,end,x-.063,x+.063,0xd2d1c3,.01)
+      }
+    }
+  }
+  if(guides.length){
+    guides.sort((a,b)=>a[0]-b[0])
+    let [lo,hi]=guides[0]
+    for(let i=1;i<guides.length;i++){
+      const [a,b]=guides[i]
+      if(a>hi){guide(lo,hi);lo=a}
+      hi=Math.max(hi,b)
+    }
+    guide(lo,hi)
   }
   const clear = clearRuns(left,right)
   for (const [a,b] of clear) {

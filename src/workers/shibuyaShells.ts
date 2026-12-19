@@ -58,6 +58,8 @@ export class ShibuyaShells {
     if(p!==src.length)fail()
   }
 
+  has(id:number){ return this.records.has(id) }
+
   take(id:number,cx:number,cz:number,step:number,phase:number,builder:TileBuilder,datum=0,floor=0){
     const r=this.records.get(id)
     if(!r)return

@@ -88,7 +88,12 @@ function terrain(x:number,z:number) {
 export function bayHeight(axis:Crossing,x:number,z:number,absolute:boolean) {
   const u=axis.offset+x*axis.east+z*axis.south
   const way=axis.bay!
-  const amount=smooth(Math.min((u+(way==='west'?1135:1018))/290,(6494-u)/268))
+  let amount=smooth(Math.min((u+(way==='west'?1135:1018))/290,(6494-u)/268))
+  const ramp=axis.bayRamp
+  if(ramp){
+    const v=axis.transverse!-x*axis.south+z*axis.east
+    amount*=smooth(((u-ramp.u)*ramp.du+(v-ramp.v)*ramp.dv-.065)/.79)
+  }
   const target=bayLevel(u,way)-axis.bias!
   if(absolute&&amount===1)return target
   const t=axis.transverse!-x*axis.south+z*axis.east
@@ -107,6 +112,27 @@ export function bayAxis(id:TileId,size:number){
   return {
     axis(way:BayWay,layer:number):Crossing{
       return {offset,transverse,east,south,bay:way,bias:roadSurfaceY('motorway',layer)}
+    },
+    /** The SF approaches share OSM nodes with the elevated motorway.
+     * Grounding the feeders right up to that node leaves a 6–15 m step.
+     * Match the signed endpoint and tangent, never a projected crossing. */
+    ramp(path:Point[],sign:number,layer:number):Crossing|undefined{
+      if(!sign||path.length<2)return
+      for(const way of ['east','west'] as const){
+        const atEnd=(way==='east')===(sign>0)
+        const a=path[atEnd?0:path.length-1],b=path[atEnd?path.length-1:0]
+        const c=path[atEnd?path.length-2:1]
+        const end=offset+b.x*east+b.z*south
+        if(end< -557||end> -420)continue
+        const side=transverse-b.x*south+b.z*east
+        if(Math.abs(side-baySide(end,way))>.52)continue
+        const dx=b.x-c.x,dz=b.z-c.z
+        if(dx*east+dz*south<.62*factor*Math.hypot(dx,dz))continue
+        const u=offset+a.x*east+a.z*south,v=transverse-a.x*south+a.z*east
+        const du=end-u,dv=side-v,d=du*du+dv*dv
+        if(d<35**2||d>280**2)continue
+        return {...this.axis(way,layer),bayRamp:{u,v,du:du/d,dv:dv/d}}
+      }
     },
     match(path:Point[],sign:number,layer:number){
       const u=(p:Point)=>offset+p.x*east+p.z*south

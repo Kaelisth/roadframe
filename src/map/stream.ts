@@ -1,3 +1,4 @@
+import { boundaries, type Front } from './seams'
 import * as THREE from 'three'
 import { CoastalMap } from './nautical'
 import { BuildingAtlas } from './manhattan'
@@ -160,6 +161,7 @@ interface Cell {
   root?: THREE.Group
   visibility?: TileVisibility
   archiveRevision?:number
+  fronts?:Front[]
   mock?: AbortController
   live?: AbortController
   liveRevision?: number
@@ -317,8 +319,12 @@ export class TileStream {
       if (cell.active && cell.data && !cell.root) this.attach(cell, cell.data)
       const priority = cell.active ? distance(tile, this.current) : 8
       const archive=(!!this.circuit||preferArchive(this.district,this.mode)) && cell.archiveRevision!==this.revision
-      if (!cell.mock && (!cell.data || (this.mode==='mock' && cell.data.source!=='mock') ||
-        (archive && (this.mode==='atlas' || cell.data.source==='mock')))) this.requestMock(cell,priority,archive)
+      if(!cell.mock){
+        const stale=cell.data?.source==='mock'&&
+          (this.mode==='mock'?!!cell.fronts:this.fronts(cell)!==cell.fronts)
+        if(!cell.data||stale||(this.mode==='mock'&&cell.data.source!=='mock')||
+          (archive&&(this.mode==='atlas'||cell.data.source==='mock')))this.requestMock(cell,priority,archive)
+      }
       if (!this.circuit && !this.atlantic && this.mode === 'auto' && this.source && !cell.live && now >= Math.max(cell.retryAt, this.liveRetryAt) && cell.liveRevision !== this.revision) {
         this.requestLive(cell, this.source, priority)
       }
@@ -339,12 +345,22 @@ export class TileStream {
     })
   }
 
+  private fronts(cell:Cell){
+    const borders=boundaries(cell.id,id=>this.cells.get(tileKey(id))?.data,
+      id=>this.frame.tileGroundSize(id),cell.fronts)
+    return borders.length?borders:undefined
+  }
+
   private requestMock(cell: Cell, priority: number, archive:boolean): void {
     const controller = new AbortController()
     cell.mock = controller
     const job = { id: cell.id, planOnly:this.planOnly, valley:this.grade?.valley, size: this.frame.tileGroundSize(cell.id),
       flatGrid:this.mode==='mock' && !!reliefAt(this.frame), source: 'mock' as const }
-    const fallback=()=>this.pool.run(job,controller.signal,priority)
+    let fronts:Front[]|undefined
+    const fallback=()=>{
+      fronts=this.mode==='mock'?undefined:this.fronts(cell)
+      return this.pool.run({...job,fronts},controller.signal,priority)
+    }
     const load=async()=>{
       cell.archiveRevision=this.revision
       if(this.atlantic){
@@ -382,6 +398,7 @@ export class TileStream {
       if (controller.signal.aborted) return
       // A faster live response takes precedence over the bootstrap placeholder.
       if (this.mode === 'auto' && cell.data?.source === 'live') return
+      cell.fronts=fronts
       this.install(cell, data)
     }).catch(() => { /* Aborted placeholders never replace a visible cell. */ }).finally(() => {
       if (cell.mock === controller) cell.mock = undefined
@@ -466,6 +483,8 @@ export class TileStream {
   private install(cell: Cell, data: TileData): void {
     this.detach(cell)
     cell.data = data
+    if(data.source!=='mock')cell.fronts=undefined
+    this.checkAt=0
     cell.byteLength = undefined
     if (cell.active) this.attach(cell, data)
   }

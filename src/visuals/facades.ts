@@ -72,7 +72,29 @@ const library = /* glsl */ `
 const surface = /* glsl */ `
   float pane = 0.;
   vec3 interior = vec3(0.);
-  if(vParcel<-.5){
+  if(vParcel< -1.5) {
+    // Street openings. Recessed soffit lights and tiled returns share
+    // the existing building draw and are filtered in physical metres.
+    bool ceiling=vParcel> -2.5;
+    vec2 m=vFacadeUV;
+    vec2 q=m*(ceiling?vec2(.41,.67):vec2(.81,1.64));
+    vec2 aa=max(fwidth(q),vec2(.002));
+    vec2 line=smoothstep(.007-aa*.51,.007+aa*.51,.5-abs(fract(q)-.5));
+    float amount=1.-smoothstep(.13,.56,max(aa.x,aa.y));
+    float joint=mix(1.,.73+.27*line.x*line.y,amount);
+    float panel=rfHash(floor(q));
+    diffuseColor.rgb*=joint*(1.+(panel-.5)*.17*amount);
+    if(ceiling){
+      vec2 gap=abs(fract(m/vec2(4.87,4.48))-.5)*vec2(4.87,4.48);
+      vec2 lamp=1.-smoothstep(vec2(.82,.11)-aa,vec2(.82,.11)+aa,gap);
+      pane=lamp.x*lamp.y*amount;
+      interior=vec3(9.2,7.8,5.6);
+    }else{
+      diffuseColor.rgb*=mix(.38,1.,smoothstep(.49,1.32,m.y));
+      float rail=rfBand(m.y,1.23,1.39,aa.y);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.59,.21,.053),rail);
+    }
+  } else if(vParcel<-.5){
     ${shibuyaFinish}
   } else if (vFacadeUV.y > 2048.) {
     // Faceted towers. Box UVs would stretch or shear the floor spacing at
@@ -409,7 +431,13 @@ export function finishFacades(shader: WebGLProgramParametersWithUniforms) {
       vWallStyle = wallProfile.yzw * vec3(.03125,.03125,1.);
       vParcel = max(0.,-8192.-uv.x);
       vCladding=vec2(0.);
-      if(uv.x<=-13. && uv.x>=-14. && uv.y<=-13. && uv.y>=-14.){
+      if(uv.y== -49. && normal.y<-.95){
+        vParcel=-2.;
+        vFacadeUV=position.xz;
+      }else if(uv.y== -50. && abs(normal.y)<.1){
+        vParcel=-3.;
+        vFacadeUV=vec2(uv.x,position.y);
+      }else if(uv.x<=-13. && uv.x>=-14. && uv.y<=-13. && uv.y>=-14.){
         // The low ten bits carry the podium datum in 1/16 metre,
         // independent of the room count in the upper six bits.
         vWallStyle.x=floor(wallProfile.y/1024.);

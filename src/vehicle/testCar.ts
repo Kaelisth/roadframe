@@ -263,13 +263,14 @@ export class TestCar {
       let deck = roadSurfaceY('minor', 0)
       if (roads) {
         const step = roads.step({
-          x: this.position.x, z: this.position.z, heading: this.heading, vx: this.vx, vz: this.vz, steering: this.steering,
+          x: this.position.x, z: this.position.z, heading: this.heading, vx: this.vx, vz: this.vz, steering: turn || this.steering, steerTarget: turn,
         }, h)
         this.position.x = step.x
         this.position.z = step.z
         this.heading = step.heading
         this.vx = step.vx
         this.vz = step.vz
+        if(step.braking)this.serviceBrakeActive=true
         deck = step.surfaceY
       } else {
         this.position.x += this.vx * h

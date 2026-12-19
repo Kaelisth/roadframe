@@ -5,7 +5,7 @@ export default defineConfig(({ command }) => ({
   base: './',
   // Node's regression tests use SSR middleware only and close each server
   // after the test file. They have no browser session to pre-bundle for.
-  optimizeDeps: process.env.NODE_TEST_CONTEXT ? { noDiscovery: true, include: [] } : undefined,
+  optimizeDeps: process.env.NODE_TEST_CONTEXT ? { noDiscovery: true, include: [] } : { entries: ['index.html'] },
   // Rollup can keep materials and loaders used only by photogrammetry in
   // the optional chunk when it sees Three's individual source modules.
   resolve: { alias: command === 'build' ? [

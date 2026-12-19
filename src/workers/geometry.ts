@@ -1,3 +1,4 @@
+import type { StreetSpace } from './streetSpace'
 import { bayMonument } from './bayMonument'
 import type { BayBuilding } from './bayBlocks'
 import { stationPlot } from '../map/tenjo'
@@ -44,6 +45,8 @@ export interface RoadOptions {
   plaza?: boolean
   cobbles?: boolean
   cable?:boolean
+  outlet?:boolean
+  fork?:import('../map/fork').ForkFrame
   approach?:Crossing
 }
 
@@ -85,6 +88,7 @@ class Batch {
   private roadWidth = 0
   private laneCount = 0
   private finishKind = 0
+  measuredBase=0
 
   constructor(textured = false, road = false) {
     if (textured) this.uvs = []
@@ -106,7 +110,7 @@ class Batch {
       // At the landings the elevation is the product of a cubic blend
       // and a piecewise planar terrain. Cut the asphalt and paint at
       // the terrain creases before evaluating the final vertex height.
-      if(t.shuto&&t.valley&&this.finishKind<=1){
+      if((t.shuto&&t.valley||t.bayRamp)&&this.finishKind<=1){
         (this.ramp??=new Map()).set(index,lift)
       }else{
         if(t.bay||t.shuto)(this.suspended??=new Set()).add(index)
@@ -123,7 +127,7 @@ class Batch {
     this.colors.push(ao * srgb[(tint >> 16) & 255], ao * srgb[(tint >> 8) & 255], ao * srgb[tint & 255])
     this.normals.push(nx, ny, nz)
     let lanes=this.laneCount
-    if(this.roadInfo&&this.approach?.bay){
+    if(this.roadInfo&&this.approach?.bay&&!this.approach.bayRamp){
       const a=this.approach
       // Use the unused top lane values in the packed six-bit field.
       // Longitudinal UVs are the survey station, shared with all lights
@@ -241,6 +245,16 @@ function cleanRing(ring: Point[]) {
   return clean
 }
 
+function onFacade(a:Point,b:Point,original:Point[][]){
+  const x=(a.x+b.x)*.5,z=(a.z+b.z)*.5
+  for(const ring of original)for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+    const p=ring[j],q=ring[i],dx=q.x-p.x,dz=q.z-p.z
+    const t=Math.max(0,Math.min(1,((x-p.x)*dx+(z-p.z)*dz)/(dx*dx+dz*dz||1)))
+    if((x-p.x-t*dx)**2+(z-p.z-t*dz)**2<.002**2)return true
+  }
+  return false
+}
+
 export class TileBuilder {
   private readonly batches = { buildings: new Batch(true), roads: new Batch(true, true), surfaces: new Batch() }
   private readonly lines: RoadLine[] = []
@@ -282,7 +296,10 @@ export class TileBuilder {
     }
   }
 
-  get streetsFirst(){return this.rural==='fuji'&&!this.planOnly}
+  streetSpace(rings:Point[][],datum=0,roof=Infinity) {
+    if(this.planOnly||this.rural)return
+    return this.edges.streetSpace(rings,datum,roof)
+  }
 
   setBasin(id:TileId,unregistered=false) {
     if(!unregistered)this.bay=bayAxis(id,this.span)
@@ -329,8 +346,21 @@ export class TileBuilder {
   measuredLot(plots:Point[][][],height:number,tint:number,phase:number){
     if(plots.some(r=>this.landmarks.some(site=>overlapsLandmark(site,r))))return
     const shade=Math.max(.75,Math.min(3.4,height*.10))
-    for(const rings of plots){
+    const batch=this.batches.buildings
+    batch.measuredBase=0
+    const cuts=plots.map(p=>this.streetSpace(p,0,height))
+    for(const cut of cuts)if(cut)batch.measuredBase=Math.max(batch.measuredBase,Math.min(height,cut.ceiling))
+    for(const [i,rings] of plots.entries()){
       this.trace(rings,Math.min(32767,Math.round(height)))
+      if(batch.measuredBase){
+        const space=cuts[i]??{parts:[rings],through:false,ceiling:batch.measuredBase}
+        for(const part of space.parts){
+          this.furniture.footprint(part)
+          this.edges.footprint(part)
+        }
+        this.groundFloor(space,rings,0,batch.measuredBase,height,tint,phase,shade)
+        continue
+      }
       this.furniture.footprint(rings)
       this.edges.footprint(rings)
       this.furniture.frontage(rings[0],0,height,phase)
@@ -354,20 +384,34 @@ export class TileBuilder {
     const profile=64+house.storeys+(residential?128:0)+((style&8)?256:0)
     const phase01=Math.round(phase/2.8)%257/256
     this.trace(plot,Math.round(height))
-    this.furniture.footprint(plot)
-    this.edges.footprint(plot)
     if(special){
+      this.furniture.footprint(plot)
+      this.edges.footprint(plot)
       const light=bayMonument(id,plot[0],batch,this.span,batch.lower)
       if(light)this.beacon(light,light.y+datum-(g?.elevation(light.x,light.z)??0))
     }else{
       for(const {bottom,top,rings} of levels){
         if(!overlapsTile(rings[0],this.span,.6))continue
-        const cut=rings.length===1?this.edges.clearFrontage(rings[0]):rings[0]
-        const loop=cleanRing(cut)
+        const loop=cleanRing(rings[0])
         if(loop.length<3||Math.abs(signedArea(loop))<1.25)continue
         const shape=[loop,...rings.slice(1)]
-        if(bottom===0&&!residential)this.furniture.frontage(loop,0,height,phase)
-        this.walls(shape,bottom,top,height,0,tint,phase,0,false,false,style&3,profile)
+        const cut=bottom<5.35?this.streetSpace(shape,datum,top):undefined
+        if(bottom===0)for(const part of cut?.parts??[shape]){
+          this.furniture.footprint(part)
+          this.edges.footprint(part)
+        }
+        if(cut&&cut.ceiling>bottom){
+          const lip=Math.min(top,cut.ceiling)
+          this.groundFloor(cut,shape,bottom,lip,height,tint,phase,0,style&3,profile,!residential)
+          if(lip>=top-.005){
+            for(const part of cut.parts)this.surface(batch,part,top,cap)
+            continue
+          }
+          this.walls(shape,lip,top,height,0,tint,phase,0,false,false,style&3,profile)
+        }else{
+          if(bottom===0&&!residential)this.furniture.frontage(loop,0,height,phase)
+          this.walls(shape,bottom,top,height,0,tint,phase,0,false,false,style&3,profile)
+        }
         this.surface(batch,shape,top,cap)
         if(top===height){
           const mast=roofDetails(batch,shape,top,phase01,this.span)
@@ -388,17 +432,13 @@ export class TileBuilder {
     if (!rings.length || this.landmarks.some(site => overlapsLandmark(site, rings))) return
     if (!surveyedHeight || base === 0) this.trace(rings, Math.min(32767, Math.max(1, Math.round(surveyedHeight ?? height))))
     if (this.planOnly) return
-    if(this.streetsFirst&&base<2.4&&rings.length===1){
+    if(this.rural==='fuji'&&base<2.4&&rings.length===1){
       const cut=this.edges.clearFrontage(rings[0])
       if(cut!==rings[0]){
         const rim=cleanRing(cut)
         if(rim.length<3||Math.abs(signedArea(rim))<3.8)return
         rings[0]=rim
       }
-    }
-    if (base < 6) {
-      this.furniture.footprint(rings)
-      this.edges.footprint(rings)
     }
     if(this.rural==='fuji'&&this.grade&&stationPlot(this.grade,rings[0]))return
     if(this.rural==='furka'&&this.grade&&(hotelFootprint(this.grade,rings[0])||this.surveyed?.(rings[0])))return
@@ -428,12 +468,33 @@ export class TileBuilder {
       }
       batch.lower=lo-batch.datum-.73
     }
+    const cut=base<5.35&&!bespoke?this.streetSpace(rings,batch.datum,height):undefined
+    if(base<6)for(const plan of cut?.parts??[rings]){
+      this.furniture.footprint(plan)
+      this.edges.footprint(plan)
+    }
     if(dwelling) {
       lodge(batch,rings,this.span,height,batch.lower,this.rural==='iroha'||this.rural==='fuji',
         Math.abs(Math.round(facadePhase/2.8)),this.rural==='fuji'?this.verandas:undefined,batch.datum)
       return
     }
-    if(!bespoke)this.furniture.frontage(rings[0], base, height, facadePhase)
+    const level=lintel??height
+    if(cut&&cut.ceiling>base){
+      if(!cut.through&&!lintel&&!slate&&!surveyedHeight&&cut.parts.length===1){
+        // An ordinary street edge can move back as a single volume.
+        rings.splice(0,rings.length,...cut.parts[0])
+      }else{
+        const lip=Math.min(cut.ceiling,level)
+        this.groundFloor(cut,rings,base,lip,surveyedHeight??height,tint,facadePhase,shadowLength)
+        if(lip>=level-.005){
+          if(lintel!==undefined)this.surface(batch,rings,lip,tint)
+          else for(const part of cut.parts)this.surface(batch,part,lip,tint)
+          return
+        }
+        base=lip
+      }
+    }
+    if(!bespoke&&!cut?.through)this.furniture.frontage(rings[0], base, height, facadePhase)
     const phase = ((Math.round(facadePhase / 2.8) * 131) >>> 0) % 257 / 256
     const upper = !surveyedHeight && height >= 32 ? setback(rings,phase) : undefined
     const shoulder = upper ? height - (height-base) * (.20 + .08*phase) : height
@@ -460,8 +521,31 @@ export class TileBuilder {
     if (mast) this.furniture.beacon(mast.p,mast.top)
   }
 
+  /** Clip a real passage below the original facade. The cut sides face
+   * into the road and the down-facing ceiling is part of the tile batch. */
+  private groundFloor(cut:StreetSpace,rings:Point[][],bottom:number,top:number,height:number,
+    tint:number,phase:number,shade:number,era=0,profile=0,commercial=true) {
+    const batch=this.batches.buildings
+    for(const part of cut.parts){
+      if(!cut.through&&commercial)this.furniture.frontage(part[0],bottom,height,phase)
+      this.walls(part,bottom,top,height,0,tint,phase,shade,false,false,era,profile,cut.through?rings:undefined)
+    }
+    if(top>=height-.01)return
+    // The ground is open to traffic, but the floor above still occupies
+    // this footprint. No poles, tree crowns or planter boxes under a shop.
+    if(cut.through)this.furniture.footprint(rings)
+    const {points,indices}=triangulate(rings)
+    for(let i=0;i<indices.length;i+=3){
+      const face=clipFace([points[indices[i]],points[indices[i+1]],points[indices[i+2]]],this.span)
+      if(face.length<3)continue
+      const v=batch.positions.length/3
+      for(const p of face)batch.vertex(p,top,0x7b807e,1,0,-1,0,p.x,-49)
+      for(let k=1;k+1<face.length;k++)batch.indices.push(v,v+k,v+k+1)
+    }
+  }
+
   private walls(rings: Point[][], bottom: number, top: number, height: number, base: number,
-    tint: number, facadePhase: number, shadowLength: number, slate=false,shadowOnly=false,era=0,profile=0) {
+    tint: number, facadePhase: number, shadowLength: number, slate=false,shadowOnly=false,era=0,profile=0,original?:Point[][]) {
     const batch = this.batches.buildings
     const ao = (y: number) => .64 + .31 * (y-base) / (height-base)
     rings.forEach((ring, ringIndex) => {
@@ -494,6 +578,16 @@ export class TileBuilder {
         // Measure from the original wall, not from the first visible vertex.
         const uA = edgeStart + Math.hypot(a.x - first.x, a.z - first.z)
         const uB = edgeStart + Math.hypot(b.x - first.x, b.z - first.z)
+        if(original&&!onFacade(a,b,original)){
+          // Hard-wearing cladding in the reveal. Avoid placing a second
+          // shop window or advertising board on a service tunnel wall.
+          const start=batch.positions.length/3
+          const low=bottom===0?batch.lower:bottom
+          for(const [p,h,u] of [[a,low,uA],[a,top,uA],[b,top,uB],[b,low,uB]] as const)
+            batch.vertex(p,h,0x858378,1,nx,0,nz,u,-50)
+          batch.indices.push(start,start+1,start+2,start,start+2,start+3)
+          continue
+        }
         const start = batch.vertex(a, bottom, tint, ao(bottom), nx, 0, nz, uA, bottom)
         batch.vertex(a, top, tint, ao(top), nx, 0, nz, uA, top)
         batch.vertex(b, top, tint, ao(top), nx, 0, nz, uB, top)
@@ -592,6 +686,12 @@ export class TileBuilder {
         input=match.points
         options={...options,width:bayWidth,lanes:5,approach:match.axis,name:options.name||'Bay Bridge'}
         crossing='bay'
+      }else{
+        const ramp=this.bay.ramp(input,options.oneWay??0,options.layer??0)
+        if(ramp){
+          input=sampleApproaches(input,ramp)
+          options={...options,approach:ramp}
+        }
       }
     }
     if(this.overpass&&options.bridge&&(options.class==='trunk'||options.name==='Brooklyn Bridge')&&
@@ -642,6 +742,8 @@ export class TileBuilder {
     if (this.planOnly) return this.recordLine(points, options)
     const y = roadSurfaceY(options.class, options.layer ?? 0)
     const tint = options.plaza ? 0x626d74 : rank === 0 ? 0x8b9194 : rank === 1 ? 0x797f85 : 0x626d74
+    const urban=town&&!crossing&&!options.cobbles&&!options.plaza&&!options.approach&&
+      !options.tunnel&&!options.bridge&&options.class!=='motorway'
     const segments = points.slice(1).map((p, i) => {
       const dx = p.x - points[i].x
       const dz = p.z - points[i].z
@@ -671,20 +773,30 @@ export class TileBuilder {
       this.edges.add({
         approach:options.approach, a: points[i], b: points[i+1], miterA: miters[i], miterB: miters[i+1],
         width: options.width, lanes, cable:options.cable, deck: y, layer: options.layer ?? 0, owner, ordinal: i, last: i === segments.length-1,
+        urban:urban?(rank<=1?0x687278:tint):undefined,
+        head:i===0&&options.startNode!==false,tail:i===segments.length-1&&options.endNode!==false,
         country:lot||town?undefined:alpine?'alpine':desert?'desert':coast?'coast':pass?'pass':this.rural?'road':undefined,
         winding: !!pass && !!options.oneWay && Math.max(Math.hypot(miters[i].x,miters[i].z), Math.hypot(miters[i+1].x,miters[i+1].z))>1.013,
         distance: length, length: seg.len, span:crossing, curb: town && !crossing && !options.approach?.shuto && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
         sidewalk: town && !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !alpine && !crossing && !options.tunnel && !(coast&&options.bridge) && (pass || coast || !!options.bridge || options.class === 'motorway'),
       })
-      batch.setFinish(options.width, lanes, options.cobbles ? -2 : options.plaza ? -1 : 0)
-      batch.roadTriangle(a[0], a[1], b[0], options.width, 0, length, length + seg.len, y, tint, this.span)
-      batch.roadTriangle(b[1], b[0], a[1], 0, options.width, length + seg.len, length, y, tint, this.span)
-      if (!options.tunnel) {
-        this.furniture.roadway(points[i], points[i + 1], half)
-        if (!crossing && !options.approach && town && rank >= 2) this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
+      if(!urban){
+        batch.setFinish(options.width, lanes, options.cobbles ? -2 : options.plaza ? -1 : 0)
+        batch.roadTriangle(a[0], a[1], b[0], options.width, 0, length, length + seg.len, y, tint, this.span)
+        batch.roadTriangle(b[1], b[0], a[1], 0, options.width, length + seg.len, length, y, tint, this.span)
+      }
+      // A layer tag alone moves the rendered deck by centimetres. Such
+      // tunnels still need a clear lane: they emit no lamps of their own,
+      // but can receive lamp poles and trees from neighbouring features.
+      // Only a physically buried bore can carry street furniture above.
+      if(!options.tunnel||!options.approach||
+          Math.max(elevated(options.approach,points[i].x,points[i].z),
+                   elevated(options.approach,points[i+1].x,points[i+1].z))> -3.4)
+        this.furniture.roadway(points[i],points[i+1],half)
+      if (!options.tunnel && !crossing && !options.approach && town && rank >= 2)
+        this.furniture.street(points[i], seg.nx, seg.nz, seg.len, length, half,
           y, seed, !options.bridge && !(options.layer ?? 0),
           !options.bridge && !(options.layer ?? 0) && options.class !== 'motorway' && options.class !== 'trunk', !!options.plaza)
-      }
       length += seg.len
     }
     this.batches.roads.approach=undefined
@@ -702,6 +814,8 @@ export class TileBuilder {
         oneWay: opts.oneWay ?? 0, access: opts.access ?? 'unspecified',
         startNode, endNode,
         ...(opts.cable && {cable:true}),
+        ...(opts.outlet && {outlet:true}),
+        ...(opts.fork && {fork:opts.fork}),
         ...(opts.approach && {crossing:opts.approach}),
         ...(opts.name && { name: opts.name, nameEn: opts.nameEn }),
         brunnel: opts.bridge ? 'bridge' : opts.tunnel ? 'tunnel' : '',

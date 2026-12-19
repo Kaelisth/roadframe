@@ -19,6 +19,7 @@
     "3d-tiles-renderer": "^0.5.4",
     "earcut": "^3.0.2",
     "pbf": "^4.0.1",
+    "polygon-clipping": "^0.15.7",
     "three": "^0.180.0"
   },
   "devDependencies": {

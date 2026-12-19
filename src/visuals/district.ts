@@ -1,3 +1,5 @@
+import { sectionGap } from '../map/streetJoint'
+import { elevated } from '../map/eastRiver'
 import { hasShowcase } from '../map/scrambleFronts'
 import type { Scene, Vector3 } from 'three'
 import type { LocalFrame } from '../core/geo'
@@ -39,6 +41,18 @@ export function facingWalls(mesh: MeshData, pose: Transform, x: number, z: numbe
       length,from,to,distance,nearest:to-t,datum,base:positions[k+1]-datum,top:positions[k+4]-datum,height:facade[j*4+2]/32,seed:facade[j*4+3]&4095, attic:!!(facade[j*4+3]&4096),
     })
   }
+}
+
+/** Free metres along the complete frontage, including any side street,
+ * adjacent tile, or ramp reaching street level near its far corner. */
+export function clearance(roads:RoadIndex,ax:number,az:number,bx=ax,bz=az) {
+  let margin=Infinity
+  for(const h of roads.query((ax+bx)*.5,(az+bz)*.5,28+Math.hypot(ax-bx,az-bz)*.5)){
+    if(Math.abs(elevated(h.crossing,h.x,h.z))>4.4)continue
+    const gap=sectionGap(ax,az,bx,bz,h.ax,h.az,h.bx,h.bz)
+    margin=Math.min(margin,Math.sqrt(gap)-h.width*.5)
+  }
+  return margin
 }
 
 /** A bounded moving high-detail layer. The tile mesh remains a self-contained
@@ -93,7 +107,10 @@ export class District {
     walks.sort((a,b)=>a.d-b.d)
     k.begin()
     k.grade=this.stream.grade
-    for (const p of portals.slice(0,11)) subway(k,p,region)
+    for (const p of portals.slice(0,11)){
+      const dx=p.tx*p.length*.5,dz=p.tz*p.length*.5
+      if(clearance(this.roads,p.x-dx,p.z-dz,p.x+dx,p.z+dz)>p.width*.5+.18)subway(k,p,region)
+    }
     const used = new Set<Place>()
     const occupied: Place[] = []
     let stops=0
@@ -101,7 +118,7 @@ export class District {
       if (stops>=6 || (p.kind!=='bus' && p.kind!=='metro')) continue
       if (portals.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<7) || occupied.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<8)) continue
       const street=this.roads.query(p.x,p.z,23).filter(s=>!s.line.layer).sort((a,b)=>a.distance-b.distance)[0]
-      if (!street || street.distance<street.width*.5+.48) continue
+      if (!street || clearance(this.roads,p.x,p.z)<.85) continue
       const side=(p.x-street.x)*street.tz-(p.z-street.z)*street.tx>0?-1:1
       k.frame(p.x,p.z,side*street.tz,-side*street.tx)
       busStop(k,p,region,.48)
@@ -129,15 +146,22 @@ export class District {
       if (name && !streets.has(name) && streets.size<5) {
         const s = region==='tokyo'?1:0
         const dx = wx+nx*.53, dz = wz+nz*.53
-        k.frame(dx,dz,s?tx:nx,s?tz:nz)
-        blade(k,{name,nameEn},region,y,s?sign:1)
-        streets.add(name)
+        if(clearance(this.roads,dx,dz)>.48){
+          k.frame(dx,dz,s?tx:nx,s?tz:nz)
+          blade(k,{name,nameEn},region,y,s?sign:1)
+          streets.add(name)
+        }
       }
       if (salt%3===1 && w.length>9) {
-        k.frame(wx+nx*.658,wz+nz*.658,nx,nz)
-        rail(k,y,Math.min(w.length-1.6,9),region==='paris'?0x204a44:0x636b6e)
+        const d=Math.min(w.length-1.6,9)*.5,px=wx+nx*.658,pz=wz+nz*.658
+        if(clearance(this.roads,px-tx*d,pz-tz*d,px+tx*d,pz+tz*d)>.17){
+          k.frame(px,pz,nx,nz)
+          rail(k,y,d*2,region==='paris'?0x204a44:0x636b6e)
+        }
       }
-      k.frame(wx-nx*.89,wz-nz*.89,nx,nz)
+      const px=wx-nx*.89,pz=wz-nz*.89
+      if(clearance(this.roads,px-1.55*tx,pz-1.55*tz,px+1.55*tx,pz+1.55*tz)<.54)continue
+      k.frame(px,pz,nx,nz)
       if (salt%4===0) bench(k,0,y,0)
       else if (w.length>8) planter(k,.96,y,0,salt)
       if (k.available<2440) break
@@ -145,10 +169,10 @@ export class District {
     if(verandas.length)dressVerandas(k,verandas,places,this.roads,used)
     for (const wall of walls) {
       if (k.available<130) break
-      if (wall.distance<39 && wall.base<.65) {
-        const px=wall.x+wall.nz*wall.nearest, pz=wall.z-wall.nx*wall.nearest
-        const front = this.roads.query(px,pz,13).filter(s=>s.line.layer===0)
-        if (front.length) wall.clearance=Math.min(...front.map(s=>s.distance-s.width/2))
+      if (wall.base<.65) {
+        const {x,z,nx,nz,from,to}=wall
+        wall.clearance=clearance(this.roads,x+nz*from,z-nx*from,x+nz*to,z-nx*to)
+        if(wall.clearance<.53)continue
       }
       if (measured && hasShowcase(wall.seed,wall.x-survey.x,wall.z-survey.z)) continue
       if (region==='tokyo' && wall.seed===2289 &&

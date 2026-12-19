@@ -1,3 +1,4 @@
+import { EdgeCuts, capPad } from './edgeCuts'
 import { moveAxis } from './eastRiver'
 import type { LocalFrame } from '../core/geo'
 import type { CenterlineEvent, TileStream } from './stream'
@@ -29,6 +30,7 @@ interface IndexedTile {
   lines: readonly RoadLine[]
   columns: number
   segments: Segment[]
+  edgeCuts?: EdgeCuts
   cells: Map<number, number[]>
 }
 
@@ -43,6 +45,7 @@ export interface RoadHit extends Segment {
   t: number
   distance: number
   crossing?: import('./eastRiver').Crossing
+  fork?: import('./fork').ForkFrame
   directionX: number
   directionZ: number
 }
@@ -55,7 +58,7 @@ function buildTile(event: Extract<CenterlineEvent, {type: 'load'}>, span: number
   const key = tileKey(event.tile)
   const tile: IndexedTile = {
     id: event.tile, source: event.source, lines: event.lines, span, columns: Math.ceil(span / CELL_SIZE),
-    segments: [], cells: new Map(),
+    segments: [], cells: new Map(), edgeCuts:event.source==='mock'?undefined:new EdgeCuts(span),
   }
   // Older payloads lack endpoint provenance. Never infer a junction from an
   // artificial clipping endpoint lying on a tile boundary.
@@ -78,8 +81,14 @@ function buildTile(event: Extract<CenterlineEvent, {type: 'load'}>, span: number
         length, tx: dx / length, tz: dz / length,
         startNode, endNode, startVertex: i > 0 || startNode, endVertex: i + 4 < p.length || endNode,
       })
-      const x0 = cellIndex(Math.min(ax, bx), tile), x1 = cellIndex(Math.max(ax, bx), tile)
-      const z0 = cellIndex(Math.min(az, bz), tile), z1 = cellIndex(Math.max(az, bz), tile)
+      const segment=tile.segments[index]
+      const pad=segment.startVertex&&segment.endVertex?0:capPad
+      if(pad){
+        tile.edgeCuts?.add(segment,true)
+        tile.edgeCuts?.add(segment,false)
+      }
+      const x0 = cellIndex(Math.min(ax, bx)-pad, tile), x1 = cellIndex(Math.max(ax, bx)+pad, tile)
+      const z0 = cellIndex(Math.min(az, bz)-pad, tile), z1 = cellIndex(Math.max(az, bz)+pad, tile)
       for (let z = z0; z <= z1; z++) {
         for (let x = x0; x <= x1; x++) {
           const cell = z * tile.columns + x
@@ -101,10 +110,11 @@ function projectSegment(tile: IndexedTile, s: Segment, pose: TilePose, qx: numbe
   const dx = px - qx, dz = pz - qz
   if (dx * dx + dz * dz > r * r) return
   const sign = s.line.oneWay === -1 ? -1 : 1
-  const axis=s.line.crossing
+  const axis=s.line.crossing, fork=s.line.fork
   return {
     key: s.key, line: s.line, tile: tile.id, source: tile.source,
     ...(axis && {crossing:moveAxis(axis,pose.x,pose.z,pose.scale)}),
+    ...(fork&&{fork:{x:pose.x+fork.x*pose.scale,z:pose.z+fork.z*pose.scale,k:fork.k*pose.scale}}),
     ax: pose.x + s.ax * pose.scale, az: pose.z + s.az * pose.scale,
     bx: pose.x + s.bx * pose.scale, bz: pose.z + s.bz * pose.scale,
     tx: s.tx, tz: s.tz, directionX: sign * s.tx, directionZ: sign * s.tz,
@@ -123,12 +133,16 @@ export class RoadIndex {
   constructor(stream: Pick<TileStream, 'onCenterlines'>, private readonly frame: LocalFrame) {
     this.unsubscribe = stream.onCenterlines(event => {
       const key = tileKey(event.tile)
+      const old = this.tiles.get(key)
+      if (event.type==='load' && old?.lines===event.lines && old.source===event.source) return
+      const lookup=(id:TileId)=>this.tiles.get(tileKey(id))?.edgeCuts
+      old?.edgeCuts?.connect(event.tile,lookup,true)
       if (event.type === 'unload') {
         if (this.tiles.delete(key)) this.generation++
       } else {
-        const old = this.tiles.get(key)
-        if (old?.lines === event.lines && old.source === event.source) return
-        this.tiles.set(key, buildTile(event, frame.tileGroundSize(event.tile)))
+        const tile=buildTile(event, frame.tileGroundSize(event.tile))
+        tile.edgeCuts?.connect(event.tile,lookup)
+        this.tiles.set(key,tile)
         this.generation++
       }
     })
@@ -146,7 +160,8 @@ export class RoadIndex {
       const pose = this.frame.tileTransform(tile.id)
       const qx = (x - pose.x) / pose.scale, qz = (z - pose.z) / pose.scale
       const r = radius / pose.scale
-      if (qx + r < 0 || qz + r < 0 || qx - r > tile.span || qz - r > tile.span) continue
+      if (qx + r < -capPad || qz + r < -capPad ||
+          qx - r > tile.span+capPad || qz - r > tile.span+capPad) continue
       const x0 = cellIndex(qx - r, tile), x1 = cellIndex(qx + r, tile)
       const z0 = cellIndex(qz - r, tile), z1 = cellIndex(qz + r, tile)
       const seen = new Set<number>()
@@ -196,8 +211,13 @@ export class RoadIndex {
     for (const radius of [32, 128, 512, Infinity]) {
       let nearest: RoadHit | undefined
       for (const hit of this.query(x, z, radius)) {
-        if (!nearest || hit.distance < nearest.distance ||
-            (hit.distance === nearest.distance && Math.abs(hit.line.layer) < Math.abs(nearest.line.layer))) nearest = hit
+        // A collinear cut is rounded to tile-local Float32. A difference
+        // below a millimetre cannot distinguish the upper deck from the
+        // same street below it. Prefer street level on those ties.
+        const delta=nearest?hit.distance-nearest.distance:0
+        if(!nearest||delta<-.001||Math.abs(delta)<=.001&&(
+          Math.abs(hit.line.layer)<Math.abs(nearest.line.layer)||
+          Math.abs(hit.line.layer)===Math.abs(nearest.line.layer)&&delta<0))nearest=hit
       }
       if (nearest) return nearest
     }

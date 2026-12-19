@@ -26,6 +26,13 @@ const arms:Record<ShutoWay,Knots>={
     [360,147],[540,137],[609,133]],
 }
 
+const corridor=Object.values(arms).flat()
+const margin=31
+const survey={
+  west:Math.min(...corridor.map(p=>p[0]))-margin,east:Math.max(...corridor.map(p=>p[0]))+margin,
+  north:Math.min(...corridor.map(p=>p[1]))-margin,south:Math.max(...corridor.map(p=>p[1]))+margin,
+}
+
 // MLIT PLATEAU 2025 bridge upper faces at 5 m intervals guide this
 // simplified crest. Where the smoothed in-game terrain is higher, retain
 // a clear span over the local roads. Values include the asphalt surface.
@@ -86,7 +93,12 @@ function tolerance(p:Knots,x:number,z:number){
 export function expresswayAt(id:TileId,span:number,valley=false){
   const corner=tileCorner(id),size=WORLD_SIZE*metre/2**id.z
   const offset=(corner.x-centre.x)*metre,transverse=(corner.z-centre.z)*metre
-  if(offset>620||offset+size< -835||transverse>721||transverse+size<108)return
+  // Classify overlapping parent data on BOTH sides of each tile cut.
+  // The western edge of the survey lies half a metre inside one tile.
+  // Stopping at the edge of the crown used to turn a 7.2 m carriageway
+  // into a 14 m street there and leave a pole inside the wider strip.
+  if(offset>survey.east||offset+size<survey.west||
+     transverse>survey.south||transverse+size<survey.north)return
   const east=size/span
   const match=(points:Plan[],layer:number):Crossing|undefined=>{
     if(points.length<2||layer<1||layer>3)return
@@ -130,5 +142,5 @@ export function expresswayAt(id:TileId,span:number,valley=false){
       highX-lowX<22&&highZ-lowZ<22&&highX-lowX>12
   }
   return {match,gate,below:(points:Plan[])=>points.some(p=>
-    tolerance(arms.main,offset+east*p.x,transverse+east*p.z)<31**2)}
+    tolerance(arms.main,offset+east*p.x,transverse+east*p.z)<margin**2)}
 }

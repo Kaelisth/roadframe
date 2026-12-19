@@ -4,6 +4,35 @@
 
 生产包在 Linux、Node.js 24.22.3、Chromium 156 / SwiftShader、Playwright WebKit 26.5 和 Firefox 153 下验证。下表中的浏览器检查使用打包后的应用。另用 Vite 开发服务验证涩谷实时地图、两条模块 Worker、设置地图标记后立即起步及关闭页面时的清理。测试脚本只在测试标签页注入观测器，生产网页不暴露调试对象。截图来自实际渲染画面。
 
+## 路口与店面净空
+
+从涩谷站前用 GT 出发，按住 **W** 经分流岛左侧驶入道玄坂。要进右侧的文化村通，可以在接近斑马线前松油门，滑行到约 60 km/h 后短按 **D**。按 **B** 核对碰撞范围。青色中心线可以跨过，橙色轮廓给车身留出了半车宽。真正的断头路仍须倒车或按 **R** 掉头。
+
+下图为相同机位的实际渲染。前两组比较接入实测路口轮廓前后的样子，后两组比较修复前后的两条穿楼街道。车流、行人随拍摄时刻变化。
+
+| 位置 | 修复前 | 修复后 |
+| --- | --- | --- |
+| 109 前分流岛 | [![分叉处多余的路缘伸入车道](junctions/drive-before.jpg)](junctions/drive-before.jpg) | [![连续路缘和两条转向导线](junctions/drive-after.jpg)](junctions/drive-after.jpg) |
+| 同一处俯视 | [![两条带状道路相交](junctions/fork-before.jpg)](junctions/fork-before.jpg) | [![三个开口和圆角分流岛](junctions/fork-after.jpg)](junctions/fork-after.jpg) |
+| 站前南侧 | [![建筑首层横穿道路](junctions/south-before.jpg)](junctions/south-before.jpg) | [![墙面退到道路两侧，保留楼上空间](junctions/south-after.jpg)](junctions/south-after.jpg) |
+| 站前北侧 | [![店面横跨街道](junctions/north-before.jpg)](junctions/north-before.jpg) | [![保留两侧店面和连续的车道](junctions/north-after.jpg)](junctions/north-after.jpg) |
+
+### 复查方法
+
+在项目根目录运行。浏览器检查需要 Python Playwright 与 Chromium，使用 `CHROMIUM_PATH` 可指定本机浏览器。下面的 URL 指向正在运行的生产包。
+
+```sh
+node tests/roadClearance.mjs
+node tests/atlasCuts.mjs
+python3 tests/browser/junctions.py http://localhost:3000/
+python3 tests/browser/junctions.py http://localhost:3000/ --right --phone --portable dist/download/Roadframe.zip
+```
+
+- `roadClearance.mjs` 按八个出发地点各自的九张瓦片，联合检查相邻路段。修复前有 546 段能生成门店的近地墙面横过道路中心线。修复后检查整条车道的宽度和高度，覆盖 386,346 条近地墙段和 43,043 个路灯、信号杆、绿植、招牌的安装点，未检出侵入。这里统计的是各区域的采样记录，邻区可能覆盖同一地点。检测不包含高处树冠、悬臂和实时第三方实景模型。
+- `atlasCuts.mjs` 对 14 个内置区域的 441 份瓦片逐对核对。选择方向连续、等宽同层且各段至少 3 米的 2,373 处接缝。每处以 120 km/h 从中心和两侧分别双向行驶 4 米，共 14,238 次。逐步检查位移、速度、前进距离和出缝后的路段归属。这里直接控制运动向量，急弯、变宽和转向另测。`mvtSeams.test.mjs` 还复现了玉川通隧道口、东百老汇斜交、山手通分流与涩谷高速公路宽度变化。
+- `junctions.test.mjs` 检查不同夹角的 T 字路口、缓分岔、五路交汇、立交、平行道路、断头路回正、调试线释放和模型切换。涩谷站前真实路网上的 56 趟 GT 测试以 20 / 60 Hz 模拟前进和不同打方向时机，均从两个有效开口之一驶出。
+- `tests/browser/junctions.py` 用真实按键或触控事件驾驶，模拟步长 50 ms，在入口、路中和出口渲染。GT 持续按住油门通过涩谷 109 前约 129–140 km/h，明治通与国道 246 交汇处约 170–179 km/h。松油门后右转约 54–60 km/h。单文件模式只提供压缩包内的 HTML，禁止加载网络资源。页面退出后，Three.js 的几何体和纹理、WebGL 的缓冲、纹理、VAO、帧缓冲、渲染缓冲和程序均无残留。
+
 ## 极速、车顶和水面
 
 以下记录来自 Chromium / SwiftShader 运行的生产包。使用固定模拟步长，指定帧实际渲染到 WebGL。耗时是游戏内计时，不能据此推算设备帧率。

@@ -1,3 +1,5 @@
+import type { Front } from './seams'
+import { gridApproaches } from '../workers/gridApproach'
 import { SPAWN, WORLD_SIZE } from '../core/geo'
 import { BUILDING_COLORS } from '../core/palette'
 import type { TileBuilder } from '../workers/geometry'
@@ -39,14 +41,14 @@ function inset(box: Rect, x: number, z: number): Rect {
   return { west: box.west + x, east: box.east - x, north: box.north + z, south: box.south - z }
 }
 
-function developBlock(builder: TileBuilder, column: number, row: number, box: Rect): void {
+function developBlock(builder: TileBuilder, column: number, row: number, box: Rect,occupied?:(r:Rect)=>boolean): void {
   const width = box.east - box.west
   const depth = box.south - box.north
   if (width < 10 || depth < 10) return
   const park = hash(column, row, 11)
   if (park < 0.075 || (column === columns - 1 && row === -2)) {
     builder.area('park', [outline(box, 4)])
-    if (park < 0.027) {
+    if (park < 0.027&&!occupied?.(box)) {
       const pond = inset(box, width * 0.23, depth * 0.25)
       builder.area('water', [outline(pond, Math.min(width, depth) * 0.12)])
     }
@@ -66,6 +68,7 @@ function developBlock(builder: TileBuilder, column: number, row: number, box: Re
       }
       const footprint = inset(parcel, parcelWidth * (0.06 + 0.13 * density),
         parcelDepth * (0.05 + 0.12 * hash(column, row, seed + 1)))
+      if(occupied?.(footprint))continue
       const tint = BUILDING_COLORS[Math.floor(hash(column, row, seed + 2) * BUILDING_COLORS.length)]
       const height = 6 + Math.round(10 * density * density) * 3.4
       const chamfer = density < 0.38 ? 0.15 * Math.min(parcelWidth, parcelDepth) : 0
@@ -99,7 +102,7 @@ function vOfRow(row: number): number {
 /** Block IDs live in a world grid. Each tile regenerates the same overlapping blocks
  * and passes them to the shared clipper. The longitude lattice wraps at ±180°.
  * Cross streets are spaced in ground metres; thinner polar blocks join in pairs. */
-export function generateMock(builder: TileBuilder, x: number, y: number, z: number, span: number): void {
+export function generateMock(builder: TileBuilder, x: number, y: number, z: number, span: number,fronts?:Front[]): void {
   const tileCount = 2 ** z
   const toZ = (row: number) => (vOfRow(row) * tileCount - y) * span
   const originColumn = (x / tileCount - avenueU) * columns
@@ -110,7 +113,14 @@ export function generateMock(builder: TileBuilder, x: number, y: number, z: numb
   // streets. Reserve its block on the deterministic grid, including the
   // neighbour's copy of a section crossing a tile seam.
   const monuments = landmarkFootprints({ x, y, z }, span, 180)
+  const border=new Set(fronts?.map(f=>f.side))
+  const nodes:Point[]=[]
+  const blocks:{column:number;row:number;rect:Rect}[]=[]
   const addStreet = (a: Point, b: Point, spec: Street, id: string) => {
+    // On a mixed boundary the synthetic streets begin at the first
+    // intersection, not at unrelated points along the real map edge.
+    if(border.has(0)&&a.x<0||border.has(1)&&a.z<0||
+       border.has(2)&&b.x>span||border.has(3)&&b.z>span)return
     if (monuments.length) {
       const pad = spec.width / 2 + 2.7
       const rect = { west: Math.min(a.x,b.x)-pad, east: Math.max(a.x,b.x)+pad,
@@ -142,10 +152,13 @@ export function generateMock(builder: TileBuilder, x: number, y: number, z: numb
 
       addStreet({ x: west, z: north }, { x: west, z: south }, westStreet, `mock/ns/${row}/${column}`)
       addStreet({ x: west, z: north }, { x: east, z: north }, northStreet, `mock/ew/${row}/${column}`)
-      developBlock(builder, column, row, {
+      if(border.size&&west>2&&north>2&&west<span-2&&north<span-2)nodes.push({x:west,z:north})
+      blocks.push({column,row,rect:{
         west: west + westStreet.width / 2 + 2, east: east - eastStreet.width / 2 - 2,
         north: north + northStreet.width / 2 + 2, south: south - southStreet.width / 2 - 2,
-      })
+      }})
     }
   }
+  const occupied=border.size?gridApproaches(builder,fronts!,nodes,span):undefined
+  for(const {column,row,rect} of blocks)developBlock(builder,column,row,rect,occupied)
 }

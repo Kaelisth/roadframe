@@ -42,6 +42,10 @@ export interface RoadLine {
   roadClass: RoadClass
   /** The two inner lanes carry the California Street cable. */
   cable?:boolean
+  /** First clipped segment of a grid continuation at a real map limit. */
+  outlet?:boolean
+  /** Surveyed open road junction in the same local metres as points. */
+  fork?:import('./fork').ForkFrame
   width: number
   layer: number
   oneWay: -1 | 0 | 1
@@ -116,6 +120,7 @@ export interface TileJob {
   unregistered?: boolean
   /** Standalone demo grids in the mountains must not follow the canyon floor. */
   flatGrid?: boolean
+  fronts?:import('./seams').Front[]
   id: TileId
   /** Physical side length of the requested child in the shared reference-latitude scale. */
   size: number

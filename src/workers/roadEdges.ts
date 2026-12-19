@@ -1,5 +1,7 @@
+import { joinStreets, fillCorners, streetDeck, type StreetBatch } from './junctionPaving'
 import { suspension } from '../map/shuto'
 import { separated } from '../map/eastRiver'
+import { streetSpace } from './streetSpace'
 import { reserveFrontage } from './easement'
 import { toInn } from '../map/belvedere'
 import type { Grade } from '../map/grade'
@@ -227,10 +229,10 @@ export class RoadEdges {
       if (bucket) bucket.push(s)
       else this.grid.set(key,[s])
     })
-    if (s.curb || s.rail || s.paint || s.country) this.edges.push(s)
+    if (s.urban!==undefined || s.curb || s.rail || s.paint || s.country) this.edges.push(s)
   }
 
-  clearFrontage(ring:Point[]) {
+  private around(ring:Point[]) {
     const low={x:Infinity,z:Infinity},high={x:-Infinity,z:-Infinity}
     for(const {x,z} of ring) {
       low.x=Math.min(x,low.x);low.z=Math.min(z,low.z)
@@ -241,7 +243,15 @@ export class RoadEdges {
       const roads=this.grid.get(key)
       if(roads)for(const s of roads)candidates.add(s)
     })
-    return reserveFrontage(ring,candidates)
+    return candidates
+  }
+
+  clearFrontage(ring:Point[]) {
+    return reserveFrontage(ring,this.around(ring))
+  }
+
+  streetSpace(rings:Point[][],datum=0,roof=Infinity){
+    return streetSpace(rings,this.around(rings[0]),this.grade,datum,roof)
   }
 
   private runs(s: Section, side: number) {
@@ -258,6 +268,7 @@ export class RoadEdges {
       }
     })
     const atGrade: Interval[] = []
+    const guides: Interval[] = []
     const covered: Interval[] = []
     for (const other of candidates) {
       // At the narrowest point of the median the two profiles touch.
@@ -273,7 +284,17 @@ export class RoadEdges {
       if (hit) {
         covered.push(hit)
         const sine = ((other.b.x-other.a.x)*(s.b.z-s.a.z)-(other.b.z-other.a.z)*(s.b.x-s.a.x)) / (s.length*other.length)
-        if (s.layer === other.layer && other.sidewalk && Math.abs(sine) > .29) atGrade.push(hit)
+        if (s.layer === other.layer && other.sidewalk && Math.abs(sine) > .29) {
+          atGrade.push(hit)
+          // One through direction per crossing, so dots never form a
+          // grid. Resolve equal classes geometrically, independent of
+          // feature order in adjacent vector tiles.
+          if(s.urban!==undefined&&other.urban!==undefined&&s.paint&&s.lanes>=2&&!s.cable&&
+              (s.deck>other.deck||s.deck===other.deck&&s.width>other.width+.1||
+              s.deck===other.deck&&Math.abs(s.width-other.width)<=.1&&
+                Math.abs((s.b.x-s.a.x)/s.length)>Math.abs((other.b.x-other.a.x)/other.length)+.01))
+            guides.push(hit)
+        }
       }
     }
     covered.sort((a,b) => a[0] - b[0])
@@ -284,7 +305,7 @@ export class RoadEdges {
       start = Math.max(start,hi)
     }
     if (start < 1) runs.push([start,1])
-    return { runs, atGrade }
+    return { runs, atGrade, guides }
   }
 
   private walk(batch:RoadBatch, s:Section, side:number, lo:number, hi:number) {
@@ -367,12 +388,16 @@ export class RoadEdges {
     }
   }
 
-  emit(batch: RoadBatch, furniture: FurnitureSampler) {
+  emit(batch: StreetBatch, furniture: FurnitureSampler) {
+    const corners=joinStreets(this.edges,p=>this.around([p]))
+    fillCorners(batch,corners,this.span)
     for (const s of this.edges) {
       batch.approach=s.approach
       if(s.approach?.shuto)boxGirder(batch,s,this.span)
       const left = this.runs(s,-1), right = this.runs(s,1)
-      paintRoad(batch,s,left.runs,right.runs,left.atGrade.concat(right.atGrade),this.span,furniture)
+      if(s.urban!==undefined)streetDeck(batch,s,left.runs,right.runs,this.span)
+      paintRoad(batch,s,left.runs,right.runs,left.atGrade.concat(right.atGrade),this.span,furniture,
+        left.guides.concat(right.guides))
       for (const side of [-1,1]) {
         for (const [lo,hi] of (side<0 ? left : right).runs) {
           if ((hi-lo)*s.length < .08) continue

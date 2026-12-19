@@ -9,11 +9,11 @@ import type {Section} from './markings'
  * Each candidate clips against one supporting plane of its finite capsule.
  * Use the axis requiring the least trim, including the normal from a rounded
  * end cap to the building. Never extend a short street through the block. */
-export function reserveFrontage(shell:Point[],nearby:Iterable<Section>) {
+export function reserveFrontage(shell:Point[],nearby:Iterable<Section>,margin?:number) {
   let ring=shell
   for(const s of nearby) {
-    if(s.span||s.layer!==0||s.length<.01)continue
-    const reach=s.width*.5+(s.sidewalk?2.76:.48)
+    if((margin===undefined&&(s.span||s.layer!==0))||s.length<.01)continue
+    const reach=s.width*.5+(margin??(s.sidewalk?2.76:.48))
     const x=s.a.x,z=s.a.z,dx=(s.b.x-x)/s.length,dz=(s.b.z-z)/s.length
     let along=Infinity,end=-Infinity,left=Infinity,right=-Infinity
     for(const p of ring) {

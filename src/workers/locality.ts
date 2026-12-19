@@ -117,7 +117,7 @@ export class StreetNames {
     }
   }
 
-  assign(line: RoadLine) {
+  assign(line: Pick<RoadLine, 'points' | 'roadClass' | 'layer' | 'name' | 'nameEn'>) {
     if (line.name) return
     const p = line.points, grid = StreetNames.width
     const weights = new Map<string,number>()

@@ -1,0 +1,136 @@
+/** Optional whole-district check: node tests/roadClearance.mjs [tokyo paris ...]
+ * Decode all 9 tiles before probing. A shop on a buffered street must
+ * also clear the next tile's clipped continuation. No network or renderer. */
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+import { createServer } from 'vite'
+import assert from 'node:assert/strict'
+
+const server=await createServer({
+  server:{middlewareMode:true,hmr:false,ws:false},appType:'custom',logLevel:'error',
+  optimizeDeps:{noDiscovery:true,include:[]},
+})
+const load=name=>server.ssrLoadModule('/src/'+name+'.ts')
+const {LocalFrame}=await load('core/geo')
+const {departureByName}=await load('core/cities')
+const {blocksOf,districtOf}=await load('map/manhattan')
+const {unpackDistrict}=await load('map/archive')
+const {buildLive}=await load('workers/decode')
+const {Grade}=await load('map/grade')
+const {elevated}=await load('map/eastRiver')
+const {roadSurfaceY}=await load('map/roadSurface')
+const read=name=>Uint8Array.from(gunzipSync(readFileSync('src/data/'+name+'.bin'))).buffer
+const districts={shibuya:'shibuya-shells',bay:'downtown-sf',midtown:'midtown',downtown:'downtown'}
+const surveys=new Map()
+
+// Independent reference, including crossings where both endpoints of
+// the wall are clear of the road. Return the closest pair in ground m.
+function project(p,a,b){
+  const x=b.x-a.x,z=b.z-a.z
+  const t=Math.min(1,Math.max(0,((p.x-a.x)*x+(p.z-a.z)*z)/(x*x+z*z||1)))
+  return {x:a.x+x*t,z:a.z+z*t}
+}
+function closest(a,b,c,d){
+  const x=b.x-a.x,z=b.z-a.z,p=d.x-c.x,q=d.z-c.z
+  const t=(c.x-a.x)*q-(c.z-a.z)*p,u=(c.x-a.x)*z-(c.z-a.z)*x,s=x*q-z*p
+  if(s&&t/s>=0&&t/s<=1&&u/s>=0&&u/s<=1)return {x:a.x+x*t/s,z:a.z+z*t/s,h:0}
+  let best
+  function test(a,b){
+    const h=Math.hypot(a.x-b.x,a.z-b.z)
+    if(!best||h<best.h)best={...b,h}
+  }
+  test(a,project(a,c,d));test(b,project(b,c,d))
+  test(project(c,a,b),c);test(project(d,a,b),d)
+  return best
+}
+function visit(a,b,margin,accept){
+  for(let i=Math.floor((Math.min(a.x,b.x)-margin)/24);i<=Math.floor((Math.max(a.x,b.x)+margin)/24);i++)
+    for(let j=Math.floor((Math.min(a.z,b.z)-margin)/24);j<=Math.floor((Math.max(a.z,b.z)+margin)/24);j++)
+      accept(i*10000+j)
+}
+
+function check(city){
+  const place=departureByName(city),frame=new LocalFrame(place.lon,place.lat)
+  const base=frame.tileAt(0,0),raw=unpackDistrict(read('atlas/'+place.id))
+  const bins=new Map(),objects=[],count={},overlap={},examples=[]
+  let tiles=0,roads=0
+  for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+    const id={z:15,x:base.x+i,y:base.y+j},sourceId={x:id.x>>1,y:id.y>>1,z:14}
+    const bytes=raw.get((sourceId.y<<14)+sourceId.x)?.slice().buffer
+    if(!bytes)continue
+    const key=id.x+(id.y<<15),district=districtOf(id)
+    if(district&&!surveys.has(district))surveys.set(district,blocksOf(read('city/'+districts[district])))
+    const buildings=surveys.get(district)?.get(key)?.slice().buffer
+    const size=frame.tileGroundSize(id),valley=place.id==='tokyo'
+    const tile=buildLive({id,size,valley,source:'archive',sourceId,bytes,buildings})
+    const {x:X,z:Z,scale}=frame.tileTransform(id),grade=Grade.tile(id,size,valley)
+    const placeAt=(x,z)=>({x:x*scale+X,z:z*scale+Z})
+    tiles++
+    for(const line of tile.centerlines){
+      if(line.access==='no'||line.access==='private')continue
+      const points=line.points
+      for(let k=2;k<points.length;k+=2){
+        const a=placeAt(points[k-2],points[k-1]),b=placeAt(points[k],points[k+1])
+        const y=roadSurfaceY(line.roadClass,line.layer),half=line.width*.5*scale
+        const level=(x,z)=>{
+          const u=(x-X)/scale,v=(z-Z)/scale
+          return y+elevated(line.crossing,u,v)+(grade?.elevation(u,v)??0)
+        }
+        const road={a,b,half,level,key,id:line.id,kind:line.roadClass,brunnel:line.brunnel}
+        visit(a,b,half,n=>{
+          if(!bins.has(n))bins.set(n,[])
+          bins.get(n).push(road)
+        })
+        roads++
+      }
+    }
+    const mesh=tile.meshes.buildings
+    if(mesh?.wallStarts){
+      const p=mesh.positions
+      for(const [index,vertex] of mesh.wallStarts.entries()){
+        const k=vertex*3,bottom=p[k+1],top=p[k+4]
+        if(bottom-(mesh.footings?.[index]||0)>4)continue
+        const a=placeAt(p[k],p[k+2]),b=placeAt(p[k+6],p[k+8])
+        objects.push({kind:'facade',a,b,bottom,top,key})
+      }
+    }
+    // Solid bases, measured at the anchor. No claim about a light beam,
+    // overhanging foliage or a traffic signal suspended above a lane.
+    for(const kind of ['lamps','crossings','trees','shrubs','signs']){
+      const data=tile.furniture?.[kind]??[],stride=kind==='signs'?6:4
+      for(let k=0;k<data.length;k+=stride){
+        const x=data[k],z=data[k+1],a=placeAt(x,z)
+        const ground=grade?.elevation(x,z)??0
+        const bottom=ground+(kind==='signs'?data[k+2]:kind==='trees'||kind==='shrubs'?0:data[k+3])
+        objects.push({kind,a,b:a,bottom,top:bottom+(kind==='shrubs'?1:kind==='signs'?data[k+4]:5.4),key})
+      }
+    }
+  }
+  for(const {kind,a,b,bottom,top,key} of objects){
+    count[kind]=(count[kind]??0)+1
+    let issue
+    visit(a,b,0,n=>{
+      for(const s of bins.get(n)??[]){
+        const {x,z,h}=closest(a,b,s.a,s.b)
+        if(h>=s.half-.005)continue
+        const y=s.level(x,z)
+        if(y+.16>top||bottom>y+3.1)continue
+        issue={kind,x,z,road:s.id,roadClass:s.kind,brunnel:s.brunnel,metres:s.half-h,sameTile:s.key===key}
+      }
+    })
+    if(issue){
+      overlap[kind]=(overlap[kind]??0)+1
+      if(examples.length<5)examples.push(issue)
+    }
+  }
+  console.log(JSON.stringify({city,tiles,roads,count,overlap,examples}))
+  return {tiles,overlap}
+}
+const names=process.argv.slice(2)
+try{
+  const rows=(names.length?names:['tokyo','new-york','paris','san-francisco','brooklyn','tokyo-tower','eiffel','gate']).map(check)
+  for(const row of rows){
+    assert.equal(row.tiles,9)
+    assert.deepEqual(row.overlap,{})
+  }
+}finally{await server.close()}

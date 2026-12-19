@@ -1,3 +1,5 @@
+import { eastCut,forkArm,forkRing,northCut } from '../map/fork'
+import { forkPaving } from './forkPaving'
 import { tactilePaths, zebraPaths } from '../map/square'
 import shape from '../data/crossing.bin?url&inline'
 import { mercatorOf, SPAWN, tileCorner, WORLD_SIZE } from '../core/geo'
@@ -33,6 +35,25 @@ export class Scramble {
 
   road(builder: TileBuilder, points: Point[], options: RoadOptions) {
     if (options.layer || options.tunnel || options.bridge) return builder.road(points, options)
+    // The two alleys flanking the west exit share surveyed storefronts
+    // with the square. The default 6 m OMT strip cuts through the glass.
+    // Retain the original junction nodes and move only the interior of
+    // each approach, so plan, pavement and the collision index agree.
+    if(options.class==='minor'){
+      const aligned=[points[0]]
+      for(let i=1;i<points.length;i++){
+        const a=points[i-1],b=points[i]
+        const north=a.z<b.z?a:b,south=a.z<b.z?b:a
+        const at=(p:Point,x:number,z:number)=>Math.abs((p.x-this.x)/this.k-x)<.85&&Math.abs((p.z-this.z)/this.k-z)<.85
+        const path=at(north,-55.34,-63.27)&&at(south,-61.65,-6.01)?
+          [[-57.64,-53.5],[-61.18,-21.1]]:
+          at(north,-60.2,26.49)&&at(south,-59.23,41.05)?[[-60.85,36.9]]:[]
+        for(const [x,z] of a===north?path:path.reverse())aligned.push(this.at(x,z))
+        aligned.push(b)
+      }
+      points=aligned.map(p=>Math.abs((p.x-this.x)/this.k+60.2)<.85&&Math.abs((p.z-this.z)/this.k-26.49)<.85?
+        this.at(-61.51,26.49):p)
+    }
     // OMT labels are associated only after geometry is complete. Match
     // the two longitudinal carriageways geographically instead of by name.
     const direction=options.class==='primary'?options.oneWay??0:0
@@ -63,8 +84,30 @@ export class Scramble {
       }
       points=line
     }
+    // End ordinary pavement at the three measured mouths. Split the
+    // OSM lines *on* their original axis, retaining direction and length.
+    if(approach){
+      const parts=[points[0]]
+      for(let i=1;i<points.length;i++){
+        const a=points[i-1],b=points[i]
+        for(const cut of a.x<b.x?[northCut,eastCut]:[eastCut,northCut]){
+          const x=this.x+cut*this.k
+          if((a.x-x)*(b.x-x)>=0)continue
+          const z=a.z+(b.z-a.z)*(x-a.x)/(b.x-a.x)
+          if(Math.abs((z-this.z)/this.k-(cut===northCut?-21.71:-5.29))<1.1)parts.push({x,z})
+        }
+        parts.push(b)
+      }
+      points=parts
+    }
+    const onFork=(a:Point,b:Point)=>approach&&forkArm(
+      (a.x-this.x)/this.k,(a.z-this.z)/this.k,(b.x-this.x)/this.k,(b.z-this.z)/this.k)
     const classify = (a: Point, b: Point) => {
       const x = ((a.x + b.x) * .5 - this.x) / this.k, z = ((a.z + b.z) * .5 - this.z) / this.k
+      if(options.class==='minor'&&x> -54&&x< -49&&z>48&&z<54)
+        return Math.min(options.width,3.58)
+      if(options.class==='minor'&&x> -63&&x< -55&&z> -62&&z<42&&Math.abs(b.z-a.z)>1.85*Math.abs(b.x-a.x))
+        return Math.min(options.width,3.58)
       if(measuredApproach(x,z)){
         if(!direction||Math.abs(a.x-b.x)>1.18*Math.abs(a.z-b.z))return options.width
         const north=(Math.min(a.z,b.z)-this.z)/this.k,south=(Math.max(a.z,b.z)-this.z)/this.k
@@ -81,10 +124,11 @@ export class Scramble {
     }
     let first = 0
     for (let i = 1; i < points.length; i++) {
-      const width = classify(points[i-1], points[i])
-      if (i < points.length-1 && classify(points[i], points[i+1]) === width) continue
+      const width = classify(points[i-1], points[i]),fork=onFork(points[i-1],points[i])
+      if (i < points.length-1 && classify(points[i], points[i+1]) === width&&onFork(points[i],points[i+1])===fork) continue
       builder.road(points.slice(first, i+1), {
-        ...options, width: width || options.width, plaza: width > 0,
+        ...options, width: width || options.width, plaza: width > 0||fork,
+        fork:fork?{x:this.x,z:this.z,k:this.k}:undefined,
         startNode: first === 0 && options.startNode, endNode: i === points.length-1 && options.endNode,
       })
       first = i
@@ -96,6 +140,8 @@ export class Scramble {
     // tall lamp poles outside the structural envelope of the rail bridge.
     furniture.footprint([[this.at(63,-18),this.at(92,-18),this.at(99,24),this.at(65,24)]])
     stationRoad(batch,this.at,this.span)
+    furniture.footprint([forkRing.map(([x,z])=>this.at(x,z))])
+    forkPaving(batch,this.at,this.span)
     const coords = new Sections(shape)
     for (const type of ['asphalt', 'walk', 'lip'] as const) {
       const height = type === 'asphalt' ? deck-.019 : type === 'walk' ? deck+.15 : deck+.164
@@ -155,8 +201,8 @@ export class Scramble {
       const z = -5.7 + s*3.47
       line(a,z,a+4,z-.08,.17)
     }
-    for (const [ax,az,bx,bz] of [[-70,-13.35,-44,-14.3],[-44,-14.3,-30,-12.4],
-      [-70,3,-53,1.05],[-53,1.05,-33,1.9]]) line(ax,az,bx,bz,.16)
+    for (const [ax,az,bx,bz] of [[-73.6,-11.89,-65,-13.28],[-65,-13.28,-55,-14.47],[-55,-14.47,-44,-14.61],[-44,-14.61,-30,-12.4],
+      [-71.5,3.94,-53,1.05],[-53,1.05,-33,1.9]]) line(ax,az,bx,bz,.16)
     // Tactile warning strips and the clear walking sections share the curb survey.
     for (const [ax,az,bx,bz] of tactilePaths) {
       line(ax,az,bx,bz,.36,deck+.168,0xe7b637)
