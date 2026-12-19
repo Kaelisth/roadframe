@@ -1,5 +1,5 @@
-/** Optional whole-district check: node tests/roadClearance.mjs [tokyo paris ...]
- * Decode all 9 tiles before probing. A shop on a buffered street must
+/** Optional whole-district check: node tests/roadClearance.mjs [--all] [tokyo paris ...]
+ * Decode the entire window before probing. A shop on a buffered street must
  * also clear the next tile's clipped continuation. No network or renderer. */
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
@@ -14,9 +14,10 @@ const load=name=>server.ssrLoadModule('/src/'+name+'.ts')
 const {LocalFrame}=await load('core/geo')
 const {departureByName}=await load('core/cities')
 const {blocksOf,districtOf}=await load('map/manhattan')
-const {unpackDistrict}=await load('map/archive')
+const {unpackDistrict,atlasRadius,firstRow,lastColumn}=await load('map/archive')
 const {buildLive}=await load('workers/decode')
-const {Grade}=await load('map/grade')
+const {Grade,installRelief}=await load('map/grade')
+const {decodeRelief}=await load('map/terrainDecode')
 const {elevated}=await load('map/eastRiver')
 const {roadSurfaceY}=await load('map/roadSurface')
 const read=name=>Uint8Array.from(gunzipSync(readFileSync('src/data/'+name+'.bin'))).buffer
@@ -51,10 +52,14 @@ function visit(a,b,margin,accept){
 
 function check(city){
   const place=departureByName(city),frame=new LocalFrame(place.lon,place.lat)
+  const rural=['furka','iroha','fuji','bixby','monument'].includes(city)
+  if(rural)installRelief(decodeRelief(city,read('relief/'+city)))
   const base=frame.tileAt(0,0),raw=unpackDistrict(read('atlas/'+place.id))
   const bins=new Map(),objects=[],count={},overlap={},examples=[]
   let tiles=0,roads=0
-  for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+  const r=whole?atlasRadius(city):1
+  const first=whole?Math.min(-r,firstRow(city)):-1,last=whole?lastColumn(city):1
+  for(let j=first;j<=r;j++)for(let i=-r;i<=last;i++){
     const id={z:15,x:base.x+i,y:base.y+j},sourceId={x:id.x>>1,y:id.y>>1,z:14}
     const bytes=raw.get((sourceId.y<<14)+sourceId.x)?.slice().buffer
     if(!bytes)continue
@@ -85,11 +90,29 @@ function check(city){
       }
     }
     const mesh=tile.meshes.buildings
+    if(mesh&&rural){
+      // Rural houses use explicit wall, door and railing triangles,
+      // outside the storefront ranges. Check the XZ span of tall upright
+      // faces too. These are samples, not a unique building count.
+      const p=mesh.positions,indices=mesh.indices,n=mesh.normals
+      const dist=(p,q)=>(p.x-q.x)**2+(p.z-q.z)**2
+      for(let k=0;k<indices.length;k+=3){
+        const i=indices[k]*3,j=indices[k+1]*3,l=indices[k+2]*3
+        if(Math.abs(n[i+1])>.08)continue
+        const bottom=Math.min(p[i+1],p[j+1],p[l+1]),top=Math.max(p[i+1],p[j+1],p[l+1])
+        if(top-bottom<.72)continue
+        const a=placeAt(p[i],p[i+2]),b=placeAt(p[j],p[j+2]),c=placeAt(p[l],p[l+2])
+        const u=dist(a,b),v=dist(a,c),w=dist(b,c)
+        if(Math.max(u,v,w)<.09)continue
+        const ends=u>=v&&u>=w?[a,b]:v>=w?[a,c]:[b,c]
+        objects.push({kind:'uprights',a:ends[0],b:ends[1],bottom,top,key})
+      }
+    }
     if(mesh?.wallStarts){
       const p=mesh.positions
       for(const [index,vertex] of mesh.wallStarts.entries()){
         const k=vertex*3,bottom=p[k+1],top=p[k+4]
-        if(bottom-(mesh.footings?.[index]||0)>4)continue
+        if(!rural&&bottom-(mesh.footings?.[index]||0)>4)continue
         const a=placeAt(p[k],p[k+2]),b=placeAt(p[k+6],p[k+8])
         objects.push({kind:'facade',a,b,bottom,top,key})
       }
@@ -126,11 +149,15 @@ function check(city){
   console.log(JSON.stringify({city,tiles,roads,count,overlap,examples}))
   return {tiles,overlap}
 }
-const names=process.argv.slice(2)
+const whole=process.argv.includes('--all')
+const names=process.argv.slice(2).filter(x=>x!=='--all')
+const districtsToCheck=['tokyo','new-york','paris','san-francisco','brooklyn','tokyo-tower','eiffel','gate']
+if(whole)districtsToCheck.push('monaco','furka','iroha','bixby','fuji','monument')
 try{
-  const rows=(names.length?names:['tokyo','new-york','paris','san-francisco','brooklyn','tokyo-tower','eiffel','gate']).map(check)
+  const rows=(names.length?names:districtsToCheck).map(check)
+  if(whole&&!names.length)assert.equal(rows.reduce((n,row)=>n+row.tiles,0),441)
   for(const row of rows){
-    assert.equal(row.tiles,9)
+    assert.ok(row.tiles>=9)
     assert.deepEqual(row.overlap,{})
   }
 }finally{await server.close()}

@@ -1,5 +1,6 @@
 import { mercatorOf, tileCorner, WORLD_SIZE } from '../core/geo'
 import { shutoHeight,type ShutoWay } from './shuto'
+import { islandRamps } from './islandRamps'
 import { bayHeight, type BayWay } from './bayBridge'
 import survey from '../data/city/river.json'
 import { roadSurfaceY } from './roadSurface'
@@ -16,7 +17,7 @@ export interface Crossing {
   bay?:BayWay; transverse?:number; bias?:number
   /** A slip road reaches a surveyed deck only at the merge. Its
    * interpolation lives in the bridge frame, independent of rebases. */
-  bayRamp?:{u:number;v:number;du:number;dv:number}
+  bayRamp?:{u:number;v:number;du:number;dv:number}|{island:number}
   shuto?:ShutoWay; valley?:boolean
   /** Tokyo Bay. offset/east/south project onto the *unclipped* chord.
    * phase and count prevent a join at a figure-eight or hairpin. */
@@ -161,12 +162,20 @@ export function sampleApproaches(points:Point[],axis:Crossing){
     const a=points[i-1],b=points[i]
     const u=axis.offset+axis.east*a.x+axis.south*a.z,v=axis.offset+axis.east*b.x+axis.south*b.z
     const length=axis.shuto||axis.bayRamp?Math.hypot(a.x-b.x,a.z-b.z):Math.abs(v-u)
-    if(length>5){
-      const count=Math.ceil(length/5)
+    let spacing=5
+    if(axis.bayRamp&&'island' in axis.bayRamp){
+      // Just the final banked landing blends into the triangulated
+      // street chart. Subdivide its approach before clipping the tile.
+      const r=islandRamps[axis.bayRamp.island]
+      const near=(p:Point,s:number)=>Math.hypot(s-r.u,axis.transverse!-p.x*axis.south+p.z*axis.east-r.t)<18
+      if(near(a,u)||near(b,v))spacing=1.1
+    }
+    if(length>spacing){
+      const count=Math.ceil(length/spacing)
       for(let j=1;j<count;j++){
         const t=j/count
         const w=u+(v-u)*t
-        if(w< -851||w>(axis.deck?916:764))continue
+        if(!axis.bayRamp&&(w< -851||w>(axis.deck?916:764)))continue
         result.push({x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t})
       }
     }

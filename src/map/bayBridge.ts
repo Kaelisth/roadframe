@@ -2,6 +2,7 @@ import { LocalFrame, WORLD_SIZE, mercatorOf, tileCorner } from '../core/geo'
 import alignments from '../data/atlas/habitat/i80.json'
 import survey from '../data/city/suspension.json'
 import type { Crossing } from './eastRiver'
+import { islandRamps,islandLink } from './islandRamps'
 import { Grade } from './grade'
 import { roadSurfaceY } from './roadSurface'
 import type { TileId } from './types'
@@ -92,6 +93,20 @@ export function bayHeight(axis:Crossing,x:number,z:number,absolute:boolean) {
   const ramp=axis.bayRamp
   if(ramp){
     const v=axis.transverse!-x*axis.south+z*axis.east
+    if('island' in ramp){
+      // Stay exactly level with the parent carriageway while there is
+      // shared asphalt. Beyond the gore, ease to the far landing. The
+      // raw island ground can drop by 40 m under an elevated off-ramp.
+      const route=islandRamps[ramp.island],s=route.station(u,v).s
+      const f=smooth((s-route.hold)/(route.length-route.hold))
+      const end=pointST(route.u,route.t),p=pointST(u,v)
+      const bed=terrain(p.x,p.z)
+      const land=terrain(end.x,end.z)
+      const blend=smooth((route.length-s-.35)/7)
+      const street=bed+blend*(land-bed)+roadSurfaceY('motorway',0)
+      const height=bayLevel(u,way)*(1-f)+street*f-axis.bias!
+      return height-(absolute?0:bed)
+    }
     amount*=smooth(((u-ramp.u)*ramp.du+(v-ramp.v)*ramp.dv-.065)/.79)
   }
   const target=bayLevel(u,way)-axis.bias!
@@ -113,6 +128,29 @@ export function bayAxis(id:TileId,size:number){
     axis(way:BayWay,layer:number):Crossing{
       return {offset,transverse,east,south,bay:way,bias:roadSurfaceY('motorway',layer)}
     },
+    island(path:Point[],sign:number,layer:number){
+      if(!sign||path.length<2)return
+      const toBridge=({x,z}:Point):[number,number]=>[offset+x*east+z*south,transverse-x*south+z*east]
+      const [u,t]=toBridge(path[0])
+      if(u<3110||u>3630||Math.abs(t)>116)return
+      const points=path.map(toBridge)
+      const island=islandLink(points,sign)
+      if(island===undefined)return
+      const link=islandRamps[island]
+      const corrected=path.slice()
+      const k=1/(factor*factor)
+      for(const i of [0,path.length-1]){
+        const [s,v]=points[i]
+        if(link.station(s,v).s>1)continue
+        // The two decks use a common measured truss alignment in
+        // the tunnel. Move the merge node with its actual carriageway.
+        const diff=baySide(s,link.way)-v
+        if(Math.abs(diff)>2.6)continue
+        corrected[i]={x:path[i].x-south*diff*k,z:path[i].z+east*diff*k}
+      }
+      const axis:Crossing={...this.axis(link.way,layer),bayRamp:{island}}
+      return {points:corrected,axis}
+    },
     /** The SF approaches share OSM nodes with the elevated motorway.
      * Grounding the feeders right up to that node leaves a 6–15 m step.
      * Match the signed endpoint and tangent, never a projected crossing. */
@@ -123,14 +161,15 @@ export function bayAxis(id:TileId,size:number){
         const a=path[atEnd?0:path.length-1],b=path[atEnd?path.length-1:0]
         const c=path[atEnd?path.length-2:1]
         const end=offset+b.x*east+b.z*south
-        if(end< -557||end> -420)continue
+        const freeway=way==='east'&&layer===1&&Math.abs(end+904.77)<6
+        if(!freeway&&(end< -557||end> -420))continue
         const side=transverse-b.x*south+b.z*east
         if(Math.abs(side-baySide(end,way))>.52)continue
         const dx=b.x-c.x,dz=b.z-c.z
         if(dx*east+dz*south<.62*factor*Math.hypot(dx,dz))continue
         const u=offset+a.x*east+a.z*south,v=transverse-a.x*south+a.z*east
         const du=end-u,dv=side-v,d=du*du+dv*dv
-        if(d<35**2||d>280**2)continue
+        if(d<35**2||d>(freeway?560:280)**2)continue
         return {...this.axis(way,layer),bayRamp:{u,v,du:du/d,dv:dv/d}}
       }
     },

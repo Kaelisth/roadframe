@@ -633,3 +633,21 @@ test('live replacement or replay at a rounded intersection cannot snap to a sing
   assert.ok(replay.restore({x,z,key,heading:Math.PI/2,source:'archive',layer:0})>0)
   assert.equal(replay.restore({x:4.9,z:4.9,key,heading:Math.PI/2,source:'live',layer:0}),undefined)
 })
+
+
+test('a small deliberate turn claims the new lane before a shallow Y separates',t=>{
+  const arms=[[[[-54,0],[60,0]],8],[[[0,0],[60,3.2]],8]]
+  const steer=scenario(t,arms,-8,0)
+  for(let j=0;j<40;j++)steer.step(20,0)
+  for(let j=0;j<25;j++)steer.step(20,20*3.2/60,.12)
+  close(steer.p.z,5*3.2/60)
+  assert.equal(steer.wall.road.line,steer.lines[1])
+  assert.equal(steer.wall.sliding,false)
+  // Holding a constant off-centre line still belongs to the original
+  // road even when the new centreline passes right under the car.
+  const keep=scenario(t,arms,-8,0)
+  keep.set(-8,.29)
+  for(let j=0;j<65;j++)keep.step(20,0)
+  close(keep.p.z,.29)
+  assert.equal(keep.wall.road.line,keep.lines[0])
+})

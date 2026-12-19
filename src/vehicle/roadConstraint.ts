@@ -394,10 +394,19 @@ export class RoadConstraint {
     // just because its centreline happens to be closer. Carry the same
     // preference across a paired, artificial cut. Turns take priority as
     // soon as the direction diverges or the car leaves the first strip.
+    const turning=Math.abs(m.steerTarget??m.steering??0)>.035
     const rank = (h:RoadHit) => {
       const along=dot(headingX,headingZ,h.tx,h.tz),error=1-Math.abs(along)
       const side=h.distance/Math.max(1,h.width*.5)
       const current=sameSegment(previous,h)
+      // A small steering input at a shallow split can put the nose
+      // squarely on the new axis while the two lanes still overlap.
+      // In that case following the old key would hide the intended exit.
+      // Neither mere proximity nor neutral drift gets this preference.
+      if(turning&&!current&&error<.00016&&h.distance<.18&&
+         h.line.layer===previous.line.layer&&
+         Math.abs(headingX*previous.tx+headingZ*previous.tz)<.9998)
+        return -.26+side*.15+3*error
       if(error<.005){
         const seam=atCut&&!current&&!(along>0?h.startVertex:h.endVertex)&&
           h.tile!==previous.tile&&h.line.layer===previous.line.layer&&

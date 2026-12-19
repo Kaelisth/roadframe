@@ -1,4 +1,5 @@
 import { bayLevel,bayPoint,bayST,pointST,type BayWay } from '../map/bayBridge'
+import { islandRoadGap } from '../map/islandRamps'
 import { signs, type Structure,type Point3,lerp } from './structure'
 
 const steel=0x798f99, edge=0xbfcad0, shadow=0x374b57, joint=0x566b78
@@ -171,6 +172,20 @@ function highwayLamp(b:Structure,u:number,s:number,way:BayWay,modern:boolean) {
   b.box(...light,1.19,.17,.55,modern?cool:warm,6.25,0,angle)
 }
 
+// Test the full run of the kerb, not just the final merge vertex.
+// Steel beneath the joint continues to support both ribbons of asphalt.
+function atExit(u:number,v:number,side:number,way:BayWay){
+  if(v<3115||u>3630||side!==(way==='west'?-1:1))return false
+  const n=Math.max(1,Math.ceil((v-u)*.4))
+  for(let i=0;i<=n;i++){
+    const d=u+(v-u)*i/n
+    const p=bayPoint(d,way,side*(d>=3600?11.64:9.27))
+    const q=bayST(p.x,p.z)
+    if(islandRoadGap(q.u,q.t)<3.82)return true
+  }
+  return false
+}
+
 function steelDeck(b:Structure,start:number,end:number,way:BayWay) {
   const lower=way==='east'
   const n=Math.ceil((end-start)/14.56)
@@ -183,6 +198,7 @@ function steelDeck(b:Structure,start:number,end:number,way:BayWay) {
       const span=(x:number,y:number,w:number,h:number,c:number,e=0)=>{
         between(b,a(x*s,y),z(x*s,y),w,h,c,e)
       }
+      if(atExit(u,v,s,way))continue
       span(9.74,.04,1.71,.48,concrete,.09)
       span(9.21,.29,.48,.83,stone,.098)
       span(9.21,.77,.32,.186,edge,.13)
@@ -221,7 +237,7 @@ function steelDeck(b:Structure,start:number,end:number,way:BayWay) {
   }
   if(!lower&&(start<2912||start>=3086)){
     for(let i=Math.ceil(start/36);i*36<end;i++)
-      if(Math.abs(i*36-1342)>38)b.fixture(()=>highwayLamp(b,i*36,i%2?-1:1,way,false))
+      if(Math.abs(i*36-1342)>38&&!atExit(i*36-2,i*36+2,i%2?-1:1,way))b.fixture(()=>highwayLamp(b,i*36,i%2?-1:1,way,false))
   }
 }
 
@@ -247,6 +263,7 @@ function skyway(b:Structure,start:number,end:number,way:BayWay) {
     span(0,-.84,21.35,1.06,white,.14)
     span(0,-2.69,14.72,3.52,concrete,.13)
     for(const s of signs) {
+      if(atExit(u,v,s,way))continue
       const wall=wide?11.64:9.44
       span(s*(wall+8.35)*.5,-.1,wall-8.26,.37,concrete,.05)
       span(s*wall,.21,.61,1.24,white,.126)
@@ -265,7 +282,7 @@ function skyway(b:Structure,start:number,end:number,way:BayWay) {
   }
   for(let i=Math.ceil(start/32);i*32<end;i++){
     const u=i*32
-    if(u>=3420)b.fixture(()=>highwayLamp(b,u,way==='west'?-1:1,way,true))
+    if(u>=3420&&!atExit(u-2,u+2,way==='west'?-1:1,way))b.fixture(()=>highwayLamp(b,u,way==='west'?-1:1,way,true))
   }
   for(let i=Math.ceil(start/113);i*113<end;i++){
     const u=i*113

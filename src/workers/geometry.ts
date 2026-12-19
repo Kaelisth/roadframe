@@ -2,7 +2,7 @@ import type { StreetSpace } from './streetSpace'
 import { bayMonument } from './bayMonument'
 import type { BayBuilding } from './bayBlocks'
 import { stationPlot } from '../map/tenjo'
-import { hotelFootprint, SWISS_WIDTH } from '../map/belvedere'
+import { hotelFootprint, stationAccess, stationLot, SWISS_WIDTH } from '../map/belvedere'
 import { Grade } from '../map/grade'
 import { inCableDistrict } from '../map/california'
 import { tramway } from './tramway'
@@ -272,6 +272,7 @@ export class TileBuilder {
   private express?:ReturnType<typeof expresswayAt>
   private eastRiver?:ReturnType<typeof manhattanIn>
   private overpass?:ReturnType<typeof crossingIn>
+  private readonly station?:ReturnType<typeof stationLot>
   private readonly verandas:number[]=[]
   private waySequence = 0
 
@@ -283,6 +284,7 @@ export class TileBuilder {
 
   constructor(readonly span: number, id?: TileId, private readonly planOnly = false, private readonly compact = false, valley=false) {
     if(id){this.cable=inCableDistrict(id,span);this.rural=Grade.district(id,span)}
+    if(id&&this.rural==='furka')this.station=stationLot(id,span)
     if (id && !planOnly)this.grade=Grade.tile(id,span,valley)
     if(id)this.express=expresswayAt(id,span,valley)
     this.landmarks = id ? landmarkFootprints(id,span) : []
@@ -297,8 +299,10 @@ export class TileBuilder {
   }
 
   streetSpace(rings:Point[][],datum=0,roof=Infinity) {
-    if(this.planOnly||this.rural)return
-    return this.edges.streetSpace(rings,datum,roof)
+    if(this.planOnly)return
+    // Eaves, thresholds and the outer edge of a rural balcony all
+    // overhang the footprint, unlike the inset urban shop windows.
+    return this.edges.streetSpace(rings,datum,roof,this.rural?1.16:undefined)
   }
 
   setBasin(id:TileId,unregistered=false) {
@@ -469,12 +473,21 @@ export class TileBuilder {
       batch.lower=lo-batch.datum-.73
     }
     const cut=base<5.35&&!bespoke?this.streetSpace(rings,batch.datum,height):undefined
+    if(cut?.through&&base>=2.4&&height-base<2.6&&!surveyedHeight&&!slate&&lintel===undefined){
+      // An enclosed footbridge can cross a sloping road. Keep the
+      // original span and thickness. Lift both slab and soffit together
+      // instead of cutting two floating stubs out of a thin structure.
+      const lift=Math.max(0,cut.ceiling-base)
+      base+=lift
+      height+=lift
+      this.groundFloor({...cut,parts:[]},rings,base,base,height,tint,facadePhase,0)
+    }
     if(base<6)for(const plan of cut?.parts??[rings]){
       this.furniture.footprint(plan)
       this.edges.footprint(plan)
     }
     if(dwelling) {
-      lodge(batch,rings,this.span,height,batch.lower,this.rural==='iroha'||this.rural==='fuji',
+      for(const part of cut?.parts??[rings])lodge(batch,part,this.span,height,batch.lower,this.rural==='iroha'||this.rural==='fuji',
         Math.abs(Math.round(facadePhase/2.8)),this.rural==='fuji'?this.verandas:undefined,batch.datum)
       return
     }
@@ -687,10 +700,12 @@ export class TileBuilder {
         options={...options,width:bayWidth,lanes:5,approach:match.axis,name:options.name||'Bay Bridge'}
         crossing='bay'
       }else{
-        const ramp=this.bay.ramp(input,options.oneWay??0,options.layer??0)
+        const link=this.bay.island(input,options.oneWay??0,options.layer??0)
+        const ramp=link?.axis??this.bay.ramp(input,options.oneWay??0,options.layer??0)
         if(ramp){
-          input=sampleApproaches(input,ramp)
+          input=sampleApproaches(link?.points??input,ramp)
           options={...options,approach:ramp}
+          if(link&&!options.lanes&&options.width===13)options={...options,lanes:1,width:4.36}
         }
       }
     }
@@ -733,6 +748,7 @@ export class TileBuilder {
       const x=(p.x-(g.lowX+g.highX)*.5)*k,z=(p.z-(g.lowZ+g.highZ)*.5)*k
       return x> -96&&x< -19&&z> -122&&z< -59
     })
+    if(this.station&&options.class==='service'&&!lot)input=stationAccess(this.station,input)
     if(lot)options={...options,plaza:true,name:options.name||'Rhonegletscher'}
     const half = options.width * 0.5
     const rank = roadRank[options.class]
@@ -777,13 +793,21 @@ export class TileBuilder {
         head:i===0&&options.startNode!==false,tail:i===segments.length-1&&options.endNode!==false,
         country:lot||town?undefined:alpine?'alpine':desert?'desert':coast?'coast':pass?'pass':this.rural?'road':undefined,
         winding: !!pass && !!options.oneWay && Math.max(Math.hypot(miters[i].x,miters[i].z), Math.hypot(miters[i+1].x,miters[i+1].z))>1.013,
-        distance: length, length: seg.len, span:crossing, curb: town && !crossing && !options.approach?.shuto && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
+        distance: length, length: seg.len, span:crossing, curb: town && !crossing && !options.approach?.shuto && !options.approach?.bayRamp && !options.plaza && rank >= 1, paint: !options.plaza && rank >= 2,
         sidewalk: town && !options.plaza && rank >= 1 && options.class !== 'motorway' && !options.bridge && !options.tunnel, rail: !alpine && !crossing && !options.tunnel && !(coast&&options.bridge) && (pass || coast || !!options.bridge || options.class === 'motorway'),
       })
       if(!urban){
         batch.setFinish(options.width, lanes, options.cobbles ? -2 : options.plaza ? -1 : 0)
-        batch.roadTriangle(a[0], a[1], b[0], options.width, 0, length, length + seg.len, y, tint, this.span)
-        batch.roadTriangle(b[1], b[0], a[1], 0, options.width, length + seg.len, length, y, tint, this.span)
+        const lane=(al:Point,ar:Point,bl:Point,br:Point,l:number,r:number)=>{
+          batch.roadTriangle(al,ar,bl,l,r,length,length+seg.len,y,tint,this.span)
+          batch.roadTriangle(br,bl,ar,r,l,length+seg.len,length,y,tint,this.span)
+        }
+        if(options.approach?.bayRamp&&'island' in options.approach.bayRamp){
+          // Share actual vertices with the wheel contact axis. On a
+          // banked bend a diagonal across the entire width cuts the crown.
+          lane(a[0],points[i],b[0],points[i+1],options.width,half)
+          lane(points[i],a[1],points[i+1],b[1],half,0)
+        }else lane(a[0],a[1],b[0],b[1],options.width,0)
       }
       // A layer tag alone moves the rendered deck by centimetres. Such
       // tunnels still need a clear lane: they emit no lamps of their own,

@@ -68,6 +68,16 @@ function grid(region:typeof districts[number]) {
     }
     copy(region.url!,0,90,241,241)
     copy(island,240,43,81,91)
+    // The two ramp landings on the north side of Yerba Buena are
+    // 2.5 m apart. The 20 m cells otherwise interpolate the cliff
+    // directly through the interchange. Fit a small banked road pad
+    // through their measured 52.5–53.7 m levels in the shared chart.
+    for(let j=93;j<=97;j++)for(let i=281;i<=285;i++){
+      const x=i*20-2400-3251.6,z=j*20-4200+2298
+      const w=Math.min(1,Math.max(0,(40-Math.hypot(x,z))/14))
+      const k=j*stride+i
+      h[k]+=(52.75-.025*x+.041*z-h[k])*w*w*(3-2*w)
+    }
     region.heights=h
   }
   return region.heights

@@ -1,5 +1,8 @@
 import hotel from '../data/relief/belvedere.json'
 import type { Grade } from './grade'
+import { ROAD_TRIPS } from '../core/cities'
+import { LocalFrame } from '../core/geo'
+import type { TileId } from './types'
 
 /** One survey frame for the detailed model and the OSM replacement test.
  * The local X axis runs SE along the valley-facing wall. */
@@ -33,4 +36,36 @@ export function hotelFootprint(g:Grade,ring:readonly {x:number;z:number}[]) {
     sumX+=x;sumZ+=z
   }
   return inside(sumX/ring.length,sumZ/ring.length)
+}
+
+
+type Point={x:number;z:number}
+const pass=ROAD_TRIPS.find(p=>p.id==='furka')!
+const stationFrame=new LocalFrame(pass.lon,pass.lat)
+
+export function stationLot(id:TileId,span:number){
+  const tr=stationFrame.tileTransform(id)
+  const scale=1/tr.scale,x=(-2063-tr.x)*scale,z=(1584-tr.z)*scale
+  if(x< -25||z< -25||x>span+25||z>span+25)return
+  return {x,z,scale}
+}
+
+/** The low-resolution service way in Gletsch has one chord running
+ * through the 3 by 5 m outbuilding beside the station forecourt. Retain
+ * the entrance, the far end and the measured shed. Only replace the
+ * simplified bend if all three control points still match the survey.
+ * A more detailed upstream line is left untouched, in either direction. */
+export function stationAccess({x,z,scale}:NonNullable<ReturnType<typeof stationLot>>,path:Point[]){
+  const near=(p:Point,u:number,v:number)=>Math.hypot(p.x-x-scale*u,p.z-z-scale*v)<1.05*scale
+  for(let i=1;i<path.length-1;i++){
+    if(!near(path[i],1.66,3.77))continue
+    for(const d of [-1,1]){
+      const a=path[i-d],b=path[i+d]
+      if(!near(a,-6.14,-12.65)||!near(b,5.36,13.22))continue
+      const bend=[[.39,-6.98],[3.21,-3.72],[4.94,-.32],[5.69,3.76],[5.76,8.45]]
+      if(d===-1)bend.reverse()
+      return [...path.slice(0,i),...bend.map(([u,v])=>({x:x+u*scale,z:z+v*scale})),...path.slice(i+1)]
+    }
+  }
+  return path
 }

@@ -50,7 +50,7 @@ function opening({road:s,radius}:Cut,through:boolean):Polygon {
 }
 
 const MARGIN=.59
-export function streetSpace(rings:Point[][],roads:Iterable<Section>,grade?:Grade,datum=0,roof=Infinity):StreetSpace|undefined{
+export function streetSpace(rings:Point[][],roads:Iterable<Section>,grade?:Grade,datum=0,roof=Infinity,margin=MARGIN):StreetSpace|undefined{
   const loop=rings[0]
   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity
   for(const p of loop){
@@ -61,7 +61,7 @@ export function streetSpace(rings:Point[][],roads:Iterable<Section>,grade?:Grade
   const cuts:Cut[]=[]
   for(const road of roads){
     const {a,b,length}=road
-    const radius=road.width*.5+MARGIN
+    const radius=road.width*.5+margin
     if(length<.01||Math.max(a.x,b.x)<x0-radius||Math.min(a.x,b.x)>x1+radius||
         Math.max(a.z,b.z)<z0-radius||Math.min(a.z,b.z)>z1+radius)continue
     const dx=(b.x-a.x)/length,dz=(b.z-a.z)/length
@@ -88,7 +88,7 @@ export function streetSpace(rings:Point[][],roads:Iterable<Section>,grade?:Grade
   // Most contacts are a few centimetres along a straight shop front.
   // Keep both the cheap path and the original unsplit corner phase.
   if(!through&&rings.length===1&&loop.length<22){
-    const side=reserveFrontage(loop,cuts.map(c=>c.road),MARGIN)
+    const side=reserveFrontage(loop,cuts.map(c=>c.road),margin)
     if(side!==loop&&side.length>2&&Math.abs(signedArea(side))>Math.abs(signedArea(loop))*.77&&
        cuts.every(c=>distance(side,c.road)>=c.radius-.005)){
       return {parts:[[side]],through,ceiling}

@@ -1,6 +1,6 @@
 import { joinStreets, fillCorners, streetDeck, type StreetBatch } from './junctionPaving'
 import { suspension } from '../map/shuto'
-import { separated } from '../map/eastRiver'
+import { elevated, separated } from '../map/eastRiver'
 import { streetSpace } from './streetSpace'
 import { reserveFrontage } from './easement'
 import { toInn } from '../map/belvedere'
@@ -63,15 +63,16 @@ const foot:Profile[]=[[-.54,-.82],[-.54,-1.19],[-.48,-1.19],[-.48,-1.32],[-.93,-
 
 function boxGirder(batch:RoadBatch,s:Section,span:number){
   const axis=s.approach!
-  const low=suspension(axis.shuto!,axis.offset+axis.east*s.a.x)
-  const high=suspension(axis.shuto!,axis.offset+axis.east*s.b.x)
+  const lift=(p:Point)=>axis.shuto?suspension(axis.shuto,axis.offset+axis.east*p.x):
+    elevated(axis,p.x,p.z)
+  const low=lift(s.a),high=lift(s.b)
   if(Math.max(low,high)<.048)return
   const underside:Profile[]=[[-.17,-.82],[-s.width*.5,-.82]]
   batch.setFinish(s.width,s.lanes,3)
   for(const side of [-1,1]){
     sweep(batch,s,side,0,1,waist,0xabafa8,span)
     sweep(batch,s,side,0,1,stripe,0xe9e6cf,span)
-    sweep(batch,s,side,0,1,girder,0x578581,span)
+    sweep(batch,s,side,0,1,girder,axis.bay?0x789099:0x578581,span)
     sweep(batch,s,side,0,1,underside,0x59696e,span)
     sweep(batch,s,side,0,1,foot,0x486c6e,span)
   }
@@ -250,8 +251,8 @@ export class RoadEdges {
     return reserveFrontage(ring,this.around(ring))
   }
 
-  streetSpace(rings:Point[][],datum=0,roof=Infinity){
-    return streetSpace(rings,this.around(rings[0]),this.grade,datum,roof)
+  streetSpace(rings:Point[][],datum=0,roof=Infinity,margin?:number){
+    return streetSpace(rings,this.around(rings[0]),this.grade,datum,roof,margin)
   }
 
   private runs(s: Section, side: number) {
@@ -264,7 +265,8 @@ export class RoadEdges {
         // One Aoyama ramp changes its numeric layer just before the
         // merge. Use the physical profiles across this shared taper.
         if (s.owner !== other.owner && (s.layer<=other.layer ||
-            s.approach?.shuto&&other.approach?.shuto)) candidates.add(other)
+            s.approach?.shuto&&other.approach?.shuto||
+            s.approach?.bayRamp&&s.approach.bay===other.approach?.bay)) candidates.add(other)
       }
     })
     const atGrade: Interval[] = []
@@ -393,7 +395,7 @@ export class RoadEdges {
     fillCorners(batch,corners,this.span)
     for (const s of this.edges) {
       batch.approach=s.approach
-      if(s.approach?.shuto)boxGirder(batch,s,this.span)
+      if(s.approach?.shuto||s.approach?.bayRamp)boxGirder(batch,s,this.span)
       const left = this.runs(s,-1), right = this.runs(s,1)
       if(s.urban!==undefined)streetDeck(batch,s,left.runs,right.runs,this.span)
       paintRoad(batch,s,left.runs,right.runs,left.atGrade.concat(right.atGrade),this.span,furniture,

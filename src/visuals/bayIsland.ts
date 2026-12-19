@@ -5,6 +5,7 @@ import {
 } from 'three'
 import crown from '../data/city/tunnel.bin?url&inline'
 import eucalypts from '../data/city/eucalyptus.bin?url&inline'
+import { islandRoadGap } from '../map/islandRamps'
 import { bayCity, bayLevel, baySide, bayST, pointST } from '../map/bayBridge'
 import { Grade } from '../map/grade'
 import { LocalFrame } from '../core/geo'
@@ -35,6 +36,7 @@ export function envelope(){
     const t=s<0?Math.min(3.81,baySide(u,'west')):Math.max(3.81,baySide(u,'east'))
     return (t-3.81)*s+10.79
   }
+  const grade=Grade.at(new LocalFrame(bayCity.lon,bayCity.lat))!
   function profile(u:number,t:number,roof:boolean){
     const d=Math.min(u-first,last-u)
     const y=bayLevel(u)
@@ -46,6 +48,15 @@ export function envelope(){
       level+=(target-level)*shoulder
     }else{
       level=Math.min(level,y+7.96+Math.max(0,Math.abs(t)-11)*.76)
+    }
+    if(!roof&&u>3100){
+      const gap=islandRoadGap(u,t+3.81)
+      if(gap<14){
+        // Preserve the rock crown above the tunnel. Beyond its portal
+        // the four slip roads must not drive through the hillside.
+        const p=pointST(u,t+3.81)
+        level-=Math.max(0,level-grade.elevation(p.x,p.z)+1.1)*clamp((14-gap)/5)
+      }
     }
     // Feather through the unmodified coarse terrain at the outer edge.
     return level-15*clamp(1-Math.min(u-2750,3330-u,90-Math.abs(t))*.068)
@@ -159,6 +170,7 @@ export function island(root:Group) {
     const {u,t}=bayST(x,z)
     // Do not let the edge of a tree's crown sweep across the roadway.
     if((u<2920||u>3078)&&Math.min(Math.abs(t-baySide(u)),Math.abs(t-baySide(u,'east')))<20)continue
+    if(islandRoadGap(u,t)<10)continue
     const y=Math.max(grade.elevation(x,z),surface(u,t))
     if(y<1.3)continue
     const h=Math.min(36,short(i+4)/8)
