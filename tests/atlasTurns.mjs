@@ -100,7 +100,7 @@ function check(city){
     index.dispose()
   }
   console.log(JSON.stringify({city,sites,stats,all,trials,steps,short,skipped,wrong:outlets,drift,stops,worst,issues}))
-  return {issues,trials,drift}
+  return {issues,trials,drift,all,skipped}
 }
 
 try{
